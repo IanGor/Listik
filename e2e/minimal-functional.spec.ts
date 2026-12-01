@@ -388,8 +388,11 @@ test('reload restores the open branch and its scroll position', async ({ page })
   });
 
   await page.getByRole('button', { name: 'Открыть пункт' }).click();
+  await expect(page.locator('.crumb.current')).toHaveText('Длинная ветка');
   const scroller = page.locator('.scroller');
   await expect(scroller).toBeVisible();
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1200);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await scroller.hover();
   await page.mouse.wheel(0, 1200);
   const scrollTop = () => scroller.evaluate((element) => element.scrollTop);
