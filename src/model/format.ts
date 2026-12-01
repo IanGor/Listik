@@ -74,7 +74,7 @@ export function setHighlightColor(
 
 /** Wraps `[start, end]` in `==…==`, or unwraps if already inside a highlight or empty `====`. */
 export function toggleHighlight(text: string, start: number, end: number): { text: string; start: number; end: number } {
-  if (start === end && text.slice(start - 2, start) === '==' && text.slice(end, end + 2) === '==') {
+  if (emptyHighlightAt(text, start, end)) {
     return { text: text.slice(0, start - 2) + text.slice(end + 2), start: start - 2, end: start - 2 };
   }
   const existing = highlightAt(text, start, end);
@@ -84,6 +84,11 @@ export function toggleHighlight(text: string, start: number, end: number): { tex
     start: start + 2,
     end: end + 2,
   };
+}
+
+/** Whether the caret sits between the delimiters of an empty highlight. */
+export function emptyHighlightAt(text: string, start: number, end: number): boolean {
+  return start === end && start >= 2 && text.slice(start - 2, start + 2) === '====';
 }
 
 /**
@@ -230,6 +235,34 @@ export function formatFlags(text: string, withHighlights = false): Uint8Array | 
   return flags;
 }
 
+/** Bold and italic at the caret or throughout the selected text in the editor. */
+export function inlineStyleAt(text: string, start: number, end: number): number {
+  const styles = BOLD | ITALIC;
+  const flags = formatFlags(text, true);
+  if (start === end) {
+    const adjacent = (flags?.[start - 1] ?? 0) | (flags?.[start] ?? 0);
+    let active = adjacent & styles;
+    if (adjacent & MARKER) return active;
+    for (const [marker, style] of [['**', BOLD], ['*', ITALIC]] as const) {
+      const left = start - marker.length;
+      const right = start + marker.length;
+      if (left >= 0 && text.slice(left, right) === marker + marker && text[left - 1] !== '*' && text[right] !== '*') {
+        active |= style;
+      }
+    }
+    return active;
+  }
+  if (!flags) return 0;
+  let active = styles;
+  let hasText = false;
+  for (let i = start; i < end; i++) {
+    if (flags[i] & MARKER) continue;
+    hasText = true;
+    active &= flags[i];
+  }
+  return hasText ? active : 0;
+}
+
 /** How many of bold, italic, highlight, a link and a web link a character is inside. */
 function depth(flags: Uint8Array, i: number): number {
   if (i < 0 || i >= flags.length) return 0;
@@ -257,8 +290,8 @@ export function caretOutside(text: string, offset: number, withHighlights = fals
 }
 
 /** The text as it reads, markers dropped: for places that show it plain (breadcrumbs). */
-export function plainText(text: string): string {
-  const flags = formatFlags(text);
+export function plainText(text: string, withHighlights = false): string {
+  const flags = formatFlags(text, withHighlights);
   if (!flags) return text;
   let out = '';
   for (let i = 0; i < text.length; i++) if (!(flags[i] & MARKER)) out += text[i];

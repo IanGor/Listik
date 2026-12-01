@@ -24,7 +24,7 @@ export interface OmniboxResult {
 export function pathBetween(doc: Doc, id: NodeId, stop: NodeId): string[] {
   const out: string[] = [];
   for (let p = doc.get(id).parent; p !== null && p !== stop && p !== doc.root; p = doc.get(p).parent) {
-    const label = plainText(doc.content(p).text).trim();
+    const label = plainText(doc.content(p).text, true).trim();
     if (label) out.unshift(label);
   }
   return out;
@@ -33,7 +33,7 @@ export function pathBetween(doc: Doc, id: NodeId, stop: NodeId): string[] {
 /** Relevance score: exact title > prefix > word start > title substring > tag match > note-only. */
 function scoreNode(doc: Doc, id: NodeId, rawNorm: string, terms: string[], tags: string[]): number {
   const content = doc.content(id);
-  const title = plainText(content.text).trim();
+  const title = plainText(content.text, true).trim();
   const titleNorm = normalize(title);
   let score = 0;
 
@@ -99,7 +99,7 @@ export function searchOmnibox(
     if (!doc.has(id) || id === doc.root || !searchable(doc, id)) continue;
     if (scope !== null && id === scope) continue;
     const inScope = scope === null || doc.within(id, scope);
-    const title = plainText(doc.content(id).text).trim() || 'Без названия';
+    const title = plainText(doc.content(id).text, true).trim() || 'Без названия';
     const hit: OmniboxHit = {
       id,
       title,
@@ -128,7 +128,7 @@ export function defaultOmniboxNodes(doc: Doc, scope: NodeId | null, limit = 8): 
   const out: OmniboxHit[] = [];
   for (const id of doc.get(parent).children) {
     if (!searchable(doc, id)) continue;
-    const title = plainText(doc.content(id).text).trim();
+    const title = plainText(doc.content(id).text, true).trim();
     if (!title) continue;
     out.push({
       id,

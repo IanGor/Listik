@@ -3842,6 +3842,8 @@ body.is-dragging * {
  * Minimal interface — Swiss Editorial theme & isolated design tokens.
  * Legacy interface keeps the :root tokens above untouched.
  * ======================================================================== */
+:root:has(.minimal-outline) #root { height: var(--keyboard-document-height, 100dvh); }
+
 :root:has(.minimal-outline),
 .minimal-outline {
   --canvas: light-dark(#faf8f4, #191816);
@@ -3862,11 +3864,8 @@ body.is-dragging * {
   --link: light-dark(#185143, #73c7ae);
   --on-primary: light-dark(#faf8f4, #191816);
   --bold: light-dark(#1a4d8f, #8cc0ff);
-  --bold-bg: light-dark(rgb(26 77 143 / .09), rgb(140 192 255 / .14));
   --italic: light-dark(#84375a, #e4a3c2);
-  --italic-bg: light-dark(rgb(132 55 90 / .09), rgb(228 163 194 / .14));
   --bold-italic: light-dark(#563882, #c4a7f5);
-  --bold-italic-bg: light-dark(rgb(86 56 130 / .10), rgb(196 167 245 / .16));
   --hl-y: light-dark(rgb(250 220 70 / .42), rgb(245 210 66 / .28));
   --hl-g: light-dark(rgb(154 217 82 / .36), rgb(156 214 90 / .24));
   --hl-r: light-dark(rgb(245 128 128 / .32), rgb(242 126 126 / .26));
@@ -4036,6 +4035,8 @@ body.is-dragging * {
   }
 }
 
+.minimal-outline .row.done .check.checked::after { opacity: 0.55; }
+
 .minimal-outline .row.done .text {
   color: var(--muted);
   text-decoration: line-through;
@@ -4084,25 +4085,8 @@ body.is-dragging * {
   background: transparent;
 }
 
-.minimal-outline .md-bold,
-.minimal-outline .md-italic {
-  border-radius: 3px;
-  padding: 0 2px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-
-.minimal-outline .md-bold {
-  background: var(--bold-bg);
-}
-
-.minimal-outline .md-italic {
-  background: var(--italic-bg);
-}
-
 .minimal-outline .md-bold.md-italic {
   color: var(--bold-italic);
-  background: var(--bold-italic-bg);
 }
 
 .minimal-outline .row.done .md-bold,
@@ -4168,7 +4152,8 @@ body.is-dragging * {
   cursor: pointer;
 }
 
-.minimal-outline .minimal-hl-swatch-btn.active {
+.minimal-outline .minimal-hl-swatch-btn.active,
+.minimal-outline .editbar .editbar-hl-btn[aria-pressed="true"] {
   background: var(--surface-2);
   outline: 1.5px solid var(--primary);
   outline-offset: -2px;
@@ -4214,6 +4199,10 @@ body.is-dragging * {
 
 .minimal-outline .minimal-zoomhead {
   padding: 10px 0 14px;
+}
+
+@media (max-width: 767px) {
+  .minimal-outline .minimal-zoomhead { left: 20px; right: 12px; }
 }
 
 .minimal-outline .minimal-branch-head {
@@ -4551,8 +4540,8 @@ body.is-dragging * {
 .minimal-outline .minimal-cal-step {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -4660,17 +4649,6 @@ body.is-dragging * {
   background: var(--on-primary);
 }
 
-@media (pointer: coarse) {
-  .minimal-outline .minimal-cal-day,
-  .minimal-outline .minimal-cal-week {
-    height: 32px;
-  }
-  .minimal-outline .minimal-cal-step,
-  .minimal-outline .minimal-cal-today {
-    height: 32px;
-  }
-}
-
 /* --- Minimal Scoped Search & Jump Omnibox ------------------------------- */
 
 .minimal-outline .minimal-filter-bar {
@@ -4678,9 +4656,9 @@ body.is-dragging * {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  max-width: var(--column);
-  width: calc(100% - 24px);
-  margin: 8px auto 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
   padding: 4px 6px 4px 10px;
   border: 1px solid var(--hairline);
   border-radius: 8px;
@@ -4688,6 +4666,8 @@ body.is-dragging * {
   font-family: var(--font-ui);
   font-size: 13px;
 }
+
+.minimal-outline .minimal-branch-head + .minimal-filter-bar { margin-top: 10px; }
 
 .minimal-outline .minimal-filter-query {
   display: flex;
@@ -4727,8 +4707,8 @@ body.is-dragging * {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -4804,8 +4784,8 @@ body.is-dragging * {
   display: grid;
   place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -4828,7 +4808,7 @@ body.is-dragging * {
   background: transparent;
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .minimal-outline .omnibox-input::placeholder {
@@ -4970,3 +4950,87 @@ body.is-dragging * {
     display: none;
   }
 }
+
+@media (pointer: coarse) {
+  .minimal-outline :is(.omnibox-chip-clear, .omnibox-clear) { width: 32px; height: 32px; }
+  .minimal-outline :is(.minimal-filter-clear, .minimal-cal-step, .minimal-fav-star, .omnibox-scope-btn) {
+    width: 36px;
+    height: 36px;
+  }
+  .minimal-outline :is(.minimal-cal-toggle, .minimal-cal-today, .minimal-cal-day, .minimal-cal-week) {
+    min-height: 36px;
+    height: 36px;
+  }
+}
+
+.minimal-outline .minimal-selectionbar {
+  gap: 0;
+  padding: 4px max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  overflow: clip;
+  background: var(--canvas);
+}
+
+.minimal-outline .selectionbar-lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-right: 8px;
+  border-right: 1px solid var(--hairline);
+}
+
+.minimal-outline .selectionbar-done {
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.minimal-outline .selectionbar-count {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.minimal-outline .selectionbar-track {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.minimal-outline .selectionbar-track.more { mask-image: linear-gradient(to left, transparent, #000 32px); }
+
+.minimal-outline .selectionbar-track button {
+  display: grid;
+  flex: 1 0 38px;
+  place-items: center;
+  max-width: 48px;
+  height: 44px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.minimal-outline .selectionbar-track .destructive { color: var(--danger); }
+
+.minimal-outline .selectionbar-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  background: var(--hairline);
+}
+
+.minimal-outline .editbar-main { justify-content: flex-start; }
+.minimal-outline .editbar-main > button { flex: 1 0 38px; }
+
+.minimal-outline :is(.editbar, .minimal-selectionbar) button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--chip);
+}
+
+.minimal-outline :is(.editbar, .minimal-selectionbar) button.copied { color: var(--primary); }

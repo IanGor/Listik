@@ -61,7 +61,7 @@ export function MinimalOmnibox(props: {
   const scopeTitle = createMemo(() => {
     const id = scope();
     if (!id || !o.doc.has(id)) return null;
-    return plainText(o.doc.content(id).text).trim() || 'Без названия';
+    return plainText(o.doc.content(id).text, true).trim() || 'Без названия';
   });
 
   const parsed = createMemo(() => parseQuery(query().trim()));

@@ -60,7 +60,7 @@ test('inline formatting and internal links work in a stored outline', async ({ p
     });
     expect(new Set([styles.plain.color, styles.bold.color, styles.italic.color, styles.both.color]).size, `${theme} colors`).toBe(4);
     for (const key of ['bold', 'italic', 'both'] as const) {
-      expect(styles[key].bg, `${theme} ${key} bg`).not.toBe('rgba(0, 0, 0, 0)');
+      expect(styles[key].bg, `${theme} ${key} bg`).toBe('rgba(0, 0, 0, 0)');
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -271,12 +271,22 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   // 1. Clicking #финтех filters to matched nodes and their children, hiding unrelated siblings.
   await page.locator('.tag', { hasText: '#финтех' }).click();
   const rows = page.locator('.row .text');
+  const filter = page.getByRole('region', { name: 'Активный фильтр' });
+  const outlineColumn = page.locator('.minimal-outline .window');
+  const expectFilterEdges = async (column: typeof outlineColumn) => {
+    await expect(column).toBeVisible();
+    const filterBox = (await filter.boundingBox())!;
+    const columnBox = (await column.boundingBox())!;
+    expect(filterBox.x).toBeCloseTo(columnBox.x, 0);
+    expect(filterBox.x + filterBox.width).toBeCloseTo(columnBox.x + columnBox.width, 0);
+  };
   await expect(rows).toHaveText(['Работа', 'Стартап #финтех', 'Питч-дек', 'Метрики']);
-  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toContainText('#финтех');
+  await expect(filter).toContainText('#финтех');
+  await expectFilterEdges(outlineColumn);
 
   // Entering a matched node by its bullet dot clears the filter.
   await page.locator('.row', { hasText: 'Стартап #финтех' }).getByRole('button', { name: 'Открыть пункт' }).click();
-  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toHaveCount(0);
+  await expect(filter).toHaveCount(0);
   await expect(rows).toHaveText(['Питч-дек', 'Метрики']);
 
   // 2. Inside «Стартап #финтех», Ctrl+K opens omnibox with scope chip, finds «Купить» outside scope, and jumps to it.
@@ -307,10 +317,16 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   await expect(dialog).toBeHidden();
   await expect(page.locator('.crumb.current')).toHaveText('Работа');
   await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики']);
+  await expect(filter).toContainText('#финтех');
+  await expectFilterEdges(page.locator('.minimal-branch-head'));
+  await expectFilterEdges(outlineColumn);
+  await page.setViewportSize({ width: 412, height: 915 });
+  await expectFilterEdges(page.locator('.minimal-branch-head'));
+  await expectFilterEdges(outlineColumn);
 
   // Esc outside editing clears the filter.
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toHaveCount(0);
+  await expect(filter).toHaveCount(0);
   await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики', 'Обычная задача']);
 });
 
@@ -367,17 +383,21 @@ test('existing tasks can be checked and unchecked by pointer and keyboard', asyn
   await openStoredOutline(page, 'minimal-existing-task', { lines: ['Дело', 'Следующее'], task: 'Дело' });
 
   const box = page.getByRole('checkbox');
+  const opacity = () => box.evaluate((el) => getComputedStyle(el, '::after').opacity);
   await expect(box).not.toBeChecked();
+  await expect.poll(opacity).toBe('1');
   const radius = await box.evaluate((el) => getComputedStyle(el, '::after').borderRadius);
   expect(radius).toBe('4px');
   await box.click();
   await expect(box).toBeChecked();
+  await expect.poll(opacity).toBe('0.55');
   await expect(box).toHaveAccessibleName('Снять отметку');
   // Completed task stays in place in minimal mode.
   await page.waitForTimeout(350);
   await expect(page.locator('.row .text')).toHaveText(['Дело', 'Следующее']);
   await box.press('Space');
   await expect(box).not.toBeChecked();
+  await expect.poll(opacity).toBe('1');
   await box.press('Enter');
   await expect(box).toBeChecked();
 });

@@ -335,7 +335,12 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.locator('.editbar-set:not([inert])').getByRole('button')).toHaveCount(15);
+    await expect.poll(() => toolbar.locator('.editbar-main').getByRole('button').evaluateAll(
+      (buttons) => buttons.map((button) => button.getAttribute('aria-label')),
+    )).toEqual([
+      'Отменить', 'Повторить', 'Вынести', 'Вложить', 'Задача', 'Жирный', 'Курсив', 'Маркер',
+      'Тег', 'Тег @', 'Вверх', 'Вниз', 'Выделить', 'Копировать', 'Вырезать',
+    ]);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -371,7 +376,7 @@ test.describe('tablet software keyboard', () => {
     await expect.poll(() => editor.textContent()).toBe('alpha\nbeta');
   });
 
-  test('the touch toolbar bold and italic buttons format selected text and keep focus', async ({ page }) => {
+  test('the touch toolbar tracks bold and italic for selected text and caret moves', async ({ page }) => {
     await page.goto('/?db=minimal-format-toolbar&empty');
     const row = page.locator('.row').first();
     const text = row.locator('.text');
@@ -389,6 +394,10 @@ test.describe('tablet software keyboard', () => {
       viewport.dispatchEvent(new Event('resize'));
     });
     await expect(toolbar).toBeVisible();
+    const bold = toolbar.getByRole('button', { name: 'Жирный' });
+    const italic = toolbar.getByRole('button', { name: 'Курсив' });
+    await expect(bold).toHaveAttribute('aria-pressed', 'false');
+    await expect(italic).toHaveAttribute('aria-pressed', 'false');
 
     await editor.evaluate((el) => {
       const range = document.createRange();
@@ -399,20 +408,78 @@ test.describe('tablet software keyboard', () => {
       sel.addRange(range);
     });
 
-    await toolbar.getByRole('button', { name: 'Жирный' }).tap();
+    await bold.tap();
     await expect.poll(() => editor.textContent()).toBe('**заметка**');
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    await expect(italic).toHaveAttribute('aria-pressed', 'false');
     await expect(editor).toBeFocused();
 
-    await toolbar.getByRole('button', { name: 'Курсив' }).tap();
+    await italic.tap();
     await expect.poll(() => editor.textContent()).toBe('***заметка***');
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    await expect(italic).toHaveAttribute('aria-pressed', 'true');
     await expect(editor).toBeFocused();
 
-    await toolbar.getByRole('button', { name: 'Жирный' }).tap();
-    await expect.poll(() => editor.textContent()).toBe('*заметка*');
+    await bold.tap();
+    await expect(editor).toHaveText('*заметка*');
+    await expect(bold).toHaveAttribute('aria-pressed', 'false');
+    await expect(italic).toHaveAttribute('aria-pressed', 'true');
     await expect(editor).toBeFocused();
+
+    await editor.press('End');
+    await expect(italic).toHaveAttribute('aria-pressed', 'false');
+    await editor.press('ArrowLeft');
+    await expect(italic).toHaveAttribute('aria-pressed', 'true');
 
     await editor.press('Escape');
     await expect(row.locator('.md-italic')).toHaveText('заметка');
+  });
+
+  test('the touch toolbar tracks empty format pairs and opens the marker palette for highlighted text', async ({ page }) => {
+    await page.goto('/?db=minimal-marker-toolbar&empty');
+    await page.locator('.row .text').tap();
+    const editor = page.locator('.row .text[contenteditable]');
+    const toolbar = page.getByRole('toolbar', { name: 'Правка пункта' });
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, 'height', { configurable: true, value: 780 });
+      viewport.dispatchEvent(new Event('resize'));
+    });
+
+    for (const [label, pair] of [['Жирный', '****'], ['Курсив', '**'], ['Маркер', '====']]) {
+      const button = toolbar.getByRole('button', { name: label, exact: true });
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await button.tap();
+      await expect(editor).toHaveText(pair);
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await button.tap();
+      await expect(editor).toHaveText('');
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+    }
+
+    await editor.fill('заметка');
+    await editor.press('Control+a');
+    const marker = toolbar.getByRole('button', { name: 'Маркер', exact: true });
+    await marker.tap();
+    await expect(editor).toHaveText('==заметка==');
+    await expect(marker).toHaveAttribute('aria-pressed', 'true');
+
+    const palette = toolbar.getByRole('group', { name: 'Цвет маркера' });
+    await marker.tap();
+    await expect(palette.getByRole('button', { name: 'Жёлтый маркер' })).toHaveAttribute('aria-pressed', 'true');
+    const coral = palette.getByRole('button', { name: 'Коралловый маркер' });
+    await expect(coral).toHaveAttribute('aria-pressed', 'false');
+    await coral.tap();
+    await expect(editor).toHaveText('==r:заметка==');
+    await expect(editor).toBeFocused();
+    await expect(marker).toHaveAttribute('aria-pressed', 'true');
+
+    await marker.tap();
+    await expect(coral).toHaveAttribute('aria-pressed', 'true');
+    await palette.getByRole('button', { name: 'Убрать выделение' }).tap();
+    await expect(editor).toHaveText('заметка');
+    await expect(editor).toBeFocused();
+    await expect(marker).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('the touch toolbar tag buttons insert # and @ with spacing and open suggestions', async ({ page }) => {
@@ -454,10 +521,14 @@ test.describe('tablet software keyboard', () => {
     await expect(editor).toBeFocused();
 
     // Task button on the touch toolbar toggles a checkbox while keeping focus.
-    await toolbar.getByRole('button', { name: 'Задача', exact: true }).tap();
+    const task = toolbar.getByRole('button', { name: 'Задача', exact: true });
+    await expect(task).toHaveAttribute('aria-pressed', 'false');
+    await task.tap();
     await expect(rows.nth(1).getByRole('checkbox')).toBeVisible();
+    await expect(task).toHaveAttribute('aria-pressed', 'true');
     await expect(editor).toBeFocused();
-    await toolbar.getByRole('button', { name: 'Задача', exact: true }).tap();
+    await task.tap();
+    await expect(task).toHaveAttribute('aria-pressed', 'false');
     await expect(rows.nth(1).getByRole('checkbox')).toHaveCount(0);
     await expect(editor).toBeFocused();
 
@@ -743,13 +814,16 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
   test.describe('touch selection bar and drag-and-drop', () => {
     test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
 
-    test('long-pressing a bullet enters selection with SelectionBar and moving drags the item', async ({ page }) => {
+    test('long-pressing a bullet enters selection with SelectionBar and moving drags the item', async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.goto('/?db=minimal-touch-ops&empty');
       const rows = page.locator('.row');
       const text = rows.locator('.text');
       const editor = rows.locator('.text[contenteditable]');
       await text.tap();
       await pasteText(editor, 'One\nTwo\nThree');
+      await text.nth(1).tap();
+      await editor.press('Control+l');
       await editor.press('Escape');
 
       const dispatchTouchPointer = async (target: Locator, type: 'pointerdown' | 'pointermove' | 'pointerup', dx = 0, dy = 0) => {
@@ -779,18 +853,48 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await expect(page.locator('.row.selected .text')).toHaveText(['Two']);
       const bar = page.getByRole('toolbar', { name: 'Выделенные пункты' });
       await expect(bar).toBeVisible();
+      const count = bar.locator('.selectionbar-count');
+      const done = bar.getByRole('button', { name: 'Готово' });
+      await expect(count).toHaveText('1');
+      await expect(count).toHaveAttribute('aria-label', 'Выбрано: 1');
+      const track = bar.locator('.selectionbar-track');
+      await expect(track).toHaveClass(/\bmore\b/);
 
       // Tapping another row's bullet dot extends selection instead of zooming; SelectionBar actions work.
       const bullet2 = rows.nth(2).locator('.bullet');
       await dispatchTouchPointer(bullet2, 'pointerdown');
       await dispatchTouchPointer(bullet2, 'pointerup');
       await expect(page.locator('.row.selected .text')).toHaveText(['Two', 'Three']);
+      await expect(count).toHaveText('2');
+      await expect(count).toHaveAttribute('aria-label', 'Выбрано: 2');
+
+      const copy = bar.getByRole('button', { name: 'Копировать' });
+      await copy.tap();
+      await expect(copy).toHaveClass(/\bcopied\b/);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('- [ ] Two\n- Three');
+
+      const task = bar.getByRole('button', { name: 'Задача' });
+      const checkboxes = page.locator('.row.selected').getByRole('checkbox');
+      await expect(checkboxes).toHaveCount(1);
+      await expect(task).toHaveAttribute('aria-pressed', 'false');
+      await task.tap();
+      await expect(checkboxes).toHaveCount(2);
+      await expect(task).toHaveAttribute('aria-pressed', 'true');
+      await task.tap();
+      await expect(checkboxes).toHaveCount(0);
+      await expect(task).toHaveAttribute('aria-pressed', 'false');
+
       await bar.getByRole('button', { name: 'Вложить' }).tap();
       await expect(rows.nth(1)).toHaveAttribute('data-depth', '1');
       await expect(rows.nth(2)).toHaveAttribute('data-depth', '1');
       await bar.getByRole('button', { name: 'Вынести' }).tap();
       await expect(rows.nth(1)).toHaveAttribute('data-depth', '0');
-      await bar.getByRole('button', { name: 'Готово' }).tap();
+
+      const doneBeforeScroll = (await done.boundingBox())!.x;
+      await bar.getByRole('button', { name: 'Удалить' }).scrollIntoViewIfNeeded();
+      await expect(track).not.toHaveClass(/\bmore\b/);
+      expect((await done.boundingBox())!.x).toBeCloseTo(doneBeforeScroll, 0);
+      await done.tap();
       await expect(page.locator('.row.selected')).toHaveCount(0);
 
       // Entering selection from EditBar above virtual keyboard also allows tapping another row to select multiple.
@@ -799,13 +903,28 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await text.nth(0).tap();
       const editBar = page.getByRole('toolbar', { name: 'Правка пункта' });
       await expect(editBar).toBeVisible();
+      const editTrack = editBar.locator('.editbar-main');
+      await expect(editTrack).toHaveClass(/\bmore\b/);
+      const buttons = editTrack.getByRole('button');
+      const trackBox = (await editTrack.boundingBox())!;
+      const widths = await buttons.evaluateAll((els) => els.map(el => el.getBoundingClientRect().width));
+      expect(Math.min(...widths)).toBeGreaterThanOrEqual(38);
+      const tenth = (await buttons.nth(9).boundingBox())!;
+      expect(tenth.x + tenth.width).toBeLessThanOrEqual(trackBox.x + trackBox.width);
+      await editBar.getByRole('button', { name: 'Вырезать' }).scrollIntoViewIfNeeded();
+      await expect(editTrack).not.toHaveClass(/\bmore\b/);
+      const copyCurrent = editBar.getByRole('button', { name: 'Копировать' });
+      await copyCurrent.tap();
+      await expect(copyCurrent).toHaveClass(/\bcopied\b/);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('- One');
+      await expect(editor).toBeFocused();
       await editBar.getByRole('button', { name: 'Выделить' }).tap();
       await page.setViewportSize(viewport);
       await expect(bar).toBeVisible();
       await expect(page.locator('.row.selected .text')).toHaveText(['One']);
       await text.nth(2).tap();
       await expect(page.locator('.row.selected .text')).toHaveText(['One', 'Two', 'Three']);
-      await bar.getByRole('button', { name: 'Готово' }).tap();
+      await done.tap();
       await expect(page.locator('.row.selected')).toHaveCount(0);
 
       // Long-press bullet and drag moves Three above One.

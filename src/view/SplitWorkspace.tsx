@@ -17,6 +17,15 @@ export function SplitWorkspace(props: { o: Outliner }) {
   const first = props.o;
   const key = `listik-split:${first.docName ?? location.search}`;
   const [minimal, setMinimal] = createSignal(readMinimalView());
+  // Legacy uses the browser's default viewport around display cutouts.
+  const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (viewport) {
+    const minimalViewport = viewport.content;
+    createEffect(() => {
+      viewport.content = minimal() ? minimalViewport : minimalViewport.replace('viewport-fit=cover, ', '');
+    });
+    onCleanup(() => { viewport.content = minimalViewport; });
+  }
   const [second, setSecond] = createSignal<Outliner | null>(null);
   const [enabled, setEnabled] = createSignal(false);
   const [active, setActive] = createSignal<0 | 1>(0);

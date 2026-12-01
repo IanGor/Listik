@@ -165,7 +165,8 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
     });
   };
   /** Where the first row starts in the scrolled area. */
-  const top = () => PAD + (o.zoom() ? head() : 0);
+  const hasMinimalHead = () => !!props.minimal && !!(o.zoom() || o.filter());
+  const top = () => PAD + (o.zoom() || hasMinimalHead() ? head() : 0);
 
   const range = createMemo(() => {
     o.rowsVersion();
@@ -643,33 +644,6 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} />
             </header>
           </Show>
-          <Show when={props.minimal && o.filter()}>
-            {(f) => (
-              <div class="minimal-filter-bar" role="region" aria-label="Активный фильтр">
-                <button
-                  type="button"
-                  class="minimal-filter-query"
-                  onClick={() => openOmnibox(o.query())}
-                  title="Изменить поиск"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                  </svg>
-                  <span class="minimal-filter-text">{o.query()}</span>
-                  <span class="minimal-filter-count">
-                    {f().count} {plural(f().count, 'пункт', 'пункта', 'пунктов')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class="minimal-filter-clear"
-                  aria-label="Сбросить фильтр"
-                  title="Сбросить фильтр (Esc)"
-                  onClick={() => o.setQuery('', true, true)}
-                >×</button>
-              </div>
-            )}
-          </Show>
           <div ref={scroller} class="scroller" classList={{ 'on-guide': !props.minimal && !!hotGuide() }}
             role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
             aria-label={emptyEditable() ? 'Новый пункт' : undefined}
@@ -691,12 +665,39 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   </div>
                 )}
               </Show>
-              <Show when={props.minimal && o.zoom()} keyed>
-                {(id) => (
-                  <div ref={observeHead} class="zoomhead minimal-zoomhead">
-                    <MinimalBranchTitle o={o} id={id} />
-                  </div>
-                )}
+              <Show when={hasMinimalHead()}>
+                <div ref={observeHead} class="zoomhead minimal-zoomhead">
+                  <Show when={o.zoom()} keyed>
+                    {(id) => <MinimalBranchTitle o={o} id={id} />}
+                  </Show>
+                  <Show when={o.filter()}>
+                    {(f) => (
+                      <div class="minimal-filter-bar" role="region" aria-label="Активный фильтр">
+                        <button
+                          type="button"
+                          class="minimal-filter-query"
+                          onClick={() => openOmnibox(o.query())}
+                          title="Изменить поиск"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                          </svg>
+                          <span class="minimal-filter-text">{o.query()}</span>
+                          <span class="minimal-filter-count">
+                            {f().count} {plural(f().count, 'пункт', 'пункта', 'пунктов')}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          class="minimal-filter-clear"
+                          aria-label="Сбросить фильтр"
+                          title="Сбросить фильтр (Esc)"
+                          onClick={() => o.setQuery('', true, true)}
+                        >×</button>
+                      </div>
+                    )}
+                  </Show>
+                </div>
               </Show>
               <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                 <For each={ids()}>

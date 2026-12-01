@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import * as cmd from '../model/commands';
-import { highlightAt, type HighlightColor } from '../model/format';
+import { BOLD as BOLD_FLAG, ITALIC as ITALIC_FLAG, emptyHighlightAt, highlightAt, inlineStyleAt, type HighlightColor } from '../model/format';
 import { timeOfDay } from '../model/time';
 import type { Focus } from '../model/types';
 import { selectRange, selectionIn } from './caret';
@@ -113,19 +113,19 @@ const SELECT_ROW: Action = {
     o.select({ anchor: h.id, head: h.id, touch: true });
   },
 };
-const COPY_ROW: Action = {
+const COPY_ROW = {
   label: 'Копировать',
   icon: ['M9 9h10v10H9z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
   run: (o, h, el) => {
     const range = el ? selectionIn(el) : null;
     if (range && range[0] !== range[1]) {
       const selected = o.contentOf(h.id).text.slice(range[0], range[1]);
-      void navigator.clipboard?.writeText(selected);
-      return;
+      return navigator.clipboard?.writeText(selected);
     }
-    void navigator.clipboard?.writeText(serializeSubtrees(o, [h.id]).plain);
+    return navigator.clipboard?.writeText(serializeSubtrees(o, [h.id]).plain);
   },
-};
+} satisfies Action;
+const CHECK_ICON = ['M5 12.5l4.2 4.2L19 7'];
 const CUT_ROW: Action = {
   label: 'Вырезать',
   icon: ['M6 6a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', 'M6 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', 'M20 4L8.12 15.88', 'M14.47 14.48L20 20', 'M8.12 8.12L12 12'],
@@ -142,11 +142,11 @@ const CUT_ROW: Action = {
   },
 };
 const MINIMAL_MAIN: Action[][] = [
-  [OUTDENT, INDENT],
-  [MOVE_UP, MOVE_DOWN],
-  [TASK_MINIMAL, BOLD, ITALIC, HIGHLIGHT_MINIMAL, TAG_HASH, TAG_AT],
-  [SELECT_ROW, COPY_ROW, CUT_ROW],
   [UNDO, REDO],
+  [OUTDENT, INDENT],
+  [TASK_MINIMAL, BOLD, ITALIC, HIGHLIGHT_MINIMAL, TAG_HASH, TAG_AT],
+  [MOVE_UP, MOVE_DOWN],
+  [SELECT_ROW, COPY_ROW, CUT_ROW],
 ];
 
 /**
@@ -269,6 +269,54 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
     const el = document.activeElement as HTMLElement | null;
     return el?.isContentEditable ? el : null;
   };
+  const visible = () => touchCapable() && keyboard() && !o.readOnly && (o.focus() || (!props.minimal && inTitle()));
+  const minimalVisible = createMemo(() => props.minimal && !!visible());
+  const [format, setFormat] = createSignal<{ inline: number; color?: HighlightColor; marker: boolean }>();
+  const [copied, setCopied] = createSignal(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const updateFormat = () => {
+    const el = editor();
+    const range = el && selectionIn(el);
+    if (!range) return setFormat(undefined);
+    const text = el.textContent ?? '';
+    const [start, end] = range;
+    const color = highlightAt(text, start, end)?.color;
+    setFormat({ inline: inlineStyleAt(text, start, end), color, marker: !!color || emptyHighlightAt(text, start, end) });
+  };
+  createEffect(() => {
+    if (!minimalVisible()) return;
+    document.addEventListener('selectionchange', updateFormat);
+    document.addEventListener('input', updateFormat);
+    onCleanup(() => {
+      document.removeEventListener('selectionchange', updateFormat);
+      document.removeEventListener('input', updateFormat);
+      clearTimeout(copiedTimer);
+      setCopied(false);
+    });
+  });
+  createEffect(() => {
+    if (!minimalVisible()) return;
+    o.focus();
+    o.rowsVersion();
+    updateFormat();
+  });
+
+  const active = (action: Action) => {
+    if (!props.minimal) return undefined;
+    if (action === TASK_MINIMAL) {
+      o.rowsVersion();
+      const f = o.focus();
+      if (!f || o.rows.indexOf(f.id) < 0) return false;
+      const content = o.contentOf(f.id);
+      o.nodes.track(content.id);
+      return content.todo;
+    }
+    if (action === BOLD) return !!((format()?.inline ?? 0) & BOLD_FLAG);
+    if (action === ITALIC) return !!((format()?.inline ?? 0) & ITALIC_FLAG);
+    if (action === HIGHLIGHT_MINIMAL) return !!format()?.marker;
+    return undefined;
+  };
 
   const press = (action: Action) => {
     if (action.opens) return setShown(action.opens);
@@ -282,7 +330,17 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
         return;
       }
     }
+    if (action === COPY_ROW) {
+      void COPY_ROW.run(o, h, el)?.then(() => {
+        if (!minimalVisible()) return;
+        clearTimeout(copiedTimer);
+        setCopied(true);
+        copiedTimer = setTimeout(() => setCopied(false), 900);
+      }, () => o.notify('Не удалось скопировать'));
+      return;
+    }
     action.run(o, h, el);
+    if (props.minimal) updateFormat();
   };
 
   const applyHighlightColor = (color: HighlightColor | null) => {
@@ -293,6 +351,7 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
       const r = o.setHighlight(h.id, start, end, color, true);
       if (r) selectRange(el, r.start, r.end);
     }
+    updateFormat();
     setShown('main');
   };
 
@@ -311,8 +370,9 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
   const groups = () => (props.minimal ? MINIMAL_MAIN : inTitle() ? TITLE_MAIN : ROW_MAIN);
 
   const button = (a: Action | Item, onClick: () => void, cls?: string) => (
-    <button data-action={`editbar.${a.label}`} type="button" tabIndex={0} class={cls} title={a.label} aria-label={a.label} onClick={onClick}>
-      {a.glyph ? <span class="editbar-glyph" aria-hidden="true">{a.glyph}</span> : <Icon paths={a.icon!} />}
+    <button data-action={`editbar.${a.label}`} type="button" tabIndex={0} class={cls} title={a.label}
+      aria-label={a.label} aria-pressed={active(a)} classList={{ copied: a === COPY_ROW && copied() }} onClick={onClick}>
+      {a.glyph ? <span class="editbar-glyph" aria-hidden="true">{a.glyph}</span> : <Icon paths={a === COPY_ROW && copied() ? CHECK_ICON : a.icon!} />}
     </button>
   );
 
@@ -334,7 +394,7 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
   };
 
   return (
-    <Show when={touchCapable() && keyboard() && !o.readOnly && (o.focus() || (!props.minimal && inTitle()))}>
+    <Show when={visible()}>
       <div class="editbar" role="toolbar" aria-label="Правка пункта" onMouseDown={(e) => e.preventDefault()}>
         <div ref={(el) => scrolling(el, 'main')} class="editbar-set editbar-main" inert={shown() !== 'main'}>
           <For each={groups()}>
@@ -365,6 +425,7 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
                   tabIndex={0}
                   class="editbar-hl-btn"
                   aria-label={s.label}
+                  aria-pressed={format()?.color === s.color}
                   title={s.label}
                   onClick={() => applyHighlightColor(s.color)}
                 >

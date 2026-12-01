@@ -321,6 +321,8 @@ test.describe('touch', () => {
 test('Swiss Editorial keeps quiet editing focus and isolates tokens from legacy', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/?db=minimal-swiss-theme&empty');
+  const viewport = page.locator('meta[name="viewport"]');
+  await expect(viewport).toHaveAttribute('content', /viewport-fit=cover/);
   const row = page.locator('.row').first();
   await row.locator('.text').click();
   const editor = row.locator('.text[contenteditable]');
@@ -338,5 +340,6 @@ test('Swiss Editorial keeps quiet editing focus and isolates tokens from legacy'
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: menu }).click();
   await page.getByRole('menuitem', { name: legacy }).click();
+  await expect(viewport).not.toHaveAttribute('content', /viewport-fit=cover/);
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 249, 245)');
 });

@@ -23,6 +23,14 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     // Zoom into "Том первый" and star it from the branch heading.
     await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click();
     await expect(page.locator('.minimal-branch-title')).toHaveText('Том первый');
+    await page.locator('.minimal-branch-title').click();
+    const titleEditor = page.getByRole('textbox', { name: 'Заголовок ветки' });
+    await titleEditor.fill('==g:Том первый==');
+    await titleEditor.press('Enter');
+    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('.omnibox-chip-label')).toHaveText('Том первый');
+    await page.keyboard.press('Escape');
     const titleStar = page.locator('[data-action="minimal.branch.favorite"]');
     await expect(titleStar).toHaveAttribute('aria-pressed', 'false');
     await titleStar.click();

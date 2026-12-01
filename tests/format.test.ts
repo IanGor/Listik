@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOLD, HIGHLIGHT, ITALIC, MARKER, URL, caretOutside, formatFlags, highlightAt, highlightsOf, linkOver, plainText, setHighlightColor, toggleFormat, toggleHighlight, webLinks } from '../src/model/format';
+import { BOLD, HIGHLIGHT, ITALIC, MARKER, URL, caretOutside, emptyHighlightAt, formatFlags, highlightAt, highlightsOf, inlineStyleAt, linkOver, plainText, setHighlightColor, toggleFormat, toggleHighlight, webLinks } from '../src/model/format';
 import { decorate } from '../src/model/search';
 
 /** Flags as a string: b bold, i italic, B bold+italic, m marker, . plain. */
@@ -36,6 +36,37 @@ describe('plainText', () => {
   it('drops the markers', () => {
     expect(plainText('**Глава** _первая_')).toBe('Глава первая');
     expect(plainText('2*3*4')).toBe('2*3*4');
+  });
+
+  it('can drop highlights and their color prefixes', () => {
+    const text = '==жёлтый== ==g:лайм== ==r:коралл== ==c:**циан**==';
+    expect(plainText(text, true)).toBe('жёлтый лайм коралл циан');
+    expect(plainText(text)).toBe('==жёлтый== ==g:лайм== ==r:коралл== ==c:циан==');
+    expect(plainText('a ==== b', true)).toBe('a ==== b');
+  });
+});
+
+describe('inlineStyleAt', () => {
+  it('reports the styles across a selection or at the caret', () => {
+    expect(inlineStyleAt('***both*** plain', 3, 7)).toBe(BOLD | ITALIC);
+    expect(inlineStyleAt('***both*** plain', 0, 10)).toBe(BOLD | ITALIC);
+    expect(inlineStyleAt('***both*** plain', 4, 4)).toBe(BOLD | ITALIC);
+    expect(inlineStyleAt('***both*** plain', 10, 10)).toBe(0);
+    expect(inlineStyleAt('***both*** plain', 0, 11)).toBe(0);
+    expect(inlineStyleAt('**bold *both***', 2, 12)).toBe(BOLD);
+    expect(inlineStyleAt('a _italic_', 3, 9)).toBe(ITALIC);
+  });
+
+  it('reports the style of empty formatting pairs at their insertion point', () => {
+    expect(inlineStyleAt('****', 2, 2)).toBe(BOLD);
+    expect(inlineStyleAt('**', 1, 1)).toBe(ITALIC);
+    expect(inlineStyleAt('**bold**', 1, 1)).toBe(0);
+    expect(inlineStyleAt('**bold**', 7, 7)).toBe(0);
+    expect(inlineStyleAt('****', 1, 1)).toBe(0);
+    expect(inlineStyleAt('****', 0, 4)).toBe(0);
+    expect(emptyHighlightAt('a ==== b', 4, 4)).toBe(true);
+    expect(emptyHighlightAt('a ==== b', 4, 5)).toBe(false);
+    expect(toggleHighlight('a ==== b', 4, 4)).toEqual({ text: 'a  b', start: 2, end: 2 });
   });
 });
 

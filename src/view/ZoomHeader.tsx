@@ -270,7 +270,7 @@ function Crumb(props: { o: Outliner; id: NodeId; current: boolean; minimal?: boo
   const text = () => {
     o.nodes.track(id);
     if (!o.doc.has(id)) return '…';
-    return (props.minimal ? null : calendarName(o.doc, id, 'crumb')) ?? (plainText(o.doc.get(id).text) || '…');
+    return (props.minimal ? null : calendarName(o.doc, id, 'crumb')) ?? (plainText(o.doc.get(id).text, !!props.minimal) || '…');
   };
   return (
     <Show

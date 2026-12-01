@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type Accessor } from 'solid-js';
 import { plainText } from '../model/format';
-import { pathOf } from '../model/places';
+import { pathBetween } from '../model/omnibox';
 import type { NodeId } from '../model/types';
 import type { Outliner } from './outliner';
 import { Star } from './SearchBar';
@@ -32,13 +32,13 @@ export function MinimalSidebar(props: {
   const labelOf = (id: NodeId) => {
     docVersion();
     if (!o.doc.has(id)) return 'Без названия';
-    return plainText(o.doc.get(id).text).trim() || 'Без названия';
+    return plainText(o.doc.get(id).text, true).trim() || 'Без названия';
   };
 
   const pathParts = (id: NodeId) => {
     docVersion();
     if (!o.doc.has(id)) return [];
-    return pathOf(o.doc, id).filter(Boolean);
+    return pathBetween(o.doc, id, o.doc.root);
   };
 
   const go = (id: NodeId) => {

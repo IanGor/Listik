@@ -55,6 +55,16 @@ describe('omnibox search and ranking', () => {
     expect(wordRes.outside.map((h) => h.title)).toEqual(['Купить продукты']);
   });
 
+  it('shows highlighted titles and ancestor paths as readable text', () => {
+    const doc = build(['==g:Работа==', '  ==Купить==', 'Купить молоко']);
+    const result = searchOmnibox(doc, new TagIndex(doc), new TextIndex(doc), 'купить', null);
+    expect(result.inScope.map(({ title, path }) => [title, path])).toEqual([
+      ['Купить', ['Работа']],
+      ['Купить молоко', []],
+    ]);
+    expect(defaultOmniboxNodes(doc, null)[0].title).toBe('Работа');
+  });
+
   it('lists direct children of scope when query is empty', () => {
     const doc = build(['Работа', '  Задача А', '  Задача Б', 'Дом']);
     const work = doc.get(doc.root).children[0];
