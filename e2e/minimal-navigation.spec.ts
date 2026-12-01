@@ -105,6 +105,47 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(levelToggle).toHaveCount(0);
   });
 
+  test('favorite path shows the nearest ancestors when the row is too narrow', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?demo');
+
+    const root = 'Корень'.repeat(12);
+    const mid = 'Середина'.repeat(8);
+    const titleEditor = page.getByRole('textbox', { name: 'Заголовок ветки' });
+    const rename = async (text: string) => {
+      await page.locator('.minimal-branch-title').click();
+      await titleEditor.fill(text);
+      await titleEditor.press('Enter');
+    };
+
+    await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click();
+    await rename(root);
+    await page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet').click();
+    await rename(mid);
+    await page.locator('.row', { hasText: '#салон' }).first().locator('.bullet').click();
+    await page.locator('[data-action="minimal.branch.favorite"]').click();
+
+    const path = page.locator('.minimal-fav-path');
+    const tailOf = (text: string) => {
+      expect(text.startsWith('…')).toBe(true);
+      expect(text.includes('Корень')).toBe(false);
+      const body = text.replace(/^… › /, '').replace(/^…/, '');
+      expect(mid.endsWith(body)).toBe(true);
+      expect(body.length).toBeGreaterThan(3);
+    };
+    await expect.poll(async () => path.innerText()).toMatch(/^…/);
+    tailOf((await path.innerText()).trim());
+    const tip = await page.locator('.minimal-fav-link').getAttribute('title');
+    expect(tip).toContain(root);
+    expect(tip).toContain(mid);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.locator('[data-action="minimal.nav.toggle"]').click();
+    await expect(page.locator('.minimal-nav')).toBeVisible();
+    await expect.poll(async () => path.innerText()).toMatch(/^…/);
+    tailOf((await path.innerText()).trim());
+  });
+
   test('narrow screen starts closed, opens as overlay drawer and closes on navigation or Escape', async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto('/?demo');

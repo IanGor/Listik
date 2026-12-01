@@ -1,10 +1,57 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount, type Accessor } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor } from 'solid-js';
 import { plainText } from '../model/format';
 import { pathBetween } from '../model/omnibox';
 import type { NodeId } from '../model/types';
 import type { Outliner } from './outliner';
 import { Star } from './SearchBar';
 import { MinimalCalendar } from './SidebarCalendar';
+import { tailPath } from './tail-path';
+
+/** Path under a favorite. Measures the row and keeps the nearest ancestors. */
+function FavPath(props: { parts: Accessor<string[]> }) {
+  let el: HTMLSpanElement | undefined;
+  const [shown, setShown] = createSignal(props.parts().join(' › '));
+
+  const layout = () => {
+    const node = el;
+    if (!node?.isConnected) return;
+    const parts = props.parts();
+    const full = parts.join(' › ');
+    const limit = node.clientWidth;
+    if (limit === 0) {
+      setShown(full);
+      return;
+    }
+    setShown(tailPath(parts, (text) => textWidth(node, text) <= limit));
+  };
+
+  onMount(() => {
+    const ro = new ResizeObserver(() => layout());
+    ro.observe(el!);
+    onCleanup(() => ro.disconnect());
+    layout();
+  });
+
+  createEffect(() => {
+    props.parts();
+    queueMicrotask(layout);
+  });
+
+  return <span ref={el} class="minimal-fav-path">{shown()}</span>;
+}
+
+function textWidth(host: HTMLElement, text: string): number {
+  const probe = host.ownerDocument.createElement('span');
+  probe.textContent = text;
+  probe.style.position = 'absolute';
+  probe.style.whiteSpace = 'nowrap';
+  probe.style.visibility = 'hidden';
+  probe.style.maxWidth = 'none';
+  host.appendChild(probe);
+  const width = probe.offsetWidth;
+  probe.remove();
+  return width;
+}
 
 export function MinimalSidebar(props: {
   o: Outliner;
@@ -102,8 +149,8 @@ export function MinimalSidebar(props: {
                         onClick={() => go(id)}
                       >
                         <span class="minimal-fav-title">{title()}</span>
-                        <Show when={pathText()}>
-                          <span class="minimal-fav-path">{pathText()}</span>
+                        <Show when={parts().length > 0}>
+                          <FavPath parts={parts} />
                         </Show>
                       </button>
                       <button

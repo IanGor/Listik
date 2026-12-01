@@ -4459,9 +4459,9 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-fav-path {
-  max-width: 100%;
+  display: block;
+  width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
   line-height: 1.25;
