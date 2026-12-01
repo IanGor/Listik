@@ -3861,8 +3861,12 @@ body.is-dragging * {
   --primary: light-dark(#1d5c4c, #58b398);
   --link: light-dark(#185143, #73c7ae);
   --on-primary: light-dark(#faf8f4, #191816);
-  --bold: light-dark(#1e3a5f, #92b8e8);
-  --italic: light-dark(#7a3e58, #dba0bc);
+  --bold: light-dark(#1a4d8f, #8cc0ff);
+  --bold-bg: light-dark(rgb(26 77 143 / .09), rgb(140 192 255 / .14));
+  --italic: light-dark(#84375a, #e4a3c2);
+  --italic-bg: light-dark(rgb(132 55 90 / .09), rgb(228 163 194 / .14));
+  --bold-italic: light-dark(#563882, #c4a7f5);
+  --bold-italic-bg: light-dark(rgb(86 56 130 / .10), rgb(196 167 245 / .16));
   --tag: light-dark(#544e45, #c4bcb0);
   --tag-chip: light-dark(rgb(25 24 21 / .055), rgb(242 239 233 / .075));
   --tag-chip-strong: light-dark(rgb(25 24 21 / .10), rgb(242 239 233 / .13));
@@ -3995,6 +3999,33 @@ body.is-dragging * {
 .minimal-outline .tag {
   border-radius: 4px;
   box-shadow: none;
+}
+
+.minimal-outline .md-bold,
+.minimal-outline .md-italic {
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.minimal-outline .md-bold {
+  background: var(--bold-bg);
+}
+
+.minimal-outline .md-italic {
+  background: var(--italic-bg);
+}
+
+.minimal-outline .md-bold.md-italic {
+  color: var(--bold-italic);
+  background: var(--bold-italic-bg);
+}
+
+.minimal-outline .row.done .md-bold,
+.minimal-outline .row.done .md-italic {
+  color: inherit;
+  background: transparent;
 }
 
 .minimal-outline .url,

@@ -142,6 +142,52 @@ test.describe('hardware keyboard', () => {
     await expect(text.last()).toBeFocused();
     await expect(page.getByRole('toolbar', { name: 'Правка пункта' })).toBeHidden();
   });
+
+  test('Ctrl/Cmd+B and Ctrl/Cmd+I toggle bold and italic with undo support', async ({ page }) => {
+    await page.goto('/?db=minimal-format-keys&empty');
+    const row = page.locator('.row').first();
+    const text = row.locator('.text');
+    const editor = row.locator('.text[contenteditable]');
+    await text.click();
+    await editor.fill('слово');
+    await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, 0);
+      range.setEnd(el.firstChild!, 5);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+
+    await page.keyboard.press('Control+b');
+    await expect.poll(() => editor.textContent()).toBe('**слово**');
+    await page.keyboard.press('Meta+i');
+    await expect.poll(() => editor.textContent()).toBe('***слово***');
+    await page.keyboard.press('Control+b');
+    await expect.poll(() => editor.textContent()).toBe('*слово*');
+    await page.keyboard.press('Control+i');
+    await expect.poll(() => editor.textContent()).toBe('слово');
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => editor.textContent()).toBe('*слово*');
+    await page.keyboard.press('Escape');
+    await expect(row.locator('.md-italic')).toHaveText('слово');
+
+    // Collapsed caret inserts empty markers and keeps the caret between them.
+    await text.click();
+    await editor.fill('ab');
+    await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, 1);
+      range.collapse(true);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type('X');
+    await expect.poll(() => editor.textContent()).toBe('a**X**b');
+  });
 });
 
 test.describe('tablet software keyboard', () => {
@@ -171,7 +217,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(9);
+    await expect(toolbar.getByRole('button')).toHaveCount(11);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -205,6 +251,50 @@ test.describe('tablet software keyboard', () => {
     await expect(editor).toBeFocused();
     await page.keyboard.type('beta');
     await expect.poll(() => editor.textContent()).toBe('alpha\nbeta');
+  });
+
+  test('the touch toolbar bold and italic buttons format selected text and keep focus', async ({ page }) => {
+    await page.goto('/?db=minimal-format-toolbar&empty');
+    const row = page.locator('.row').first();
+    const text = row.locator('.text');
+    const editor = row.locator('.text[contenteditable]');
+    const toolbar = page.getByRole('toolbar', { name: 'Правка пункта' });
+    await text.tap();
+    await editor.fill('заметка');
+
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 780 },
+        offsetTop: { configurable: true, value: 20 },
+      });
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await expect(toolbar).toBeVisible();
+
+    await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, 0);
+      range.setEnd(el.firstChild!, 7);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+
+    await toolbar.getByRole('button', { name: 'Жирный' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('**заметка**');
+    await expect(editor).toBeFocused();
+
+    await toolbar.getByRole('button', { name: 'Курсив' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('***заметка***');
+    await expect(editor).toBeFocused();
+
+    await toolbar.getByRole('button', { name: 'Жирный' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('*заметка*');
+    await expect(editor).toBeFocused();
+
+    await editor.press('Escape');
+    await expect(row.locator('.md-italic')).toHaveText('заметка');
   });
 });
 

@@ -123,6 +123,7 @@ const CUT_ROW: Action = {
 const MINIMAL_MAIN: Action[][] = [
   [OUTDENT, INDENT],
   [MOVE_UP, MOVE_DOWN],
+  [BOLD, ITALIC],
   [SELECT_ROW, COPY_ROW, CUT_ROW],
   [UNDO, REDO],
 ];

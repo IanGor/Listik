@@ -28,9 +28,8 @@ export function formatSelection(o: Outliner, id: RowKey, el: HTMLElement, note: 
 export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: HTMLElement, minimal = false): void {
   if (e.isComposing) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (minimal) {
-    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
-  } else if (formatKeys(e, o, id, el, false)) return;
+  if (minimal && e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+  if (formatKeys(e, o, id, el, false)) return;
   const [start, end] = selectionIn(el) ?? [0, 0];
   const collapsed = start === end;
   const length = o.contentOf(id).text.length;

@@ -32,12 +32,39 @@ async function openStoredOutline(page: Page, name: string, outline: StoredOutlin
 
 test('inline formatting and internal links work in a stored outline', async ({ page }) => {
   await openStoredOutline(page, 'minimal-internal-link', {
-    lines: ['**Жирный** *курсив* [[Цель]]', 'Раздел', '  Цель', '    Содержимое цели'],
+    lines: ['Обычный **Жирный** *курсив* ***вместе*** [[Цель]]', 'Раздел', '  Цель', '    Содержимое цели'],
   });
 
   const row = page.locator('.row').first();
-  await expect(row.getByText('Жирный', { exact: true })).toHaveCSS('font-weight', '700');
-  await expect(row.getByText('курсив', { exact: true })).toHaveCSS('font-style', 'italic');
+  const bold = row.getByText('Жирный', { exact: true });
+  const italic = row.getByText('курсив', { exact: true });
+  const both = row.getByText('вместе', { exact: true });
+  await expect(bold).toHaveCSS('font-weight', '700');
+  await expect(italic).toHaveCSS('font-style', 'italic');
+  await expect(both).toHaveCSS('font-weight', '700');
+  await expect(both).toHaveCSS('font-style', 'italic');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    const styles = await row.evaluate((el) => {
+      const read = (node: Element) => {
+        const s = getComputedStyle(node);
+        return { color: s.color, bg: s.backgroundColor };
+      };
+      return {
+        plain: read(el.querySelector('.text')!),
+        bold: read(el.querySelector('.md-bold:not(.md-italic)')!),
+        italic: read(el.querySelector('.md-italic:not(.md-bold)')!),
+        both: read(el.querySelector('.md-bold.md-italic')!),
+      };
+    });
+    expect(new Set([styles.plain.color, styles.bold.color, styles.italic.color, styles.both.color]).size, `${theme} colors`).toBe(4);
+    for (const key of ['bold', 'italic', 'both'] as const) {
+      expect(styles[key].bg, `${theme} ${key} bg`).not.toBe('rgba(0, 0, 0, 0)');
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+
   await row.getByText('Цель', { exact: true }).click();
   await expect(page.locator('.crumb.current')).toHaveText('Цель');
   await expect(page.locator('.row')).toHaveText('Содержимое цели');
