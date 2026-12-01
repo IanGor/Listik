@@ -25,6 +25,9 @@ test('default view, empty branch, keyboard and view preference round trip', asyn
   await editor.fill('Первый пункт');
   await page.keyboard.press('Control+k');
   await expect(page.locator('.goto-input')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Поиск и переход' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Поиск и переход' })).toHaveCount(0);
   await rows.first().locator('.text').click({ button: 'right' });
   await expect(page.locator('.row-menu')).toHaveCount(0);
 
@@ -109,6 +112,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   expect(triggerBox!.height).toBe(homeBox!.height);
 
   const navToggle = page.getByRole('button', { name: /дерево навигации/i });
+  const searchBtn = page.getByRole('button', { name: 'Поиск и переход' });
   await page.mouse.move(140, 160);
   await page.keyboard.press('Tab');
   await expect(navToggle).toBeFocused();
@@ -116,6 +120,9 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await page.keyboard.press('Tab');
   await expect(home).toBeFocused();
   await expect(home).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Tab');
+  await expect(searchBtn).toBeFocused();
+  await expect(searchBtn).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveCSS('outline-style', 'solid');

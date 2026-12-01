@@ -266,6 +266,8 @@ export class Outliner {
   private setFocusSignal: Setter<FocusRequest | null>;
   private setQuerySignal: Setter<string>;
   private setFilterSignal: Setter<SearchFilter | null>;
+  /** When true, matched nodes automatically reveal their children under the filter (minimal UI). */
+  private openMatchedChildren = false;
   private setSearchRequests: Setter<number>;
   private setZoomSignal: Setter<NodeId | null>;
   private setTitleRequests: Setter<number>;
@@ -470,7 +472,8 @@ export class Outliner {
    * the typing (or right away with `now`), and its cost depends on the
    * number of bullets scanned, never on rendering them all.
    */
-  setQuery(text: string, now = false): void {
+  setQuery(text: string, now = false, openMatches?: boolean): void {
+    if (openMatches !== undefined) this.openMatchedChildren = openMatches;
     this.setQuerySignal(text);
     if (this.pendingSearch !== null) cancelAnimationFrame(this.pendingSearch);
     this.pendingSearch = null;
@@ -510,7 +513,32 @@ export class Outliner {
   /** A click on a tag: search for it. */
   filterByTag(tag: string): void {
     trackUsage('action.filterByTag');
-    this.setQuery(tagText(tag), true);
+    this.setQuery(tagText(tag), true, false);
+  }
+
+  /** Minimal UI: clicking a tag toggles filtering the current branch by it (showing matched nodes and their children). */
+  toggleTagFilter(tag: string): void {
+    trackUsage('action.filterByTag');
+    const token = tagText(tag);
+    if (this.query().trim().toLowerCase() === token.toLowerCase()) this.setQuery('', true, true);
+    else this.setQuery(token, true, true);
+  }
+
+  /** Minimal UI: jump directly to any node (branches zoom in; leaves open their parent and focus the row). */
+  jumpToNode(id: NodeId): void {
+    if (!this.doc.has(id) || id === this.doc.root || !this.doc.inOutline(id)) return;
+    const hasChildren = (this.doc.host(id)?.children.length ?? 0) > 0;
+    batch(() => {
+      this.setQuery('', true, true);
+      if (hasChildren) {
+        this.zoomTo(id, false);
+        this.setFocus(null);
+      } else {
+        const parent = this.doc.get(id).parent;
+        this.zoomTo(parent === this.doc.root ? null : parent, false);
+        this.setFocus({ id, caret: 0 });
+      }
+    });
   }
 
   /**
@@ -2136,9 +2164,14 @@ export class Outliner {
         // The zoomed-in bullet is found itself (gone up to it by the path) and nothing inside it is: all that is
         // inside shows, as below a match, rather than nothing. Found inside too (a tag in its note and its rows), the list narrows.
         const self = zoom !== null && matches.has(zoom) && matches.size === 1;
+        const open = new Set<NodeId>();
+        if (self) open.add(zoom);
+        else if (this.openMatchedChildren) {
+          for (const id of matches) if (id !== this.rows.top) open.add(id);
+        }
         this.rows.setFilter(self
-          ? { keep: new Set([zoom]), open: new Set([zoom]), shut: new Set() }
-          : { keep: keepSet(this.doc, matches, this.rows.top), open: new Set(), shut: new Set() });
+          ? { keep: new Set([zoom]), open, shut: new Set() }
+          : { keep: keepSet(this.doc, matches, this.rows.top), open, shut: new Set() });
         this.setFilterSignal({ query, matches, count: matches.size });
         this.setFocus(null);
       }

@@ -44,7 +44,7 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
         const plain = p.hit ? <mark>{p.text}</mark> : p.text;
         const inner = p.link !== undefined
           ? <span class="link" data-link={p.link}>{plain}</span>
-          : props.minimal ? (p.tag ? <span class="tag" classList={{ 'tag-at': p.tag.startsWith('@') }}>{plain}</span> : plain)
+          : props.minimal ? (p.tag ? <span class="tag" classList={{ 'tag-at': p.tag.startsWith('@'), active: !!props.query?.tags.some((t) => p.tag!.startsWith(t)) }} data-tag={p.tag}>{plain}</span> : plain)
           : p.url !== undefined
             // Opens in the browser (another tab; the system browser from the installed app).
             ? <a class="url" href={p.url} target="_blank" rel="noopener noreferrer">{plain}</a>
@@ -204,7 +204,7 @@ export function Row(props: RowProps) {
     o.nodes.track(p);
     return splitTags(plainText(o.doc.get(p).text)).filter((part) => !part.tag).map((part) => part.text).join('').trim() || 'Проект без названия';
   };
-  const query = () => props.minimal ? null : o.highlightFor(nid);
+  const query = () => o.highlightFor(nid);
   const terms = () => query()?.terms ?? [];
   const pieces = createMemo(() => decorate(content()?.text ?? '', terms()));
   const notePieces = createMemo(() => decorate(content()?.note ?? '', terms()));
@@ -230,8 +230,8 @@ export function Row(props: RowProps) {
       return o.select({ ...selection, head: id });
     }
     const target = e.target as HTMLElement;
-    const tag = target.dataset.tag;
-    if (!props.minimal && tag) return o.filterByTag(tag);
+    const tag = target.closest<HTMLElement>('[data-tag]')?.dataset.tag;
+    if (tag) return props.minimal ? o.toggleTagFilter(tag) : o.filterByTag(tag);
     const link = target.closest<HTMLElement>('[data-link]')?.dataset.link;
     if (link !== undefined && (o.followLink(link, id, !props.minimal) || !props.minimal)) return;
     if (!props.minimal) {

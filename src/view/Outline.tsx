@@ -3,6 +3,8 @@ import { SplitContext } from './split-context';
 import { watchWindowControls } from './window-controls';
 import { Sidebar } from './Sidebar';
 import { MinimalNavTree } from './MinimalNavTree';
+import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
+import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { appendChild } from '../model/commands';
@@ -89,6 +91,8 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
     if (!minimalOverlay()) writeMinimalNavPref(value);
   };
   const toggleMinimalNav = () => setMinimalNav(!minimalNavOpen());
+  const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
+  const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
   let scroller!: HTMLDivElement;
   let windowEl!: HTMLDivElement;
   let probe!: HTMLSpanElement;
@@ -156,7 +160,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
   const showAdd = () => !props.minimal && !o.filter() && !o.readOnly;
   const emptyEditable = () => {
     o.rowsVersion();
-    return props.minimal && !o.readOnly && o.rows.length === 0;
+    return props.minimal && !o.readOnly && !o.filter() && o.rows.length === 0;
   };
   const addBullet = () => o.run((ctx) => appendChild(ctx, o.rows.top));
   const rememberCaret = () => {
@@ -297,11 +301,22 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       if (!active() || e.defaultPrevented) return;
       const target = e.target as HTMLElement;
       if (props.minimal) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
+          e.preventDefault();
+          openOmnibox(o.query());
+          return;
+        }
+        if (omnibox()) return;
         if (emptyEditable() && !e.isComposing && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
             target === scroller && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           addBullet();
         } else if (!e.isComposing && target instanceof Element && !target.closest('input, textarea, .menu')) {
+          if (e.key === 'Escape' && !target.closest('[contenteditable]') && !o.selection() && (o.query() || o.filter())) {
+            e.preventDefault();
+            o.setQuery('', true, true);
+            return;
+          }
           if (e.key === 'ArrowLeft' && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && !target.closest('[contenteditable]')) {
             e.preventDefault();
             o.zoomOut();
@@ -581,7 +596,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       </Show>
       <Show when={props.minimal}>
         <header class="minimal-topbar">
-          <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} navOpen={minimalNavOpen()} onToggleNav={toggleMinimalNav} navId={navigationId} />
+          <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} navOpen={minimalNavOpen()} onToggleNav={toggleMinimalNav} navId={navigationId} onOpenSearch={() => openOmnibox(o.query())} />
         </header>
       </Show>
       <div class="workspace">
@@ -601,6 +616,33 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
             <header ref={observeHeader} class="document-header">
               <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} />
             </header>
+          </Show>
+          <Show when={props.minimal && o.filter()}>
+            {(f) => (
+              <div class="minimal-filter-bar" role="region" aria-label="Активный фильтр">
+                <button
+                  type="button"
+                  class="minimal-filter-query"
+                  onClick={() => openOmnibox(o.query())}
+                  title="Изменить поиск"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                  </svg>
+                  <span class="minimal-filter-text">{o.query()}</span>
+                  <span class="minimal-filter-count">
+                    {f().count} {plural(f().count, 'пункт', 'пункта', 'пунктов')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="minimal-filter-clear"
+                  aria-label="Сбросить фильтр"
+                  title="Сбросить фильтр (Esc)"
+                  onClick={() => o.setQuery('', true, true)}
+                >×</button>
+              </div>
+            )}
           </Show>
           <div ref={scroller} class="scroller" classList={{ 'on-guide': !props.minimal && !!hotGuide() }}
             role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
@@ -636,7 +678,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                 {(g) => <div class="guide-hot" style={{ top: `${g().top}px`, height: `${g().height}px`, left: `${g().left}px` }} />}
               </Show>
               {/* A search that finds nothing says so, rather than leaving a blank page. */}
-              <Show when={!props.minimal && o.filter()?.count === 0}>
+              <Show when={o.filter()?.count === 0}>
                 <p class="no-results" role="status" style={{ top: `${top()}px` }}>
                   {o.zoom() ? 'Здесь ничего не найдено' : 'Ничего не найдено'}
                 </p>
@@ -680,6 +722,9 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       <Show when={active()}><SelectionBar o={o} minimal={props.minimal} /></Show>
       <Show when={active()}>
         <Suggest o={o} minimal={props.minimal} />
+        <Show when={props.minimal}>
+          <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
+        </Show>
         <Show when={!props.minimal}><RowMenu o={o} /></Show>
       </Show>
     </div>

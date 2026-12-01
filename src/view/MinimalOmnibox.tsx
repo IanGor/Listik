@@ -1,0 +1,320 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { plainText } from '../model/format';
+import { defaultOmniboxNodes, searchOmnibox, type OmniboxHit } from '../model/omnibox';
+import { decorate, parseQuery } from '../model/search';
+import type { NodeId } from '../model/types';
+import { plural } from '../util/plural';
+import type { Outliner } from './outliner';
+
+export interface OmniboxRequest {
+  scope: NodeId | null;
+  query: string;
+}
+
+type Entry =
+  | { kind: 'filter'; count: number }
+  | { kind: 'node'; hit: OmniboxHit };
+
+const shortPath = (path: string[]) => (path.length > 2 ? ['…', ...path.slice(-2)] : path).join(' › ');
+
+function HitTitle(props: { text: string; terms: string[] }) {
+  const pieces = createMemo(() => decorate(props.text, props.terms));
+  return (
+    <span class="omnibox-title">
+      <For each={pieces()}>
+        {(p) => (p.marker ? null : p.hit ? <mark>{p.text}</mark> : p.text)}
+      </For>
+    </span>
+  );
+}
+
+/**
+ * Unified jump-to-node and scoped search omnibox for the minimal interface.
+ * - Default scope is the current branch (shown as a removable chip).
+ * - Typing ranks all matching nodes (in scope first, then the rest of the doc).
+ * - Enter on a node jumps to it; Tab (or the scope button) narrows search inside that node.
+ * - Enter on the filter row shows all matches and their children inside the chosen scope.
+ */
+export function MinimalOmnibox(props: {
+  o: Outliner;
+  request: OmniboxRequest | null;
+  onClose: () => void;
+}) {
+  const o = props.o;
+  const [scope, setScope] = createSignal<NodeId | null>(null);
+  const [query, setQuery] = createSignal('');
+  const [active, setActive] = createSignal(0);
+  let input!: HTMLInputElement;
+
+  createEffect(() => {
+    const req = props.request;
+    if (!req) return;
+    setScope(req.scope);
+    setQuery(req.query);
+    setActive(0);
+    queueMicrotask(() => {
+      input?.focus();
+      input?.select();
+    });
+  });
+
+  const scopeTitle = createMemo(() => {
+    const id = scope();
+    if (!id || !o.doc.has(id)) return null;
+    return plainText(o.doc.content(id).text).trim() || 'Без названия';
+  });
+
+  const parsed = createMemo(() => parseQuery(query().trim()));
+
+  const results = createMemo(() => {
+    o.rowsVersion();
+    const q = query().trim();
+    if (!q) return null;
+    return searchOmnibox(o.doc, o.tags, o.text, q, scope());
+  });
+
+  const defaults = createMemo(() => {
+    o.rowsVersion();
+    if (query().trim()) return [];
+    return defaultOmniboxNodes(o.doc, scope());
+  });
+
+  const entries = createMemo<Entry[]>(() => {
+    const r = results();
+    if (!r) return defaults().map((hit) => ({ kind: 'node', hit }));
+    return [
+      { kind: 'filter', count: r.scopeTotal },
+      ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
+      ...r.outside.map((hit): Entry => ({ kind: 'node', hit })),
+    ];
+  });
+
+  createEffect(() => {
+    const len = entries().length;
+    if (active() >= len) setActive(Math.max(0, len - 1));
+  });
+
+  const applyFilter = () => {
+    const q = query().trim();
+    if (!q) return;
+    const targetScope = scope();
+    if (targetScope !== o.zoom()) o.zoomTo(targetScope, false);
+    o.setQuery(q, true, true);
+    props.onClose();
+  };
+
+  const jump = (id: NodeId) => {
+    o.jumpToNode(id);
+    props.onClose();
+  };
+
+  const scopeInto = (id: NodeId) => {
+    setScope(id);
+    setQuery('');
+    setActive(0);
+    input?.focus();
+  };
+
+  const activate = (entry: Entry | undefined) => {
+    if (!entry) return;
+    if (entry.kind === 'filter') applyFilter();
+    else jump(entry.hit.id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    const list = entries();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      return props.onClose();
+    }
+    if (e.key === 'Backspace' && !query() && scope() !== null) {
+      e.preventDefault();
+      setScope(null);
+      setActive(0);
+      return;
+    }
+    if (e.key === 'ArrowDown' && list.length) {
+      e.preventDefault();
+      setActive((i) => (i + 1) % list.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && list.length) {
+      e.preventDefault();
+      setActive((i) => (i - 1 + list.length) % list.length);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      activate(list[active()]);
+      return;
+    }
+    if (e.key === 'Tab' && !e.shiftKey) {
+      const cur = list[active()];
+      if (cur?.kind === 'node') {
+        e.preventDefault();
+        scopeInto(cur.hit.id);
+      }
+    }
+  };
+
+  // Close on Escape even if focus drifted inside the modal.
+  createEffect(() => {
+    if (!props.request) return;
+    const onWinKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        props.onClose();
+      }
+    };
+    window.addEventListener('keydown', onWinKey);
+    onCleanup(() => window.removeEventListener('keydown', onWinKey));
+  });
+
+  const renderNodeRow = (hit: OmniboxHit, idx: () => number) => (
+    <div
+      role="option"
+      class="omnibox-item"
+      classList={{ active: active() === idx() }}
+      aria-selected={active() === idx()}
+      onPointerMove={() => active() !== idx() && setActive(idx())}
+      onClick={() => jump(hit.id)}
+    >
+      <span class="omnibox-dot" classList={{ branch: hit.hasChildren }} aria-hidden="true" />
+      <span class="omnibox-main">
+        <HitTitle text={hit.title} terms={parsed().terms} />
+        <Show when={hit.path.length}>
+          <span class="omnibox-path">{shortPath(hit.path)}</span>
+        </Show>
+      </span>
+      <button
+        type="button"
+        class="omnibox-scope-btn"
+        title={`Искать внутри «${hit.title}» (Tab)`}
+        aria-label={`Искать внутри «${hit.title}»`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.stopPropagation();
+          scopeInto(hit.id);
+        }}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+      </button>
+    </div>
+  );
+
+  return (
+    <Show when={props.request}>
+      <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
+        <div class="omnibox" role="dialog" aria-modal="true" aria-label="Поиск и переход">
+          <div class="omnibox-input-row">
+            <svg class="omnibox-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <Show when={scopeTitle()}>
+              {(title) => (
+                <span class="omnibox-chip">
+                  <span class="omnibox-chip-label">{title()}</span>
+                  <button
+                    type="button"
+                    class="omnibox-chip-clear"
+                    aria-label="Искать по всему документу"
+                    title="Искать по всему документу"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setScope(null);
+                      setActive(0);
+                      input?.focus();
+                    }}
+                  >×</button>
+                </span>
+              )}
+            </Show>
+            <input
+              ref={input}
+              class="omnibox-input"
+              type="text"
+              value={query()}
+              placeholder={scopeTitle() ? 'Поиск внутри узла или переход…' : 'Перейти к узлу или найти…'}
+              aria-label="Поиск и переход к узлу"
+              onInput={(e) => {
+                setQuery(e.currentTarget.value);
+                setActive(0);
+              }}
+              onKeyDown={onKeyDown}
+            />
+            <Show when={query()}>
+              <button
+                type="button"
+                class="omnibox-clear"
+                aria-label="Очистить запрос"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery('');
+                  setActive(0);
+                  input?.focus();
+                }}
+              >×</button>
+            </Show>
+          </div>
+
+          <div class="omnibox-list" role="listbox" aria-label="Результаты поиска">
+            <Show when={results()} fallback={
+              <Show when={defaults().length} fallback={<p class="omnibox-empty">Введите слово или #тег</p>}>
+                <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Узлы'}</div>
+                <For each={defaults()}>{(hit, i) => renderNodeRow(hit, i)}</For>
+              </Show>
+            }>
+              {(r) => (
+                <>
+                  <div
+                    role="option"
+                    class="omnibox-item omnibox-action"
+                    classList={{ active: active() === 0 }}
+                    aria-selected={active() === 0}
+                    onPointerMove={() => active() !== 0 && setActive(0)}
+                    onClick={applyFilter}
+                  >
+                    <svg class="omnibox-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                    </svg>
+                    <span class="omnibox-action-label">
+                      {scopeTitle() ? `Показать совпадения в «${scopeTitle()}»` : 'Показать все совпадения'}
+                    </span>
+                    <span class="omnibox-count">
+                      {r().scopeTotal} {plural(r().scopeTotal, 'пункт', 'пункта', 'пунктов')}
+                    </span>
+                  </div>
+
+                  <Show when={r().inScope.length}>
+                    <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Перейти к узлу'}</div>
+                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => i() + 1)}</For>
+                  </Show>
+
+                  <Show when={r().outside.length}>
+                    <div class="omnibox-section">В остальном документе</div>
+                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => i() + 1 + r().inScope.length)}</For>
+                  </Show>
+
+                  <Show when={!r().inScope.length && !r().outside.length}>
+                    <p class="omnibox-empty">Ничего не найдено</p>
+                  </Show>
+                </>
+              )}
+            </Show>
+          </div>
+
+          <div class="omnibox-footer" aria-hidden="true">
+            <span>Enter — перейти / фильтр</span>
+            <span>Tab — искать внутри узла</span>
+            <span>Esc — закрыть</span>
+          </div>
+        </div>
+      </div>
+    </Show>
+  );
+}

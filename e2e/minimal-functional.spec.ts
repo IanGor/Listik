@@ -241,9 +241,77 @@ test('tags have a theme-aware fill and stay editable as text', async ({ page }) 
   }
   await page.emulateMedia({ colorScheme: 'light' });
 
+  // Clicking a tag filters the current branch; clicking plain text edits the row.
   await tags.first().click();
+  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toContainText('#работа');
+  await tags.first().click();
+  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toHaveCount(0);
+
+  await text.click({ position: { x: 8, y: 8 } });
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText('Заметка #работа @дом');
+});
+
+test('clicking a tag filters to matched nodes with their children, and omnibox jumps or filters in scope', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-omnibox-search', {
+    lines: [
+      'Работа',
+      '  Стартап #финтех',
+      '    Питч-дек',
+      '    Метрики',
+      '  Обычная задача',
+      'Дом',
+      '  Купить',
+      '    Молоко',
+      '  Пойти купить хлеб',
+      '  Закупки',
+    ],
+  });
+
+  // 1. Clicking #финтех filters to matched nodes and their children, hiding unrelated siblings.
+  await page.locator('.tag', { hasText: '#финтех' }).click();
+  const rows = page.locator('.row .text');
+  await expect(rows).toHaveText(['Работа', 'Стартап #финтех', 'Питч-дек', 'Метрики']);
+  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toContainText('#финтех');
+
+  // Entering a matched node by its bullet dot clears the filter.
+  await page.locator('.row', { hasText: 'Стартап #финтех' }).getByRole('button', { name: 'Открыть пункт' }).click();
+  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toHaveCount(0);
+  await expect(rows).toHaveText(['Питч-дек', 'Метрики']);
+
+  // 2. Inside «Стартап #финтех», Ctrl+K opens omnibox with scope chip, finds «Купить» outside scope, and jumps to it.
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Поиск и переход' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.omnibox-chip')).toContainText('Стартап #финтех');
+
+  const input = dialog.getByRole('textbox', { name: 'Поиск и переход к узлу' });
+  await input.fill('куп');
+  // Ranked by priority: «Купить» before «Пойти купить хлеб» before «Закупки».
+  const titles = dialog.locator('.omnibox-title');
+  await expect(titles).toHaveText(['Купить', 'Пойти купить хлеб', 'Закупки']);
+  await dialog.locator('.omnibox-item', { hasText: 'Купить' }).first().click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.crumb.current')).toHaveText('Купить');
+  await expect(rows).toHaveText(['Молоко']);
+
+  // 3. Scope into another node via Tab / scope button and filter inside it.
+  await page.getByRole('button', { name: 'Поиск и переход' }).click();
+  await expect(dialog).toBeVisible();
+  await input.fill('Работа');
+  await dialog.getByRole('button', { name: 'Искать внутри «Работа»' }).click();
+  await expect(dialog.locator('.omnibox-chip')).toContainText('Работа');
+  await expect(input).toHaveValue('');
+  await input.fill('#финтех');
+  await input.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.crumb.current')).toHaveText('Работа');
+  await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики']);
+
+  // Esc outside editing clears the filter.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Активный фильтр' })).toHaveCount(0);
+  await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики', 'Обычная задача']);
 });
 
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
