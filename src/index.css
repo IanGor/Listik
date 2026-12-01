@@ -3922,8 +3922,13 @@ body.is-dragging * {
 }
 
 .minimal-outline .crumbbar .crumbs {
+  gap: 4px;
   margin-inline: 0;
   padding-inline: 0;
+}
+
+.minimal-outline .crumbs .sep {
+  margin: 0 2px;
 }
 
 @media (max-width: 480px) {
