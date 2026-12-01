@@ -78,7 +78,7 @@ export function Row(props: RowProps) {
   // the caret. This needs its own non-passive touch listener.
   onMount(() => {
     const hold = (e: TouchEvent) => {
-      if (!props.minimal && (o.dragged().size || el.classList.contains('swiping')) && e.cancelable) e.preventDefault();
+      if ((o.dragged().size || (!props.minimal && el.classList.contains('swiping'))) && e.cancelable) e.preventDefault();
     };
     el.addEventListener('touchmove', hold, { passive: false });
     onCleanup(() => el.removeEventListener('touchmove', hold));
@@ -205,7 +205,7 @@ export function Row(props: RowProps) {
     const anchor = o.focus()?.id ?? o.selection()?.anchor;
     if (anchor === undefined || o.rows.indexOf(anchor) < 0) return false;
     e.preventDefault();
-    o.select({ anchor, head: id, exact: true });
+    o.select({ anchor, head: id });
     return true;
   };
 
@@ -217,7 +217,9 @@ export function Row(props: RowProps) {
     e.preventDefault();
     if (props.minimal && selectThrough(e)) return;
     const selection = o.selection();
-    if (!props.minimal && selection) return o.select({ anchor: selection.anchor, head: id });
+    if (selection && (!props.minimal || !document.documentElement.classList.contains('mouse'))) {
+      return o.select({ anchor: selection.anchor, head: id });
+    }
     const target = e.target as HTMLElement;
     const tag = target.dataset.tag;
     if (!props.minimal && tag) return o.filterByTag(tag);
@@ -243,11 +245,27 @@ export function Row(props: RowProps) {
    * The press made the row editable, which swaps its element for another: the
    * browser's own drag selection, anchored in the old one, never starts. So
    * until the button is released the selection follows the pointer by hand,
-   * from where the press put the caret.
+   * from where the press put the caret. In minimal mode, dragging the pointer
+   * across row boundaries promotes the gesture to whole-bullet selection.
    */
   const followDrag = (note: boolean, anchor: number) => {
+    let crossRow = false;
     const move = (e: MouseEvent) => {
       if (!(e.buttons & 1)) return stop();
+      if (props.minimal && !note) {
+        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.row');
+        const overId = over?.dataset.id;
+        if (overId && (crossRow || overId !== id)) {
+          if (!crossRow) {
+            crossRow = true;
+            getSelection()?.removeAllRanges();
+            (document.activeElement as HTMLElement | null)?.blur();
+          }
+          o.select({ anchor: id, head: overId });
+          return;
+        }
+        if (crossRow) return;
+      }
       const target = el.querySelector<HTMLElement>(note ? '.note[contenteditable]' : '.text[contenteditable]');
       if (target) selectRange(target, anchor, offsetNear(target, e.clientX, e.clientY));
     };
@@ -259,6 +277,30 @@ export function Row(props: RowProps) {
     window.addEventListener('mouseup', stop);
   };
 
+  const onEditableMouseDown = (e: MouseEvent) => {
+    if (selectThrough(e)) return;
+    if (e.button !== 0 || e.shiftKey || o.readOnly) return;
+    let crossRow = false;
+    const move = (ev: MouseEvent) => {
+      if (!(ev.buttons & 1)) return stop();
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('.row');
+      const overId = over?.dataset.id;
+      if (overId && (crossRow || overId !== id)) {
+        if (!crossRow) {
+          crossRow = true;
+          getSelection()?.removeAllRanges();
+          (document.activeElement as HTMLElement | null)?.blur();
+        }
+        o.select({ anchor: id, head: overId });
+      }
+    };
+    const stop = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', stop);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', stop);
+  };
 
   const onToggleMouseDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
@@ -301,7 +343,13 @@ export function Row(props: RowProps) {
           classList={{ collapsed: folded(), mirror: mirror() }}
           aria-label="Открыть пункт"
           onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
-          onClick={(e) => { if (!e.detail || !selectThrough(e)) o.zoomTo(id); }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => { if (!e.shiftKey && !o.readOnly) props.grab(e, id); }}
+          onClick={(e) => {
+            if (e.detail === 0) return o.zoomTo(id);
+            if (selectThrough(e)) return;
+            if (o.readOnly) o.zoomTo(id);
+          }}
         />
       </Show>
       <Show when={content()?.todo}>
@@ -349,7 +397,7 @@ export function Row(props: RowProps) {
             </div>
           }
         >
-          <Editable o={o} id={id} minimal={props.minimal} onMouseDown={props.minimal ? selectThrough : undefined} />
+          <Editable o={o} id={id} minimal={props.minimal} onMouseDown={props.minimal ? onEditableMouseDown : undefined} />
         </Show>
         <Show when={project()}>
           {(p) => <button data-action="Row.2" type="button" class="task-project" onMouseDown={(e) => e.preventDefault()} onClick={() => o.zoomTo(p())} title="Открыть проект">Проект: {projectName()}</button>}

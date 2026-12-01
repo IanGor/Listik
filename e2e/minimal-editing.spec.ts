@@ -171,7 +171,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(2);
+    await expect(toolbar.getByRole('button')).toHaveCount(6);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -179,6 +179,26 @@ test.describe('tablet software keyboard', () => {
     await toolbar.getByRole('button', { name: 'Повторить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha\n');
     await expect(editor).toBeFocused();
+
+    // Structural buttons (indent / outdent / move up / move down) also keep focus.
+    await editor.press('Enter');
+    await page.keyboard.type('second');
+    await toolbar.getByRole('button', { name: 'Вложить' }).tap();
+    await expect(page.locator('.row').nth(1)).toHaveAttribute('data-depth', '1');
+    await expect(editor).toBeFocused();
+    await toolbar.getByRole('button', { name: 'Вынести' }).tap();
+    await expect(page.locator('.row').nth(1)).toHaveAttribute('data-depth', '0');
+    await toolbar.getByRole('button', { name: 'Вверх' }).tap();
+    await expect(page.locator('.row .text').first()).toHaveText('second');
+    await toolbar.getByRole('button', { name: 'Вниз' }).tap();
+    await expect(page.locator('.row .text').nth(1)).toHaveText('second');
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await toolbar.getByRole('button', { name: 'Отменить' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('alpha\n');
 
     await setVisualViewport(layoutHeight, 0);
     await expect(toolbar).toBeHidden();
@@ -270,28 +290,195 @@ test('copied lines paste into the same bullet without splitting it', async ({ pa
   await expect.poll(() => editor.textContent()).toBe(original + '\n' + original);
 });
 
-test('copied bullets paste as distinct nodes with their original lines and nesting', async ({ page }) => {
+test('copied bullets paste as distinct nodes with their original lines and full subtree', async ({ page }) => {
   await page.goto('/?db=minimal-copy-bullets&empty');
   const rows = page.locator('.row');
   const text = rows.locator('.text');
   const editor = rows.locator('.text[contenteditable]');
   await text.tap();
-  await pasteText(editor, 'parent\n  child\n  outside selection\ndestination');
+  await pasteText(editor, 'parent\n  child\n  second child\ndestination');
   await text.first().tap();
   await editor.press('Control+End');
   await editor.press('Shift+Enter');
   await page.keyboard.type('- continuation');
   await editor.press('Control+End');
   await editor.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(page.locator('.row.selected')).toHaveCount(2);
+  await expect(page.locator('.row.selected')).toHaveCount(3);
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('Escape');
   await text.last().tap();
   await editor.press('ControlOrMeta+v');
-  await expect(rows).toHaveCount(6);
-  await expect.poll(() => text.nth(4).textContent()).toBe('parent\n- continuation');
+  await expect(rows).toHaveCount(7);
   await expect(text.nth(3)).toHaveText('destination');
+  await expect.poll(() => text.nth(4).textContent()).toBe('parent\n- continuation');
   await expect(text.nth(5)).toHaveText('child');
+  await expect(text.nth(6)).toHaveText('second child');
   await expect(rows.nth(5)).toHaveAttribute('data-depth', '1');
+  await expect(rows.nth(6)).toHaveAttribute('data-depth', '1');
+});
+
+test.describe('minimal list operations (keyboard, mouse, touch)', () => {
+  test.describe('desktop keyboard and mouse', () => {
+    test.use({ viewport: { width: 1024, height: 768 }, hasTouch: false, isMobile: false });
+
+    test('keyboard moves, indents selection, folds, zooms, outdents empty nested row on Enter, and cuts folded subtrees', async ({ page }) => {
+      await page.goto('/?db=minimal-kbd-ops&empty');
+      const rows = page.locator('.row');
+      const text = rows.locator('.text');
+      const editor = rows.locator('.text[contenteditable]');
+      await text.click();
+      await pasteText(editor, 'First\n  Nested\nSecond\nThird');
+      await expect(text).toHaveText(['First', 'Nested', 'Second', 'Third']);
+
+      // Enter on an empty nested leaf outdents it (Workflowy behavior).
+      await text.nth(1).click();
+      await editor.press('End');
+      await editor.press('Enter');
+      await expect(rows.nth(2)).toHaveAttribute('data-depth', '1');
+      await editor.press('Enter');
+      await expect(rows.nth(2)).toHaveAttribute('data-depth', '0');
+      await editor.press('Backspace');
+      await expect(text).toHaveText(['First', 'Nested', 'Second', 'Third']);
+
+      // Alt+Shift+ArrowUp/Down moves a single row.
+      await text.nth(2).click();
+      await editor.press('Alt+Shift+ArrowDown');
+      await expect(text).toHaveText(['First', 'Nested', 'Third', 'Second']);
+      await editor.press('Alt+Shift+ArrowUp');
+      await expect(text).toHaveText(['First', 'Nested', 'Second', 'Third']);
+
+      // Ctrl+ArrowUp folds and Ctrl+ArrowDown unfolds; Alt+ArrowRight/Left zooms in and out.
+      await text.first().click();
+      await editor.press('ControlOrMeta+ArrowUp');
+      await expect(text).toHaveText(['First', 'Second', 'Third']);
+      await editor.press('Alt+ArrowRight');
+      await expect(page.locator('.crumb.current')).toHaveText('First');
+      await expect(text).toHaveText(['Nested']);
+      await page.keyboard.press('Alt+ArrowLeft');
+      await expect(page.locator('.crumb.current')).toHaveAccessibleName('Главная');
+      await expect(text).toHaveText(['First', 'Second', 'Third']);
+
+      // Cut folded parent with its hidden children and paste after Third.
+      await text.first().click();
+      await editor.press('ControlOrMeta+a');
+      await editor.press('ControlOrMeta+a');
+      await expect(page.locator('.row.selected .text')).toHaveText(['First']);
+      await page.keyboard.press('ControlOrMeta+x');
+      await expect(text).toHaveText(['Second', 'Third']);
+      await text.last().click();
+      await editor.press('ControlOrMeta+v');
+      await expect(text).toHaveText(['Second', 'Third', 'First', 'Nested']);
+      await expect(rows.nth(3)).toHaveAttribute('data-depth', '1');
+
+      // Group selection: Tab/Shift+Tab and Alt+Shift+ArrowUp/Down + Ctrl+A selects all.
+      await text.nth(0).click();
+      await text.nth(1).click({ modifiers: ['Shift'] });
+      await expect(page.locator('.row.selected .text')).toHaveText(['Second', 'Third']);
+      await page.keyboard.press('Alt+Shift+ArrowDown');
+      await expect(text).toHaveText(['First', 'Nested', 'Second', 'Third']);
+      await page.keyboard.press('Tab');
+      await expect(rows.nth(2)).toHaveAttribute('data-depth', '1');
+      await expect(rows.nth(3)).toHaveAttribute('data-depth', '1');
+      await page.keyboard.press('Shift+Tab');
+      await expect(rows.nth(2)).toHaveAttribute('data-depth', '0');
+      await expect(rows.nth(3)).toHaveAttribute('data-depth', '0');
+      await page.keyboard.press('ControlOrMeta+a');
+      await expect(page.locator('.row.selected')).toHaveCount(4);
+    });
+
+    test('mouse drag across rows selects bullets and dragging a bullet dot reorders them', async ({ page }) => {
+      await page.goto('/?db=minimal-mouse-ops&empty');
+      const rows = page.locator('.row');
+      const text = rows.locator('.text');
+      const editor = rows.locator('.text[contenteditable]');
+      await text.click();
+      await pasteText(editor, 'Alpha\nBeta\nGamma');
+      await editor.press('Escape');
+
+      // Drag across two rows promotes to bullet selection.
+      const r0 = (await text.nth(0).boundingBox())!;
+      const r1 = (await text.nth(1).boundingBox())!;
+      await page.mouse.move(r0.x + 12, r0.y + r0.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(r1.x + 12, r1.y + r1.height / 2, { steps: 6 });
+      await page.mouse.up();
+      await expect(page.locator('.row.selected .text')).toHaveText(['Alpha', 'Beta']);
+      await page.keyboard.press('Escape');
+
+      // Drag bullet dot of Gamma above Alpha.
+      const dot2 = (await rows.nth(2).locator('.bullet').boundingBox())!;
+      const row0 = (await rows.nth(0).boundingBox())!;
+      await page.mouse.move(dot2.x + dot2.width / 2, dot2.y + dot2.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(row0.x + 20, row0.y + 2, { steps: 8 });
+      await expect(page.locator('.drop-line')).toBeVisible();
+      await page.mouse.up();
+      await expect(text).toHaveText(['Gamma', 'Alpha', 'Beta']);
+    });
+  });
+
+  test.describe('touch selection bar and drag-and-drop', () => {
+    test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+
+    test('long-pressing a bullet enters selection with SelectionBar and moving drags the item', async ({ page }) => {
+      await page.goto('/?db=minimal-touch-ops&empty');
+      const rows = page.locator('.row');
+      const text = rows.locator('.text');
+      const editor = rows.locator('.text[contenteditable]');
+      await text.tap();
+      await pasteText(editor, 'One\nTwo\nThree');
+      await editor.press('Escape');
+
+      const dispatchTouchPointer = async (target: Locator, type: 'pointerdown' | 'pointermove' | 'pointerup', dx = 0, dy = 0) => {
+        await target.evaluate((el, arg) => {
+          const rect = el.getBoundingClientRect();
+          const x = rect.left + rect.width / 2 + arg.dx;
+          const y = rect.top + rect.height / 2 + arg.dy;
+          el.dispatchEvent(new PointerEvent(arg.type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            buttons: arg.type === 'pointerup' ? 0 : 1,
+            clientX: x,
+            clientY: y,
+          }));
+        }, { type, dx, dy });
+      };
+
+      // Long-press bullet without moving enters selection mode and shows SelectionBar.
+      const bullet1 = rows.nth(1).locator('.bullet');
+      await dispatchTouchPointer(bullet1, 'pointerdown');
+      await page.waitForTimeout(260);
+      await dispatchTouchPointer(bullet1, 'pointerup');
+      await expect(page.locator('.row.selected .text')).toHaveText(['Two']);
+      const bar = page.getByRole('toolbar', { name: 'Выделенные пункты' });
+      await expect(bar).toBeVisible();
+
+      // Tapping another row extends selection; SelectionBar actions work.
+      await text.nth(2).tap();
+      await expect(page.locator('.row.selected .text')).toHaveText(['Two', 'Three']);
+      await bar.getByRole('button', { name: 'Вложить' }).tap();
+      await expect(rows.nth(1)).toHaveAttribute('data-depth', '1');
+      await expect(rows.nth(2)).toHaveAttribute('data-depth', '1');
+      await bar.getByRole('button', { name: 'Вынести' }).tap();
+      await expect(rows.nth(1)).toHaveAttribute('data-depth', '0');
+      await bar.getByRole('button', { name: 'Готово' }).tap();
+      await expect(page.locator('.row.selected')).toHaveCount(0);
+
+      // Long-press bullet and drag moves Three above One.
+      const b2 = (await rows.nth(2).locator('.bullet').boundingBox())!;
+      const r0 = (await rows.nth(0).boundingBox())!;
+      const dy = (r0.y + 2) - (b2.y + b2.height / 2);
+      const bullet2 = rows.nth(2).locator('.bullet');
+      await dispatchTouchPointer(bullet2, 'pointerdown');
+      await page.waitForTimeout(260);
+      await dispatchTouchPointer(bullet2, 'pointermove', 0, dy);
+      await expect(page.locator('.drop-line')).toBeVisible();
+      await dispatchTouchPointer(bullet2, 'pointerup', 0, dy);
+      await expect(text).toHaveText(['Three', 'One', 'Two']);
+    });
+  });
 });

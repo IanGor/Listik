@@ -24,6 +24,8 @@ interface Elements {
 const THRESHOLD = 4;
 /** A finger held this long on a bullet picks it up, ms. */
 const LONG_PRESS = 350;
+/** Snappier hold delay in the minimal interface, ms. */
+const MINIMAL_LONG_PRESS = 220;
 /** A finger that travels this far before that scrolls or swipes instead, px. */
 const TOUCH_SLOP = 8;
 /** Distance from the scroller's edge where a drag scrolls the list, px. */
@@ -48,11 +50,12 @@ const EDGE = 48;
  * the press is left to the browser, so a tap still edits, a move still
  * scrolls or swipes (swipe.ts), and a tap is never a zoom.
  */
-export function createDrag(o: Outliner, el: () => Elements) {
+export function createDrag(o: Outliner, el: () => Elements, minimal: () => boolean = () => false) {
   const [target, setTarget] = createSignal<DropTarget | null>(null);
 
   function start(e: PointerEvent, id: RowKey, from: 'bullet' | 'row' = 'bullet'): void {
     if (e.button !== 0) return;
+    const isMinimal = minimal();
     const byRow = from === 'row';
     if (byRow && e.pointerType !== 'touch') return;
     const handle = e.currentTarget as HTMLElement;
@@ -61,8 +64,8 @@ export function createDrag(o: Outliner, el: () => Elements) {
       handle.setPointerCapture(e.pointerId);
     }
     // Held on the row: it lights up as the hold goes on, and the browser's own long press (selecting a word) stays out.
-    const row = byRow ? handle : null;
-    row?.classList.add('holding');
+    const row = byRow ? handle : handle.closest<HTMLElement>('.row');
+    if (e.pointerType === 'touch') row?.classList.add('holding');
     const startX = e.clientX;
     const startY = e.clientY;
     let dragging = false;
@@ -71,7 +74,7 @@ export function createDrag(o: Outliner, el: () => Elements) {
     /** Rows of the dragged subtrees, which cannot take a drop. */
     let inside = new Set<RowKey>();
     let pointer = { x: startX, y: startY };
-    /** Where a finger picked the row up, and whether it has moved off since: lifted in place, the row's menu opens. */
+    /** Where a finger picked the row up, and whether it has moved off since: lifted in place, the row's menu opens (or selection in minimal). */
     let lifted = { x: startX, y: startY };
     let strayed = false;
     let scrollFrame = 0;
@@ -82,7 +85,7 @@ export function createDrag(o: Outliner, el: () => Elements) {
           begin();
           navigator.vibrate?.(10);
           setTarget(locate());
-        }, LONG_PRESS)
+        }, isMinimal ? MINIMAL_LONG_PRESS : LONG_PRESS)
       : 0;
 
     const begin = () => {
@@ -192,6 +195,21 @@ export function createDrag(o: Outliner, el: () => Elements) {
       setTarget(locate());
     };
 
+    const swallowClick = () => {
+      const clear = () => {
+        window.removeEventListener('click', stop, true);
+        window.removeEventListener('pointerdown', clear, true);
+      };
+      const stop = (ev: MouseEvent) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        clear();
+      };
+      window.addEventListener('click', stop, true);
+      window.addEventListener('pointerdown', clear, true);
+      window.setTimeout(clear, 50);
+    };
+
     const finish = (drop: boolean) => {
       handle.removeEventListener('pointermove', onMove);
       handle.removeEventListener('pointerup', onUp);
@@ -205,12 +223,22 @@ export function createDrag(o: Outliner, el: () => Elements) {
       o.setDragged(new Set<RowKey>());
       document.body.classList.remove('is-dragging');
       if (!dragging) {
-        if (drop && !byRow) o.pressBullet(id);
+        if (drop && !byRow) {
+          if (isMinimal) swallowClick();
+          o.pressBullet(id);
+        }
         return;
       }
-      // Picked up by a finger and let go where it was: not a move but a wish to act on it (Apple's long press).
-      if (drop && finger && !strayed) return o.openRowMenu(id, pointer.x, pointer.y);
+      // Picked up by a finger and let go where it was: minimal enters selection mode, legacy opens the row menu.
+      if (drop && finger && !strayed) {
+        if (isMinimal) {
+          swallowClick();
+          return o.select({ anchor: id, head: id });
+        }
+        return o.openRowMenu(id, pointer.x, pointer.y);
+      }
       if (drop && t) {
+        if (isMinimal) swallowClick();
         trackUsage('action.dragMove');
         o.run((ctx) => moveManyTo(ctx, ids, t.parent, t.after));
       }

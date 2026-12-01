@@ -87,18 +87,12 @@ test('Shift+arrows select text by line and then extend and shrink through visibl
   }
 
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(selected).toHaveText([parent]);
+  await expect(selected).toHaveText([parent, 'Child', 'Next child']);
   await expect(editor).toHaveCount(0);
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(selected).toHaveText([parent, 'Child']);
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(selected).toHaveText(['Before', parent, 'Child', 'Next child']);
   await page.keyboard.press('Shift+ArrowDown');
   await expect(selected).toHaveText([parent, 'Child', 'Next child']);
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(selected).toHaveText([parent, 'Child']);
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(selected).toHaveText([parent]);
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(selected).toHaveText(['Before', parent]);
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
 
@@ -110,7 +104,7 @@ test('Shift+arrows select text by line and then extend and shrink through visibl
     await expect(editor).toBeFocused();
   }
   await page.keyboard.press('Shift+ArrowUp');
-  await expect(selected).toHaveText([parent]);
+  await expect(selected).toHaveText([parent, 'Child', 'Next child']);
 });
 
 test('Shift+arrows follow soft wrapping before selecting the row', async ({ page }) => {
@@ -152,7 +146,7 @@ test('keyboard selection keeps its moving endpoint in view', async ({ page }) =>
   await expect(page.locator('.row.selected').getByText('Item 21', { exact: true })).toHaveCount(0);
 });
 
-test('Shift+click selects the exact interval through text or a bullet dot', async ({ page }) => {
+test('Shift+click selects the subtree interval through text or a bullet dot', async ({ page }) => {
   const parent = 'Parent\nsecond line';
   await openStoredOutline(page, 'minimal-click-selection', {
     lines: ['Before', parent, '  Child', '    Grandchild', 'After'],
@@ -162,7 +156,7 @@ test('Shift+click selects the exact interval through text or a bullet dot', asyn
   const dot = (index: number) => rows.nth(index).getByRole('button', { name: 'Открыть пункт' });
   await rows.first().locator('.text').click();
   await rows.nth(1).locator('.text').click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveText(['Before', parent]);
+  await expect(selected).toHaveText(['Before', parent, 'Child', 'Grandchild']);
   await expect(rows.locator('[contenteditable]')).toHaveCount(0);
   const style = await rows.nth(1).evaluate((row) => ({
     fill: getComputedStyle(row, '::after').backgroundColor,
@@ -171,17 +165,17 @@ test('Shift+click selects the exact interval through text or a bullet dot', asyn
   expect(style.fill).not.toBe('rgba(0, 0, 0, 0)');
   expect(style.guide).toBe('1px');
 
-  await dot(2).click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveText(['Before', parent, 'Child']);
+  await dot(4).click({ modifiers: ['Shift'] });
+  await expect(selected).toHaveText(['Before', parent, 'Child', 'Grandchild', 'After']);
   await expect(page.locator('.crumb.current')).toHaveAccessibleName('Главная');
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
 
   await rows.nth(2).locator('.text').click();
   await rows.nth(2).locator('.text').click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveText(['Child']);
+  await expect(selected).toHaveText(['Child', 'Grandchild']);
   await dot(0).click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveText(['Before', parent, 'Child']);
+  await expect(selected).toHaveText(['Before', parent, 'Child', 'Grandchild']);
   await dot(1).click();
   await expect(page.locator('.crumb.current')).toHaveText(parent);
   await expect(selected).toHaveCount(0);
@@ -292,7 +286,7 @@ test('reload restores the open branch and its scroll position', async ({ page })
   await expect.poll(async () => Math.abs(await scrollTop() - offset)).toBeLessThanOrEqual(2);
 });
 
-test('Backspace and Delete remove selected bullets while keeping unselected descendants', async ({ page }) => {
+test('Backspace and Delete remove selected subtrees as one undo step', async ({ page }) => {
   const original = ['Before', 'Parent', 'Child', 'Grandchild', 'Sibling', 'After'];
   await openStoredOutline(page, 'minimal-delete-selection', {
     lines: ['Before', 'Parent', '  Child', '    Grandchild', '  Sibling', 'After'],
@@ -302,9 +296,9 @@ test('Backspace and Delete remove selected bullets while keeping unselected desc
   for (const key of ['Backspace', 'Delete']) {
     await text.nth(1).click();
     await text.nth(2).click({ modifiers: ['Shift'] });
-    await expect(page.locator('.row.selected .text')).toHaveText(['Parent', 'Child']);
+    await expect(page.locator('.row.selected .text')).toHaveText(['Parent', 'Child', 'Grandchild', 'Sibling']);
     await page.keyboard.press(key);
-    await expect(text).toHaveText(['Before', 'Grandchild', 'Sibling', 'After']);
+    await expect(text).toHaveText(['Before', 'After']);
     for (const row of await rows.all()) await expect(row).toHaveAttribute('data-depth', '0');
     await expect(page.locator('.row.selected')).toHaveCount(0);
 
@@ -344,10 +338,11 @@ test('deleting selected copies keeps the surviving mirror and folded descendants
   await text.nth(1).click();
   await text.nth(0).click({ modifiers: ['Shift'] });
   await page.keyboard.press('Delete');
-  await expect(text).toHaveText(['Keep first', 'Keep second', 'Shared']);
-  await expect(rows.nth(0)).toHaveAttribute('data-depth', '0');
-  await expect(rows.nth(1)).toHaveAttribute('data-depth', '0');
+  await expect(text).toHaveText(['Shared']);
   await expect(rows.last().getByRole('checkbox')).toBeVisible();
+  await rows.first().getByRole('button', { name: 'Открыть пункт' }).click();
+  await expect(text).toHaveText(['Keep first', 'Keep second']);
+  await page.getByRole('button', { name: 'Главная' }).click();
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(text).toHaveText(['Shared', 'Shared', 'Shared']);

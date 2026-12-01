@@ -1,30 +1,56 @@
 import type { Tree } from '../model/outline-text';
+import { nodeOf } from '../model/rows';
 import type { Outliner } from './outliner';
 
 export const LINE_TEXT = 'application/x-listik-line-text';
 const BULLETS = 'application/x-listik-bullets';
 
-export function copyBullets(e: ClipboardEvent, o: Outliner): void {
-  const clipboard = e.clipboardData;
-  if (!clipboard || e.defaultPrevented || !o.selection()) return;
-  if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable], .menu')) return;
+interface SerializedBullet {
+  text: string;
+  note: string;
+  todo: boolean;
+  done: boolean;
+  depth: number;
+}
 
-  const bullets = [];
-  const depths: number[] = [];
+export function serializeSelectedSubtrees(o: Outliner): { plain: string; bullets: SerializedBullet[] } {
+  const bullets: SerializedBullet[] = [];
   const plain: string[] = [];
-  for (const key of o.selectedSet()) {
-    const depth = o.rows.depths[o.rows.indexOf(key)];
-    while (depths.length && depths[depths.length - 1] >= depth) depths.pop();
-    const { text, note, todo, done } = o.contentOf(key);
-    bullets.push({ text, note, todo, done, depth: depths.length });
+  const visit = (id: string, depth: number, seen: Set<string>): void => {
+    const content = o.doc.content(id);
+    const { text, note, todo, done } = content;
+    bullets.push({ text, note, todo, done, depth });
     const task = todo || done ? (done ? '[x] ' : '[ ] ') : '';
-    plain.push(`${'  '.repeat(depths.length)}- ${task}${text}`);
-    depths.push(depth);
-  }
-  if (!bullets.length) return;
+    plain.push(`${'  '.repeat(depth)}- ${task}${text}`);
+    const host = o.doc.host(id);
+    if (!host || seen.has(host.id)) return;
+    seen.add(host.id);
+    for (const child of host.children) visit(child, depth + 1, seen);
+    seen.delete(host.id);
+  };
+  for (const key of o.selectionRoots()) visit(nodeOf(key), 0, new Set());
+  return { plain: plain.join('\n'), bullets };
+}
+
+export function copyBullets(e: ClipboardEvent, o: Outliner): boolean {
+  const clipboard = e.clipboardData;
+  if (!clipboard || e.defaultPrevented || !o.selection()) return false;
+  if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable], .menu')) return false;
+
+  const { plain, bullets } = serializeSelectedSubtrees(o);
+  if (!bullets.length) return false;
   e.preventDefault();
-  clipboard.setData('text/plain', plain.join('\n'));
+  clipboard.setData('text/plain', plain);
   clipboard.setData(BULLETS, JSON.stringify(bullets));
+  return true;
+}
+
+export function cutBullets(e: ClipboardEvent, o: Outliner): boolean {
+  if (o.readOnly) return false;
+  if (!copyBullets(e, o)) return false;
+  const roots = o.selectionRoots();
+  if (roots.length) o.deleteRows(roots);
+  return true;
 }
 
 export function readBullets(clipboard: DataTransfer): Tree[] | null {

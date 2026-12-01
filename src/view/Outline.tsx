@@ -16,7 +16,7 @@ import { GoTo } from './GoTo';
 import { keepSpot, reloaded, takeSpot } from './reload';
 import { onGlobalKeys, onHistoryKeys, onSelectionKeys } from './keymap';
 import type { Outliner } from './outliner';
-import { copyBullets } from './outline-clipboard';
+import { copyBullets, cutBullets } from './outline-clipboard';
 import { caretBoxAt, focusIn, lineHeight, offsetFromPoint } from './caret';
 import { Row } from './Row';
 import { RowMenu } from './RowMenu';
@@ -211,7 +211,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
     }
     return false;
   };
-  const drag = createDrag(o, () => ({ scroller, spacer, windowEl, indentProbe }));
+  const drag = createDrag(o, () => ({ scroller, spacer, windowEl, indentProbe }), () => props.minimal);
 
   const rowObserver = new ResizeObserver((entries) => {
     const [start] = range();
@@ -301,14 +301,21 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
             target === scroller && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           addBullet();
-        } else if (!o.readOnly && !e.isComposing && target instanceof Element && !target.closest('input, textarea, .menu')) {
-          if (onSelectionKeys(e, o, true)) return;
-          if (!o.selection() && !target.closest('[contenteditable]') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
-              (e.key === 'ArrowUp' || e.key === 'ArrowDown') && enterVisibleRow(e.key === 'ArrowDown')) {
+        } else if (!e.isComposing && target instanceof Element && !target.closest('input, textarea, .menu')) {
+          if (e.key === 'ArrowLeft' && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && !target.closest('[contenteditable]')) {
             e.preventDefault();
+            o.zoomOut();
             return;
           }
-          onHistoryKeys(e, o, true);
+          if (!o.readOnly) {
+            if (onSelectionKeys(e, o, true)) return;
+            if (!o.selection() && !target.closest('[contenteditable]') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+                (e.key === 'ArrowUp' || e.key === 'ArrowDown') && enterVisibleRow(e.key === 'ArrowDown')) {
+              e.preventDefault();
+              return;
+            }
+            onHistoryKeys(e, o, true);
+          }
         }
         return;
       }
@@ -351,8 +358,13 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       window.removeEventListener('pointerdown', rememberCaret, true);
     });
     const onCopy = (e: ClipboardEvent) => { if (props.minimal && active()) copyBullets(e, o); };
+    const onCut = (e: ClipboardEvent) => { if (props.minimal && active()) cutBullets(e, o); };
     window.addEventListener('copy', onCopy);
-    onCleanup(() => window.removeEventListener('copy', onCopy));
+    window.addEventListener('cut', onCut);
+    onCleanup(() => {
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCut);
+    });
   });
 
   const ensureVisible = (i: number) => {
@@ -456,6 +468,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
     if (focus && focus === viewportCaret) return;
     const id = focus?.id ?? (props.minimal ? o.selection()?.head : undefined);
     if (!id) return;
+    if (props.minimal) o.rowsVersion();
     const i = o.rows.indexOf(id);
     if (i >= 0) ensureVisible(i);
   });
@@ -615,7 +628,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} />}
                 </For>
               </div>
-              <Show when={!props.minimal && drag.target()}>
+              <Show when={drag.target()}>
                 {(t) => <div class="drop-line" style={{ top: `${t().top}px`, left: `${t().left}px` }} />}
               </Show>
               {/* The guide line under the pointer, lit through its bullet's whole branch: a click folds it. */}
@@ -664,7 +677,8 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       <Show when={active() && !trashTyping()}>
         <EditBar o={o} minimal={props.minimal} />
       </Show>
-      <Show when={!props.minimal && active()}><SelectionBar o={o} /><Suggest o={o} /><RowMenu o={o} /></Show>
+      <Show when={active()}><SelectionBar o={o} minimal={props.minimal} /></Show>
+      <Show when={!props.minimal && active()}><Suggest o={o} /><RowMenu o={o} /></Show>
     </div>
   );
 }

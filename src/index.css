@@ -3896,7 +3896,8 @@ body.is-dragging * {
   border-bottom: 1px solid var(--hairline);
 }
 
-.minimal-outline:has(> .editbar) {
+.minimal-outline:has(> .editbar),
+.minimal-outline:has(> .selectionbar) {
   padding-bottom: 0;
 }
 

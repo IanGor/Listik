@@ -81,7 +81,13 @@ const ITALIC: Item = { label: 'Курсив', icon: ['M10 5h8', 'M6 19h8', 'M15 
 const TIME: Item = { label: 'Время', icon: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z', 'M12 7v5l3 2'], run: (o, h) => o.insert(h, timeOfDay()) };
 const UNDO: Item = { label: 'Отменить', icon: ['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'], run: (o) => o.undo() };
 const REDO: Item = { label: 'Повторить', icon: ['M15 14l5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13'], run: (o) => o.redo() };
-const HISTORY_MAIN: Action[][] = [[UNDO, REDO]];
+const MOVE_UP: Action = { label: 'Вверх', icon: ['M12 19V5', 'M6 11l6-6 6 6'], run: (o, h) => run(o, h, cmd.moveUp) };
+const MOVE_DOWN: Action = { label: 'Вниз', icon: ['M12 5v14', 'M6 13l6 6 6-6'], run: (o, h) => run(o, h, cmd.moveDown) };
+const MINIMAL_MAIN: Action[][] = [
+  [OUTDENT, INDENT],
+  [MOVE_UP, MOVE_DOWN],
+  [UNDO, REDO],
+];
 
 /**
  * What the keyboard does on a computer (keymap.ts), for a touch screen. The
@@ -222,7 +228,7 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
     return f ? 'note' in f && !!f.note : !!o.titleEdit()?.note;
   };
 
-  const groups = () => (props.minimal ? HISTORY_MAIN : inTitle() ? TITLE_MAIN : ROW_MAIN);
+  const groups = () => (props.minimal ? MINIMAL_MAIN : inTitle() ? TITLE_MAIN : ROW_MAIN);
 
   const button = (a: Action | Item, onClick: () => void, cls?: string) => (
     <button data-action={`editbar.${a.label}`} type="button" tabIndex={0} class={cls} title={a.label} aria-label={a.label} onClick={onClick}>

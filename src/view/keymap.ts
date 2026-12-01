@@ -29,7 +29,6 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
   if (e.isComposing) return;
   const mod = e.ctrlKey || e.metaKey;
   if (minimal) {
-    if (mod || e.altKey) return;
     if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
   } else if (formatKeys(e, o, id, el, false)) return;
   const [start, end] = selectionIn(el) ?? [0, 0];
@@ -41,27 +40,33 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
     e.preventDefault();
     fn();
   };
-  // Select the bullet itself after the text selection reaches its edge.
+  // Select the bullet itself (and its subtree) after the text selection reaches its edge.
   const selectBullet = () => {
     el.blur();
-    o.select({ anchor: id, head: id, exact: minimal });
+    o.select({ anchor: id, head: id });
   };
 
   // Ctrl/Cmd+A over the whole text (or in an empty one) selects the bullet; the first one selects the text.
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA' && whole) return handle(selectBullet);
-  // Ctrl/Cmd+L (by physical key): a checkbox on, or off (Shift too, as before). Checking is Ctrl+Enter.
-  if (mod && !e.altKey && e.code === 'KeyL') return handle(() => (e.shiftKey ? o.untask([id], here) : o.toggleTask([id], here)));
-  // Ctrl/Cmd+Shift+M: "Переместить в…", the bullet into a place found by name.
-  if (mod && e.shiftKey && !e.altKey && e.code === 'KeyM') return handle(() => o.openMove([id]));
+  if (!minimal) {
+    // Ctrl/Cmd+L (by physical key): a checkbox on, or off (Shift too, as before). Checking is Ctrl+Enter.
+    if (mod && !e.altKey && e.code === 'KeyL') return handle(() => (e.shiftKey ? o.untask([id], here) : o.toggleTask([id], here)));
+    // Ctrl/Cmd+Shift+M: "Переместить в…", the bullet into a place found by name.
+    if (mod && e.shiftKey && !e.altKey && e.code === 'KeyM') return handle(() => o.openMove([id]));
+  }
 
   switch (e.key) {
     // Enter splits; Shift+Enter adds a line in minimal or goes to the note in legacy mode.
     case 'Enter':
+      if (minimal && (mod || e.altKey)) return;
       return handle(() => {
         if (mod) return o.contentOf(id).todo && o.toggleDone([id], here);
         if (e.shiftKey) {
           if (minimal) return o.run((ctx) => cmd.insertText(ctx, id, start, end, ['\n']), here);
           return o.setFocus({ id, caret: o.contentOf(id).note.length, note: true });
+        }
+        if (minimal && length === 0 && (o.rows.depths[o.rows.indexOf(id)] ?? 0) > 0 && !(o.rows.host(id)?.children.length ?? 0)) {
+          return o.run((ctx) => cmd.outdent(ctx, id), here);
         }
         o.run((ctx) => {
           const text = ctx.doc.content(nodeOf(id)).text;
@@ -71,9 +76,11 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
       });
 
     case 'Tab':
+      if (minimal && (mod || e.altKey)) return;
       return handle(() => o.run((ctx) => (e.shiftKey ? cmd.outdent : cmd.indent)(ctx, id), here));
 
     case 'Backspace':
+      if (minimal && (mod || e.altKey)) return;
       if (mod && e.shiftKey) return handle(() => o.deleteRows([id]));
       if (!collapsed || start !== 0) return;
       // With the on-screen keyboard up a held Backspace runs on into the bullet
@@ -91,6 +98,7 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
       return handle(() => o.mergeUp(id, here));
 
     case 'Delete': {
+      if (minimal && (mod || e.altKey)) return;
       if (!collapsed || start !== o.contentOf(id).text.length) return;
       const next = o.rows.ids[o.rows.indexOf(id) + 1];
       // A copy below is taken out only from its own start, not pulled in by Delete.
@@ -110,7 +118,7 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
       if ((mod || e.altKey) && e.shiftKey) {
         return handle(() => o.run((ctx) => (up ? cmd.moveUp : cmd.moveDown)(ctx, id), here));
       }
-      if (mod) return handle(() => o.fold(id, up, here));
+      if (mod && !e.altKey) return handle(() => o.fold(id, up, here));
       // Shift+↑/↓ widens step by step: line by line to the text's edge (the
       // browser's own), then the whole text, then the bullet itself; from there
       // onSelectionKeys takes in the rows around.
@@ -164,16 +172,22 @@ export function onSelectionKeys(e: KeyboardEvent, o: Outliner, minimal = false):
   };
   if (minimal) {
     if (e.key === 'Escape') return handle(() => o.select(null));
-    if (mod || e.altKey) return false;
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      if (e.shiftKey) return handle(() => o.extendSelection(e.key === 'ArrowUp' ? -1 : 1));
+      const up = e.key === 'ArrowUp';
+      if ((mod || e.altKey) && e.shiftKey) return handle(() => o.run((ctx) => (up ? cmd.moveUpMany : cmd.moveDownMany)(ctx, roots())));
+      if (mod || e.altKey) return false;
+      if (e.shiftKey) return handle(() => o.extendSelection(up ? -1 : 1));
       return handle(() => o.setFocus({ id: selection.head, caret: 0 }));
     }
-    if (!e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) return handle(() => {
-      const selected = o.selectedSet();
-      o.select(null);
-      o.run((ctx) => cmd.deleteSelection(ctx, selected));
-    });
+    if (e.key === 'Tab' && !mod && !e.altKey) {
+      return handle(() => o.run((ctx) => (e.shiftKey ? cmd.outdentMany : cmd.indentMany)(ctx, roots())));
+    }
+    if (!mod && !e.altKey && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+      return handle(() => o.deleteRows(roots()));
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA' && o.rows.length) {
+      return handle(() => o.select({ anchor: o.rows.ids[0], head: o.rows.ids[o.rows.length - 1] }));
+    }
     return false;
   }
   const copy = () => navigator.clipboard?.writeText(markdownOf(o.doc, roots().map(nodeOf))).catch(() => o.notify('Не удалось скопировать'));
