@@ -4000,6 +4000,17 @@ body.is-dragging * {
   background: var(--primary);
 }
 
+/* A branch is a heavier pine mark; a leaf is a pinprick. Mirrors stay diamonds. */
+.minimal-outline .row:has(> .toggle) > .bullet:not(.mirror)::after {
+  width: 7px;
+  height: 7px;
+}
+
+.minimal-outline .row:not(:has(> .toggle)) > .bullet:not(.mirror)::after {
+  width: 4px;
+  height: 4px;
+}
+
 /* Swiss Editorial checkbox: rounded square distinct from the circular bullet dot. */
 .minimal-outline .check {
   width: 18px;
@@ -4209,8 +4220,17 @@ body.is-dragging * {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 2px 0 10px;
-  border-bottom: 1px solid var(--hairline);
+  padding: 4px 0 18px;
+}
+
+.minimal-outline .minimal-branch-title-wrap::before {
+  content: '';
+  display: block;
+  width: 28px;
+  height: 3px;
+  margin-bottom: 10px;
+  border-radius: 2px;
+  background: var(--primary);
 }
 
 .minimal-outline .minimal-branch-title-wrap {
@@ -4221,10 +4241,10 @@ body.is-dragging * {
 .minimal-outline .minimal-branch-title {
   margin: 0;
   font-family: var(--font-text);
-  font-size: calc(23px * var(--text-scale));
+  font-size: calc(28px * var(--text-scale));
   font-weight: 700;
-  line-height: 1.28;
-  letter-spacing: -0.015em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
   color: var(--text);
   overflow-wrap: anywhere;
   cursor: text;
@@ -4320,7 +4340,7 @@ body.is-dragging * {
   min-width: 220px;
   max-width: 340px;
   min-height: 0;
-  background: var(--canvas);
+  background: var(--surface);
   border-right: 1px solid var(--hairline);
   font-family: var(--font-ui);
 }
@@ -4355,13 +4375,23 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-favs-head {
-  padding: 0 8px 6px;
-  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 8px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
+  letter-spacing: 0;
+  color: var(--text);
   user-select: none;
+}
+
+.minimal-outline .minimal-favs-head::before {
+  content: '';
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
 }
 
 .minimal-outline .minimal-favs-empty {
@@ -4387,6 +4417,11 @@ body.is-dragging * {
 
 :where(:root.mouse) .minimal-outline .minimal-fav-item:hover {
   background: var(--surface);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-nav :is(.minimal-cal-toggle, .minimal-cal-today, .minimal-cal-step, .minimal-cal-day, .minimal-cal-week):not(.is-active):hover,
+:where(:root.mouse) .minimal-outline .minimal-nav .minimal-fav-item:not(.active):hover {
+  background: var(--surface-2);
 }
 
 .minimal-outline .minimal-fav-item.active {
