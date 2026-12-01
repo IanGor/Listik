@@ -113,4 +113,50 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await expect(page.locator('.crumb.current')).toHaveText('Том первый');
     await expect(nav).toBeHidden();
   });
+
+  test('sidebar calendar creates structure on demand, tracks active day/week, marks days with entries, and collapses', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?db=minimal-calendar-nav&empty');
+
+    const cal = page.locator('.minimal-cal');
+    await expect(cal).toBeVisible();
+    await expect(cal.locator('thead th')).toHaveText(['Н', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']);
+
+    // Navigate to previous month and click day 15: creates calendar structure and opens that day.
+    await cal.getByRole('button', { name: 'Предыдущий месяц' }).click();
+    const day15 = cal.locator('.minimal-cal-day:not(.other-month)', { hasText: /^15$/ });
+    const date15 = await day15.getAttribute('data-date');
+    await day15.click();
+
+    await expect(day15).toHaveClass(/is-active/);
+    // Empty template day should not show the entries dot yet.
+    await expect(day15).not.toHaveClass(/has-entries/);
+
+    // Typing an entry inside the day lights up the entries dot in the calendar.
+    await page.locator('.row .text').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Запись в календаре');
+    await page.keyboard.press('Escape');
+    await expect(cal.locator(`.minimal-cal-day[data-date="${date15}"]`)).toHaveClass(/has-entries/);
+
+    // Clicking a week opens that week and marks it active.
+    const weekBtn = cal.locator('.minimal-cal-week').nth(2);
+    await weekBtn.click();
+    await expect(weekBtn).toHaveClass(/is-active/);
+
+    // Clicking "Сегодня" jumps back to the current month and opens today.
+    await cal.getByRole('button', { name: 'Сегодня' }).click();
+    const todayBtn = cal.locator('.minimal-cal-day.is-today');
+    await expect(todayBtn).toBeVisible();
+    await expect(todayBtn).toHaveClass(/is-active/);
+
+    // Collapsing the calendar persists across reload.
+    await cal.getByRole('button', { name: 'Свернуть календарь' }).click();
+    await expect(cal.locator('.minimal-cal-grid')).toHaveCount(0);
+    await page.reload();
+    await expect(cal.locator('.minimal-cal-grid')).toHaveCount(0);
+    await cal.getByRole('button', { name: 'Развернуть календарь' }).click();
+    await expect(cal.locator('.minimal-cal-grid')).toBeVisible();
+  });
 });

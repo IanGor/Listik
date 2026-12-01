@@ -1031,12 +1031,43 @@ export class Outliner {
     return day;
   }
 
-  /** The day of the calendar the zoom is in (the day itself, not a week or a month); null elsewhere. Reactive. */
-  zoomDay(): DayDate | null {
+  /** The calendar period currently zoomed into (day, week, month, quarter, year); null elsewhere. Reactive. */
+  zoomPeriod(): Period | null {
     this.rowsVersion();
     const z = this.zoom();
-    const p = z && this.doc.has(z) ? periodAt(this.doc, z) : null;
+    return z && this.doc.has(z) ? periodAt(this.doc, z) : null;
+  }
+
+  /** The day of the calendar the zoom is in (the day itself, not a week or a month); null elsewhere. Reactive. */
+  zoomDay(): DayDate | null {
+    const p = this.zoomPeriod();
     return p?.kind === 'day' ? { y: p.y, m: p.m, d: p.d } : null;
+  }
+
+  /** Whether a calendar day already holds user-written entries beyond the empty day template. */
+  dayHasEntries(date: DayDate): boolean {
+    const id = findPeriod(this.doc, this.tags, { kind: 'day', ...date });
+    if (id === null || !this.doc.has(id)) return false;
+    const host = this.doc.host(id);
+    if (!host) return false;
+    for (const childId of host.children) {
+      const child = this.doc.nodes.get(childId);
+      if (!child || child.mirrorOf) continue;
+      if (child.note.trim() || child.children.length > 0) return true;
+      const text = child.text.trim();
+      if (text && text !== '#daynote' && !/^\d{2}:\d{2}$/.test(text)) return true;
+    }
+    return false;
+  }
+
+  /** Ensures a calendar structure exists before navigating from the minimal sidebar calendar. */
+  ensureCalendarStructure(year = new Date().getFullYear()): boolean {
+    if (this.structure()) return true;
+    if (this.readOnly) return false;
+    const plan = calendarPackingPlan(this.doc);
+    if (plan.error) return false;
+    this.run((ctx) => void createStructure(ctx, year));
+    return this.structure();
   }
 
   /**

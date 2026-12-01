@@ -4238,3 +4238,199 @@ body.is-dragging * {
   color: var(--faint);
   opacity: 0.85;
 }
+
+/* --- Minimal Sidebar Calendar ------------------------------------------- */
+
+.minimal-outline .minimal-cal {
+  flex: none;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--text);
+}
+
+.minimal-outline .minimal-cal[hidden] {
+  display: none;
+}
+
+.minimal-outline .minimal-cal-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.minimal-outline .minimal-cal-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.minimal-outline .minimal-cal-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-outline .minimal-cal-chev {
+  flex: none;
+  color: var(--faint);
+  transition: transform 120ms ease;
+}
+
+.minimal-outline .minimal-cal-chev.open {
+  transform: rotate(90deg);
+}
+
+.minimal-outline .minimal-cal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.minimal-outline .minimal-cal-today {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.minimal-outline .minimal-cal-step {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+:where(:root.mouse) .minimal-outline :is(.minimal-cal-toggle, .minimal-cal-today, .minimal-cal-step, .minimal-cal-day, .minimal-cal-week):hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.minimal-outline :is(.minimal-cal-toggle, .minimal-cal-today, .minimal-cal-step, .minimal-cal-day, .minimal-cal-week):active {
+  background: var(--surface-2);
+}
+
+.minimal-outline .minimal-cal-grid {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.minimal-outline .minimal-cal-grid th,
+.minimal-outline .minimal-cal-grid td {
+  padding: 0;
+  text-align: center;
+  font-weight: 400;
+}
+
+.minimal-outline .minimal-cal-grid thead th {
+  height: 22px;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.minimal-outline .minimal-cal-day,
+.minimal-outline .minimal-cal-week {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.minimal-outline .minimal-cal-week {
+  color: var(--faint);
+  font-size: 10.5px;
+  border-right: 1px solid var(--hairline);
+  border-radius: 0;
+}
+
+.minimal-outline .minimal-cal-day.other-month {
+  color: var(--faint);
+  opacity: 0.55;
+}
+
+.minimal-outline .minimal-cal-day.is-today {
+  color: var(--link);
+  background: var(--chip);
+  font-weight: 600;
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.minimal-outline .minimal-cal-day.is-active,
+.minimal-outline .minimal-cal-week.is-active {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  opacity: 1;
+  box-shadow: none;
+}
+
+:where(:root.mouse) .minimal-outline :is(.minimal-cal-day, .minimal-cal-week).is-active:hover {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.minimal-outline .minimal-cal-day.has-entries::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--primary);
+  transform: translateX(-50%);
+}
+
+.minimal-outline .minimal-cal-day.is-active.has-entries::after {
+  background: var(--on-primary);
+}
+
+@media (pointer: coarse) {
+  .minimal-outline .minimal-cal-day,
+  .minimal-outline .minimal-cal-week {
+    height: 32px;
+  }
+  .minimal-outline .minimal-cal-step,
+  .minimal-outline .minimal-cal-today {
+    height: 32px;
+  }
+}

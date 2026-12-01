@@ -3,6 +3,7 @@ import { calendarName } from '../model/calendar';
 import { plainText } from '../model/format';
 import type { RowKey } from '../model/rows';
 import { navigationRows, navigationSelection, revealNavigation, type NavigationRow } from './navigation-tree';
+import { MinimalCalendar } from './SidebarCalendar';
 import type { Outliner } from './outliner';
 
 export function MinimalNavTree(props: {
@@ -136,6 +137,7 @@ export function MinimalNavTree(props: {
         inert={!props.open()}
         aria-label="Дерево навигации"
       >
+        <MinimalCalendar o={o} open={props.open()} onNavigate={() => { if (props.overlay()) props.onClose(); }} />
         <div ref={listEl} class="minimal-nav-list" role="tree" aria-label="Ветки документа">
           <div class="minimal-nav-root-bar">
             <div
