@@ -364,13 +364,18 @@ test('an existing mirror opens its children and edits the shared text', async ({
 });
 
 test('existing tasks can be checked and unchecked by pointer and keyboard', async ({ page }) => {
-  await openStoredOutline(page, 'minimal-existing-task', { lines: ['Дело'], task: 'Дело' });
+  await openStoredOutline(page, 'minimal-existing-task', { lines: ['Дело', 'Следующее'], task: 'Дело' });
 
   const box = page.getByRole('checkbox');
   await expect(box).not.toBeChecked();
+  const radius = await box.evaluate((el) => getComputedStyle(el, '::after').borderRadius);
+  expect(radius).toBe('4px');
   await box.click();
   await expect(box).toBeChecked();
   await expect(box).toHaveAccessibleName('Снять отметку');
+  // Completed task stays in place in minimal mode.
+  await page.waitForTimeout(350);
+  await expect(page.locator('.row .text')).toHaveText(['Дело', 'Следующее']);
   await box.press('Space');
   await expect(box).not.toBeChecked();
   await box.press('Enter');

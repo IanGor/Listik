@@ -220,6 +220,45 @@ test.describe('hardware keyboard', () => {
     await page.keyboard.type(' /задача [[');
     await expect(page.locator('.suggest')).toHaveCount(0);
   });
+
+  test('Ctrl/Cmd+L toggles checkboxes and Ctrl/Cmd+Enter marks done in place', async ({ page }) => {
+    await page.goto('/?db=minimal-task-keys&empty');
+    const rows = page.locator('.row');
+    const editor = page.locator('.row .text[contenteditable]');
+    await rows.first().locator('.text').click();
+    await editor.fill('Первая');
+    await editor.press('End');
+    await editor.press('Enter');
+    await editor.fill('Вторая');
+
+    // Toggle checkbox and done on the first row via keyboard.
+    await editor.press('ArrowUp');
+    await page.keyboard.press('Control+l');
+    const firstBox = rows.first().getByRole('checkbox');
+    await expect(firstBox).toBeVisible();
+    await expect(firstBox).not.toBeChecked();
+
+    await page.keyboard.press('Control+Enter');
+    await expect(firstBox).toBeChecked();
+    await expect(rows.first()).toHaveClass(/\bdone\b/);
+    // Completed task stays in place (does not sink below «Вторая»).
+    await page.waitForTimeout(350);
+    await expect(rows.locator('.text')).toHaveText(['Первая', 'Вторая']);
+
+    // Ctrl+L removes the checkbox again.
+    await page.keyboard.press('Control+l');
+    await expect(rows.first().getByRole('checkbox')).toHaveCount(0);
+
+    // Multi-row selection supports Ctrl+L and Ctrl+Enter.
+    await editor.press('Control+a');
+    await editor.press('Control+a');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Meta+l');
+    await expect(page.getByRole('checkbox')).toHaveCount(2);
+    await page.keyboard.press('Meta+Enter');
+    await expect(rows.first().getByRole('checkbox')).toBeChecked();
+    await expect(rows.nth(1).getByRole('checkbox')).toBeChecked();
+  });
 });
 
 test.describe('tablet software keyboard', () => {
@@ -249,7 +288,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(13);
+    await expect(toolbar.getByRole('button')).toHaveCount(14);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -366,6 +405,56 @@ test.describe('tablet software keyboard', () => {
     await suggest.getByRole('option').first().click();
     await expect.poll(() => editor.textContent()).toBe('План #проект @офис ');
     await expect(editor).toBeFocused();
+
+    // Task button on the touch toolbar toggles a checkbox while keeping focus.
+    await toolbar.getByRole('button', { name: 'Задача', exact: true }).tap();
+    await expect(rows.nth(1).getByRole('checkbox')).toBeVisible();
+    await expect(editor).toBeFocused();
+    await toolbar.getByRole('button', { name: 'Задача', exact: true }).tap();
+    await expect(rows.nth(1).getByRole('checkbox')).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  });
+
+  test('touch swipe right toggles a checkbox and swipe left does nothing', async ({ page }) => {
+    await page.goto('/?db=minimal-task-swipe&empty');
+    const row = page.locator('.row').first();
+    const editor = page.locator('.row .text[contenteditable]');
+    await row.locator('.text').tap();
+    await editor.fill('Свайпнуть');
+    await editor.press('Escape');
+
+    const swipeRow = async (from: number, to: number) => {
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        const box = (await row.boundingBox())!;
+        const x = (f: number) => box.x + box.width * f;
+        const y = box.y + box.height / 2;
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', px?: number) =>
+          cdp.send('Input.dispatchTouchEvent', { type, touchPoints: px !== undefined ? [{ x: px, y }] : [] });
+        await touch('touchStart', x(from));
+        for (let i = 1; i <= 10; i++) {
+          await touch('touchMove', x(from) + ((x(to) - x(from)) * i) / 10);
+          await page.waitForTimeout(12);
+        }
+        await touch('touchEnd');
+      } finally {
+        await cdp.detach();
+      }
+    };
+
+    // Swipe left does nothing (no delete, no checkbox).
+    await swipeRow(0.8, 0.2);
+    await expect(page.locator('.row')).toHaveCount(1);
+    await expect(row.getByRole('checkbox')).toHaveCount(0);
+
+    // Swipe right turns the row into a task.
+    await swipeRow(0.2, 0.75);
+    await expect(row.getByRole('checkbox')).toBeVisible();
+    await expect(row).not.toHaveClass(/\bsettling\b/);
+
+    // Swipe right again removes the checkbox.
+    await swipeRow(0.2, 0.75);
+    await expect(row.getByRole('checkbox')).toHaveCount(0);
   });
 });
 

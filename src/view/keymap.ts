@@ -47,7 +47,9 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
 
   // Ctrl/Cmd+A over the whole text (or in an empty one) selects the bullet; the first one selects the text.
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA' && whole) return handle(selectBullet);
-  if (!minimal) {
+  if (minimal) {
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyL') return handle(() => o.toggleTask([id], here, false));
+  } else {
     // Ctrl/Cmd+L (by physical key): a checkbox on, or off (Shift too, as before). Checking is Ctrl+Enter.
     if (mod && !e.altKey && e.code === 'KeyL') return handle(() => (e.shiftKey ? o.untask([id], here) : o.toggleTask([id], here)));
     // Ctrl/Cmd+Shift+M: "Переместить в…", the bullet into a place found by name.
@@ -57,9 +59,9 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
   switch (e.key) {
     // Enter splits; Shift+Enter adds a line in minimal or goes to the note in legacy mode.
     case 'Enter':
-      if (minimal && (mod || e.altKey)) return;
+      if (minimal && (e.altKey || (mod && e.shiftKey))) return;
       return handle(() => {
-        if (mod) return o.contentOf(id).todo && o.toggleDone([id], here);
+        if (mod) return o.contentOf(id).todo && o.toggleDone([id], here, !minimal);
         if (e.shiftKey) {
           if (minimal) return o.run((ctx) => cmd.insertText(ctx, id, start, end, ['\n']), here);
           return o.setFocus({ id, caret: o.contentOf(id).note.length, note: true });
@@ -183,6 +185,15 @@ export function onSelectionKeys(e: KeyboardEvent, o: Outliner, minimal = false):
     }
     if (!mod && !e.altKey && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) {
       return handle(() => o.deleteRows(roots()));
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyL') {
+      return handle(() => o.toggleTask(roots(), undefined, false));
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key === 'Enter') {
+      return handle(() => {
+        const tasks = roots().filter((k) => o.contentOf(k).todo);
+        if (tasks.length) o.toggleDone(tasks, undefined, false);
+      });
     }
     if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA' && o.rows.length) {
       return handle(() => o.select({ anchor: o.rows.ids[0], head: o.rows.ids[o.rows.length - 1] }));

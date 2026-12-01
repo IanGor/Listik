@@ -1428,27 +1428,27 @@ export class Outliner {
    * is the other verb, the same everywhere too: the checkbox, Ctrl+Enter,
    * "Отметить выполненной" in the row menu (`toggleDone`).
    */
-  toggleTask(ids: RowKey[], keep?: Focus): void {
+  toggleTask(ids: RowKey[], keep?: Focus, sink = true): void {
     trackUsage('action.toggleTask');
-    this.changeTasks((ctx) => toggleTask(ctx, ids), ids, keep);
+    this.changeTasks((ctx) => toggleTask(ctx, ids), ids, keep, sink);
   }
 
   /** Ctrl+Shift+L: tasks become plain bullets again. */
-  untask(ids: RowKey[], keep?: Focus): void {
+  untask(ids: RowKey[], keep?: Focus, sink = true): void {
     trackUsage('action.untask');
-    this.changeTasks((ctx) => untask(ctx, ids), ids, keep);
+    this.changeTasks((ctx) => untask(ctx, ids), ids, keep, sink);
   }
 
   /** A swipe to the right (swipe.ts): `toggleTask`, the caret staying. */
-  swipeCheck(key: RowKey): void {
+  swipeCheck(key: RowKey, sink = true): void {
     trackUsage('action.swipeCheck');
-    this.toggleTask([key], this.keepFocus());
+    this.toggleTask([key], this.keepFocus(), sink);
   }
 
   /** The checkbox, Ctrl+Enter, the row menu: tasks checked, or unchecked if all are. */
-  toggleDone(ids: RowKey[], keep?: Focus): void {
+  toggleDone(ids: RowKey[], keep?: Focus, sink = true): void {
     trackUsage('action.toggleDone');
-    this.changeTasks((ctx) => toggleDone(ctx, ids), ids, keep);
+    this.changeTasks((ctx) => toggleDone(ctx, ids), ids, keep, sink);
   }
 
   /**
@@ -1528,9 +1528,9 @@ export class Outliner {
   }
 
   /** A click on a task's checkbox (beside its bullet): checked or unchecked, the caret staying where it is. */
-  pressCheck(id: RowKey): void {
+  pressCheck(id: RowKey, sink = true): void {
     const cur = this.focus();
-    this.toggleDone([id], cur && 'caret' in cur ? cur : undefined);
+    this.toggleDone([id], cur && 'caret' in cur ? cur : undefined, sink);
   }
 
   /**
@@ -1539,9 +1539,10 @@ export class Outliner {
    * (`sink`). Each check waits its own full time: one unchecked and checked
    * again starts over, the earlier wait no longer counts (`lastCheck`).
    */
-  private changeTasks(cmd: (ctx: Ctx) => void, ids: RowKey[], keep?: Focus): void {
+  private changeTasks(cmd: (ctx: Ctx) => void, ids: RowKey[], keep?: Focus, allowSink = true): void {
     if (!ids.length) return;
     const ops = this.run(cmd, keep);
+    if (!allowSink) return;
     const checked = new Set<NodeId>();
     for (const op of ops) {
       if (op.t !== 'setDone') continue;

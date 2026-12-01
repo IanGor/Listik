@@ -69,6 +69,11 @@ const tagWith = (sigil: '#' | '@'): Run => (o, h, el) => {
 const tag: Run = tagWith('#');
 const TAG_HASH: Action = { label: 'Тег', glyph: '#', run: tag };
 const TAG_AT: Action = { label: 'Тег @', glyph: '@', run: tagWith('@') };
+const TASK_MINIMAL: Action = {
+  label: 'Задача',
+  icon: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8.5 12.2l2.3 2.3 4.7-5'],
+  run: (o, h) => o.toggleTask([h.id], h, false),
+};
 
 const OUTDENT: Item = { label: 'Вынести', icon: ['M4 6v12', 'M20 12H9', 'M13 8l-4 4 4 4'], run: (o, h) => run(o, h, cmd.outdent) };
 const INDENT: Item = { label: 'Вложить', icon: ['M20 6v12', 'M4 12h11', 'M11 8l4 4-4 4'], run: (o, h) => run(o, h, cmd.indent) };
@@ -126,7 +131,7 @@ const CUT_ROW: Action = {
 const MINIMAL_MAIN: Action[][] = [
   [OUTDENT, INDENT],
   [MOVE_UP, MOVE_DOWN],
-  [BOLD, ITALIC, TAG_HASH, TAG_AT],
+  [TASK_MINIMAL, BOLD, ITALIC, TAG_HASH, TAG_AT],
   [SELECT_ROW, COPY_ROW, CUT_ROW],
   [UNDO, REDO],
 ];

@@ -78,7 +78,7 @@ export function Row(props: RowProps) {
   // the caret. This needs its own non-passive touch listener.
   onMount(() => {
     const hold = (e: TouchEvent) => {
-      if ((o.dragged().size || (!props.minimal && el.classList.contains('swiping'))) && e.cancelable) e.preventDefault();
+      if ((o.dragged().size || el.classList.contains('swiping')) && e.cancelable) e.preventDefault();
     };
     el.addEventListener('touchmove', hold, { passive: false });
     onCleanup(() => el.removeEventListener('touchmove', hold));
@@ -111,9 +111,9 @@ export function Row(props: RowProps) {
     e.preventDefault();
     o.openRowMenu(id, e.clientX, e.clientY);
   };
-  // A finger sideways across any row: left deletes, right toggles its checkbox (swipe.ts).
+  // A finger sideways across any row: right toggles checkbox (left deletes in legacy only).
   createEffect(() => {
-    if (!props.minimal) onCleanup(swipe(o, el, id));
+    onCleanup(swipe(o, el, id, props.minimal));
   });
   o.nodes.acquire(nid);
   onCleanup(() => o.nodes.release(nid));
@@ -373,11 +373,11 @@ export function Row(props: RowProps) {
           aria-disabled={o.readOnly || undefined}
           onMouseDown={(e) => e.preventDefault()}
           onContextMenu={(e) => { if (!props.minimal) e.preventDefault(); }}
-          onClick={() => !o.readOnly && o.pressCheck(id)}
+          onClick={() => !o.readOnly && o.pressCheck(id, !props.minimal)}
           onKeyDown={(e) => {
             if (!props.minimal || o.readOnly || (e.key !== ' ' && e.key !== 'Enter')) return;
             e.preventDefault();
-            if (!e.repeat) o.pressCheck(id);
+            if (!e.repeat) o.pressCheck(id, false);
           }}
         />
       </Show>
