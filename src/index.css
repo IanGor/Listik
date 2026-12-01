@@ -4216,10 +4216,21 @@ body.is-dragging * {
   padding: 10px 0 14px;
 }
 
-.minimal-outline .minimal-branch-title {
-  margin: 0;
+.minimal-outline .minimal-branch-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 2px 0 10px;
   border-bottom: 1px solid var(--hairline);
+}
+
+.minimal-outline .minimal-branch-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.minimal-outline .minimal-branch-title {
+  margin: 0;
   font-family: var(--font-text);
   font-size: calc(23px * var(--text-scale));
   font-weight: 700;
@@ -4238,6 +4249,44 @@ body.is-dragging * {
 .minimal-outline .minimal-branch-title-edit {
   outline: none;
   white-space: pre-wrap;
+}
+
+.minimal-outline .minimal-branch-star {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-top: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.minimal-outline .minimal-branch-star.active {
+  color: var(--primary);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-branch-star:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-branch-star.active:hover:not(:disabled) {
+  color: var(--primary);
+}
+
+.minimal-outline .minimal-branch-star:active:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.minimal-outline .minimal-branch-star:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .minimal-outline .minimal-empty-add {
@@ -4267,7 +4316,7 @@ body.is-dragging * {
   background: var(--surface-2);
 }
 
-/* --- Minimal Navigation Tree (Explorer-style branches sidebar) ---------- */
+/* --- Minimal Sidebar (Calendar + Favorites) ----------------------------- */
 
 .minimal-outline .workspace {
   position: relative;
@@ -4307,186 +4356,123 @@ body.is-dragging * {
   background: light-dark(rgb(25 24 21 / .22), rgb(0 0 0 / .48));
 }
 
-.minimal-outline .minimal-nav-root-bar {
+.minimal-outline .minimal-favs {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 2px;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 10px 8px 24px;
+  overflow-y: auto;
 }
 
-.minimal-outline .minimal-nav-actions {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
+.minimal-outline .minimal-favs-head {
+  padding: 0 8px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+  user-select: none;
+}
+
+.minimal-outline .minimal-favs-empty {
+  margin: 2px 8px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--faint);
+}
+
+.minimal-outline .minimal-favs-list {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 
-.minimal-outline .minimal-nav-btn {
+.minimal-outline .minimal-fav-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  color: var(--text);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-fav-item:hover {
+  background: var(--surface);
+}
+
+.minimal-outline .minimal-fav-item.active {
+  background: var(--chip);
+}
+
+.minimal-outline .minimal-fav-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  padding: 6px 6px 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.minimal-outline .minimal-fav-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+
+.minimal-outline .minimal-fav-item.active .minimal-fav-title {
+  font-weight: 600;
+}
+
+.minimal-outline .minimal-fav-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--muted);
+}
+
+.minimal-outline .minimal-fav-star {
   display: grid;
   place-items: center;
   flex: none;
   width: 28px;
   height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-:where(:root.mouse) .minimal-outline .minimal-nav-btn:hover:not(:disabled) {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.minimal-outline .minimal-nav-btn:active:not(:disabled) {
-  background: var(--surface-2);
-}
-
-.minimal-outline .minimal-nav-btn:disabled {
-  opacity: 0.34;
-  cursor: default;
-}
-
-.minimal-outline .minimal-nav-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 6px 8px 32px 8px;
-}
-
-.minimal-outline .minimal-nav-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 30px;
-  padding-right: 8px;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.3;
-  cursor: pointer;
-  user-select: none;
-}
-
-.minimal-outline .minimal-nav-home {
-  flex: 1;
-  min-width: 0;
-  padding-left: 6px;
-}
-
-:where(:root.mouse) .minimal-outline .minimal-nav-row:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.minimal-outline .minimal-nav-row.active {
-  background: var(--chip);
-  color: var(--text);
-  font-weight: 600;
-}
-
-@keyframes minimalNavLocate {
-  0% { box-shadow: 0 0 0 0 var(--ring); }
-  45% { box-shadow: 0 0 0 3px var(--ring); }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-
-.minimal-outline .minimal-nav-row.located {
-  animation: minimalNavLocate 560ms ease-out;
-}
-
-.minimal-outline .minimal-nav-guide {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--guide);
-  pointer-events: none;
-}
-
-.minimal-outline .minimal-nav-chev {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 20px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--faint);
-  cursor: pointer;
-}
-
-:where(:root.mouse) .minimal-outline .minimal-nav-chev:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.minimal-outline .minimal-nav-chev svg {
-  transition: transform 120ms ease;
-}
-
-.minimal-outline .minimal-nav-chev.open svg {
-  transform: rotate(90deg);
-}
-
-.minimal-outline .minimal-nav-spacer {
-  flex: none;
-  width: 20px;
-}
-
-.minimal-outline .minimal-nav-home-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
   margin-right: 4px;
-}
-
-.minimal-outline .minimal-nav-dot-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 16px;
-  height: 20px;
-}
-
-.minimal-outline .minimal-nav-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--primary);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
   opacity: 0.78;
+  transition: opacity 120ms ease, background-color 120ms ease;
 }
 
-.minimal-outline .minimal-nav-row.active .minimal-nav-dot {
+:where(:root.mouse) .minimal-outline .minimal-fav-star:hover:not(:disabled) {
   opacity: 1;
-  box-shadow: 0 0 0 3px var(--halo);
+  background: var(--surface-2);
 }
 
-.minimal-outline .minimal-nav-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.minimal-outline .minimal-fav-star:active:not(:disabled) {
+  background: var(--surface-2);
 }
 
-.minimal-outline .minimal-nav-count {
-  flex: none;
-  margin-left: 4px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--faint);
-  opacity: 0.85;
+.minimal-outline .minimal-fav-star:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* --- Minimal Sidebar Calendar ------------------------------------------- */

@@ -1,51 +1,65 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('minimal navigation tree and editor level toggle', () => {
-  test('shows all nodes, keeps tree folds independent from editor, supports locate and collapse-all', async ({ page }) => {
+test.describe('minimal sidebar (calendar + favorites) and editor level toggle', () => {
+  test('sidebar shows calendar and favorites without nav tree, supports starring from branch title and unstarring from both', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?demo');
 
     const nav = page.locator('.minimal-nav');
-    const items = nav.locator('.minimal-nav-row');
-    const locateBtn = nav.locator('[data-action="minimal.nav.locate"]');
-    const collapseAllBtn = nav.locator('[data-action="minimal.nav.collapseAll"]');
+    const favs = nav.locator('.minimal-favs');
 
     await expect(nav).toBeVisible();
-    // No redundant close button or "Дерево" heading inside the sidebar.
-    await expect(nav.locator('[data-action="minimal.nav.close"]')).toHaveCount(0);
-    await expect(nav.locator('.minimal-nav-title')).toHaveCount(0);
-    // Demo doc: "Том первый" (branch) and "Том второй" (leaf) — both show in the tree.
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Том второй']);
-    await expect(locateBtn).toBeDisabled();
-    await expect(collapseAllBtn).toBeDisabled();
+    // Navigation tree and its controls are removed.
+    await expect(nav.locator('[role="tree"]')).toHaveCount(0);
+    await expect(nav.locator('.minimal-nav-row')).toHaveCount(0);
+    await expect(nav.locator('[data-action="minimal.nav.locate"]')).toHaveCount(0);
+    await expect(nav.locator('[data-action="minimal.nav.collapseAll"]')).toHaveCount(0);
 
-    // Expand "Том первый" in tree — both "Часть первая" (with chevron for its leaves) and leaf "Часть вторая" appear.
-    await items.nth(1).locator('.minimal-nav-chev').click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая', 'Часть вторая', 'Том второй']);
-    await expect(items.nth(2).locator('.minimal-nav-chev')).toHaveCount(1);
-    await expect(items.nth(3).locator('.minimal-nav-chev')).toHaveCount(0);
-    await expect(collapseAllBtn).toBeEnabled();
+    // Empty favorites state shows heading and quiet hint.
+    await expect(favs.locator('.minimal-favs-head')).toHaveText('Избранное');
+    await expect(favs.locator('.minimal-favs-empty')).toBeVisible();
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(0);
 
-    // Navigate to "Часть первая" via tree click.
-    await items.nth(2).click();
-    await expect(page.locator('.crumb.current')).toHaveText('Часть первая');
-    await expect(items.nth(2)).toHaveClass(/active/);
-    await expect(locateBtn).toBeEnabled();
+    // Zoom into "Том первый" and star it from the branch heading.
+    await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click();
+    await expect(page.locator('.minimal-branch-title')).toHaveText('Том первый');
+    const titleStar = page.locator('[data-action="minimal.branch.favorite"]');
+    await expect(titleStar).toHaveAttribute('aria-pressed', 'false');
+    await titleStar.click();
+    await expect(titleStar).toHaveAttribute('aria-pressed', 'true');
 
-    // Collapse all in tree — editor stays zoomed into "Часть первая" with its 2 rows intact.
-    await collapseAllBtn.click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Том второй']);
-    await expect(page.locator('.crumb.current')).toHaveText('Часть первая');
-    await expect(page.locator('.row')).toHaveCount(2);
-    await expect(collapseAllBtn).toBeDisabled();
+    await expect(favs.locator('.minimal-favs-empty')).toHaveCount(0);
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(1);
+    await expect(favs.locator('.minimal-fav-item').first()).toHaveClass(/active/);
+    await expect(favs.locator('.minimal-fav-title')).toHaveText(['Том первый']);
+    await expect(favs.locator('.minimal-fav-path')).toHaveCount(0);
 
-    // Locate current branch — expands path back to "Часть первая".
-    await locateBtn.click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая', 'Часть вторая', 'Том второй']);
-    await expect(items.nth(2)).toHaveClass(/active/);
-    await expect(collapseAllBtn).toBeEnabled();
+    // Zoom into nested child "Часть первая" and star it: explicit path appears below its title.
+    await page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet').click();
+    await expect(page.locator('.minimal-branch-title')).toHaveText('Часть первая');
+    await titleStar.click();
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(2);
+    await expect(favs.locator('.minimal-fav-title')).toHaveText(['Том первый', 'Часть первая']);
+    await expect(favs.locator('.minimal-fav-item').nth(1).locator('.minimal-fav-path')).toHaveText('Том первый');
+    await expect(favs.locator('.minimal-fav-item').nth(1)).toHaveClass(/active/);
 
-    // Hide and reopen tree via header toggle; topbar buttons stay in place and preference persists across reload.
+    // Clicking "Том первый" in favorites navigates back to it.
+    await favs.locator('.minimal-fav-item').first().locator('.minimal-fav-link').click();
+    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await expect(favs.locator('.minimal-fav-item').first()).toHaveClass(/active/);
+
+    // Clicking star button on "Часть первая" in sidebar removes it without navigating away.
+    await favs.locator('.minimal-fav-item', { hasText: 'Часть первая' }).locator('[data-action="minimal.fav.remove"]').click();
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(1);
+    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+
+    // Unstarring from branch heading clears the last favorite and restores the empty hint.
+    await titleStar.click();
+    await expect(titleStar).toHaveAttribute('aria-pressed', 'false');
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(0);
+    await expect(favs.locator('.minimal-favs-empty')).toBeVisible();
+
+    // Hide and reopen sidebar via header toggle; topbar buttons stay in place and preference persists across reload.
     const navToggle = page.locator('[data-action="minimal.nav.toggle"]');
     const openBox = (await navToggle.boundingBox())!;
     await navToggle.click();
@@ -59,17 +73,12 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     expect((await navToggle.boundingBox())!.x).toBe(openBox.x);
   });
 
-  test('editor level toggle folds and unfolds first level independently of tree', async ({ page }) => {
+  test('editor level toggle folds and unfolds first level and hides on leaf-only branch', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?demo');
 
-    const nav = page.locator('.minimal-nav');
     const levelToggle = page.locator('[data-action="ZoomHeader.3"]');
     const rows = page.locator('.row');
-
-    // Expand tree branch first to verify editor level toggle does not touch tree folds.
-    await nav.locator('.minimal-nav-chev').first().click();
-    await expect(nav.locator('.minimal-nav-row')).toHaveCount(5);
 
     // Demo starts fully expanded: 6 visible rows.
     await expect(rows).toHaveCount(6);
@@ -78,15 +87,13 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     // Fold first level in editor.
     await levelToggle.click();
     await expect(rows).toHaveCount(2);
-    // Tree stays expanded independently.
-    await expect(nav.locator('.minimal-nav-row')).toHaveCount(5);
 
     // Unfold first level in editor.
     await levelToggle.click();
     await expect(rows).toHaveCount(6);
 
     // Leaf-only branch hides the level toggle so the header stays uncluttered.
-    await nav.locator('.minimal-nav-row', { hasText: 'Часть первая' }).click();
+    await page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet').click();
     await expect(levelToggle).toHaveCount(0);
   });
 
@@ -98,6 +105,12 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     const navToggle = page.locator('[data-action="minimal.nav.toggle"]');
 
     await expect(nav).toBeHidden();
+
+    // Star "Том первый" and return to root so we can navigate via favorites in overlay drawer.
+    await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click();
+    await page.locator('[data-action="minimal.branch.favorite"]').click();
+    await page.locator('[data-action="ZoomHeader.1"]').click();
+
     await navToggle.click();
     await expect(nav).toBeVisible();
     await expect(nav).toHaveClass(/overlay/);
@@ -106,10 +119,10 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await page.keyboard.press('Escape');
     await expect(nav).toBeHidden();
 
-    // Opening and clicking a branch zooms and closes drawer.
+    // Opening and clicking a favorite zooms and closes drawer.
     await navToggle.click();
     await expect(nav).toBeVisible();
-    await nav.locator('.minimal-nav-row', { hasText: 'Том первый' }).click();
+    await nav.locator('.minimal-fav-link', { hasText: 'Том первый' }).click();
     await expect(page.locator('.crumb.current')).toHaveText('Том первый');
     await expect(nav).toBeHidden();
   });
@@ -133,13 +146,9 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await expect(page.locator('.row .text')).toHaveText(['#daynote']);
     // Empty template day should not show the entries dot yet.
     await expect(day15).not.toHaveClass(/has-entries/);
-    // Calendar nodes show raw names as written (e.g. @y26, @d15 ...) in both crumbs and sidebar tree, including empty days.
-    const nav = page.locator('.minimal-nav');
+    // Calendar nodes show raw names as written (e.g. @y26, @d15 ...) in crumbs.
     await expect(page.locator('.crumbbar .crumb', { hasText: /^@y\d{2}$/ })).toHaveCount(1);
     await expect(page.locator('.crumb.current')).toContainText('@d15');
-    await expect(nav.locator('.minimal-nav-label', { hasText: /^@y\d{2}$/ })).toHaveCount(1);
-    // Sibling untouched days (empty leaves) also appear in the expanded week in the tree.
-    await expect(nav.locator('.minimal-nav-label', { hasText: /@d\d{2}/ }).count()).resolves.toBeGreaterThan(1);
 
     // Typing an entry inside the day lights up the entries dot in the calendar.
     await page.locator('.row .text').first().click();

@@ -159,8 +159,8 @@ export function Crumbs(props: {
           data-action="minimal.nav.toggle"
           type="button"
           class="minimal-nav-toggle"
-          title={props.navOpen ? 'Скрыть дерево' : 'Открыть дерево'}
-          aria-label={props.navOpen ? 'Скрыть дерево навигации' : 'Открыть дерево навигации'}
+          title={props.navOpen ? 'Скрыть боковую панель' : 'Открыть боковую панель'}
+          aria-label={props.navOpen ? 'Скрыть боковую панель' : 'Открыть боковую панель'}
           aria-expanded={!!props.navOpen}
           aria-controls={props.navId}
           onMouseDown={(e) => e.preventDefault()}
@@ -318,6 +318,7 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
     return o.doc.nodes.get(id)?.text ?? '';
   };
   const [editing, setEditing] = createSignal<number | null>(null);
+  const favorite = createMemo(() => o.doc.has(id) && o.favoriteNodes().includes(o.doc.origin(id)));
   const query = () => o.highlightFor(id);
   const terms = () => query()?.terms ?? [];
   const pieces = createMemo(() => decorate(text(), terms(), true));
@@ -344,18 +345,36 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
   };
 
   return (
-    <Show
-      when={editing() !== null && !o.readOnly}
-      fallback={
-        <h1 class="minimal-branch-title" classList={{ empty: !text().trim() }} onMouseDown={onMouseDown}>
-          <Show when={text().trim()} fallback="Без названия">
-            <Pieces o={o} pieces={pieces()} query={query()} minimal />
-          </Show>
-        </h1>
-      }
-    >
-      <MinimalTitleEditable o={o} id={id} text={text} initialCaret={editing()!} onDone={() => setEditing(null)} />
-    </Show>
+    <div class="minimal-branch-head">
+      <div class="minimal-branch-title-wrap">
+        <Show
+          when={editing() !== null && !o.readOnly}
+          fallback={
+            <h1 class="minimal-branch-title" classList={{ empty: !text().trim() }} onMouseDown={onMouseDown}>
+              <Show when={text().trim()} fallback="Без названия">
+                <Pieces o={o} pieces={pieces()} query={query()} minimal />
+              </Show>
+            </h1>
+          }
+        >
+          <MinimalTitleEditable o={o} id={id} text={text} initialCaret={editing()!} onDone={() => setEditing(null)} />
+        </Show>
+      </div>
+      <button
+        type="button"
+        class="minimal-branch-star"
+        classList={{ active: favorite() }}
+        data-action="minimal.branch.favorite"
+        disabled={o.readOnly}
+        aria-pressed={favorite()}
+        aria-label={favorite() ? 'Убрать из избранного' : 'Добавить в избранное'}
+        title={favorite() ? 'Убрать из избранного' : 'Добавить в избранное'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => o.toggleFavorite(id)}
+      >
+        <Star filled={favorite()} size={20} />
+      </button>
+    </div>
   );
 }
 

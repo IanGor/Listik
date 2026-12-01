@@ -73,7 +73,7 @@ test('minimal header keeps Home and breadcrumbs left and the menu right', async 
   const breadcrumbs = page.getByRole('navigation', { name: 'Путь' });
   const path = breadcrumbs.getByRole('button');
   await expect(path).toHaveCount(3);
-  const navToggle = page.getByRole('button', { name: /дерево навигации/i });
+  const navToggle = page.getByRole('button', { name: /боковую панель/i });
   const trigger = page.getByRole('button', { name: menu });
 
   for (const width of [390, 1440]) {
@@ -123,7 +123,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   expect(triggerBox!.width).toBe(homeBox!.width);
   expect(triggerBox!.height).toBe(homeBox!.height);
 
-  const navToggle = page.getByRole('button', { name: /дерево навигации/i });
+  const navToggle = page.getByRole('button', { name: /боковую панель/i });
   const searchBtn = page.getByRole('button', { name: 'Поиск и переход' });
   await page.mouse.move(140, 160);
   await page.keyboard.press('Tab');
@@ -162,7 +162,7 @@ test('iPad window controls leave Home accessible after resizing', async ({ page 
     Object.defineProperty(screen, 'height', { value: 1032 });
   });
   await page.goto('/?demo');
-  const navToggle = page.getByRole('button', { name: /дерево навигации/i });
+  const navToggle = page.getByRole('button', { name: /боковую панель/i });
   const home = page.getByRole('button', { name: 'Главная', exact: true });
   const trigger = page.getByRole('button', { name: menu });
   const fullScreenToggle = (await navToggle.boundingBox())!;

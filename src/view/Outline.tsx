@@ -2,7 +2,7 @@ import { useContext } from 'solid-js';
 import { SplitContext } from './split-context';
 import { watchWindowControls } from './window-controls';
 import { Sidebar } from './Sidebar';
-import { MinimalNavTree } from './MinimalNavTree';
+import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
 import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
@@ -630,7 +630,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         <Sidebar o={o} requests={navigationRequests} onOpenChange={setNavigationOpen} active={active} navigationId={navigationId} />
         </Show>
         <Show when={props.minimal}>
-          <MinimalNavTree o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
+          <MinimalSidebar o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         </Show>
         {/* The list and, zoomed in, the bullet's sketch: left of it, or above it on an upright screen. */}
         <div class="desk">
