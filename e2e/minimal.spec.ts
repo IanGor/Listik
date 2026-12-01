@@ -18,11 +18,23 @@ test('default view, empty branch, keyboard and view preference round trip', asyn
   await editor.fill('Ветка');
   await rows.first().locator('.bullet').click();
   await expect(page.locator('.crumb.current')).toHaveText('Ветка');
+  await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка');
   await expect(rows).toHaveCount(0);
-  await page.locator('.scroller').focus();
-  await page.keyboard.press('Enter');
+  const emptyAdd = page.getByRole('button', { name: 'Добавить первый пункт' });
+  await expect(emptyAdd).toBeVisible();
+  await emptyAdd.click();
+  await expect(emptyAdd).toHaveCount(0);
   await expect(editor).toBeFocused();
   await editor.fill('Первый пункт');
+
+  // Clicking the parent heading edits it in place and syncs crumbs.
+  await page.locator('.minimal-branch-title').click();
+  const titleEdit = page.getByRole('textbox', { name: 'Заголовок ветки' });
+  await expect(titleEdit).toBeFocused();
+  await titleEdit.fill('Ветка');
+  await titleEdit.press('Enter');
+  await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка');
+  await expect(page.locator('.crumb.current')).toHaveText('Ветка');
   await page.keyboard.press('Control+k');
   await expect(page.locator('.goto-input')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Поиск и переход' })).toBeVisible();

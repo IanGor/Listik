@@ -29,7 +29,7 @@ import { Suggest } from './Suggest';
 import { Trash } from './Trash';
 import { SyncDialog } from './SyncDialog';
 import { CaptureButton, NavigationIcon } from './TopBar';
-import { Crumbs, ZoomNote, ZoomTitle } from './ZoomHeader';
+import { Crumbs, MinimalBranchTitle, ZoomNote, ZoomTitle } from './ZoomHeader';
 import { syncZoomWithHash } from './zoom-hash';
 import { fontStack } from './fonts';
 import { textScale } from './textsize';
@@ -118,13 +118,16 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
 
   /** Only the description scrolls above the first row; the title stays in the header. */
   const [head, setHead] = createSignal(0);
+  let headEl: HTMLElement | null = null;
   const headObserver = new ResizeObserver(([entry]) => setHead(entry.borderBoxSize[0].blockSize));
   onCleanup(() => headObserver.disconnect());
   const observeHead = (el: HTMLElement) => {
+    headEl = el;
     headObserver.observe(el);
     setHead(el.getBoundingClientRect().height);
     onCleanup(() => {
       headObserver.unobserve(el);
+      if (headEl === el) headEl = null;
       setHead(0);
     });
   };
@@ -448,6 +451,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
   onMount(() => {
     const row = same ? spot.row : null;
     if (row) requestAnimationFrame(() => {
+      if (headEl) setHead(headEl.getBoundingClientRect().height);
       const i = o.rows.indexOf(row);
       if (i < 0) return;
       scroller.scrollTop = top() + v.offsetOf(i) + spot!.offset;
@@ -667,11 +671,36 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   </div>
                 )}
               </Show>
+              <Show when={props.minimal && o.zoom()} keyed>
+                {(id) => (
+                  <div ref={observeHead} class="zoomhead minimal-zoomhead">
+                    <MinimalBranchTitle o={o} id={id} />
+                  </div>
+                )}
+              </Show>
               <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                 <For each={ids()}>
                   {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} />}
                 </For>
               </div>
+              <Show when={emptyEditable()}>
+                <button
+                  data-action="minimal.empty.add"
+                  type="button"
+                  class="minimal-empty-add"
+                  style={{ top: `${top() + 8}px` }}
+                  aria-label="Добавить первый пункт"
+                  title="Добавить первый пункт"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    addBullet();
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <path d="M8 3v10M3 8h10" />
+                  </svg>
+                </button>
+              </Show>
               <Show when={drag.target()}>
                 {(t) => <div class="drop-line" style={{ top: `${t().top}px`, left: `${t().left}px` }} />}
               </Show>

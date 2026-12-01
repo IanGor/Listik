@@ -4123,6 +4123,61 @@ body.is-dragging * {
 
 .minimal-outline .scroller[role="button"] { cursor: text; }
 
+.minimal-outline .minimal-zoomhead {
+  padding: 10px 0 14px;
+}
+
+.minimal-outline .minimal-branch-title {
+  margin: 0;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-text);
+  font-size: calc(23px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.minimal-outline .minimal-branch-title.empty {
+  color: var(--faint);
+  font-weight: 500;
+}
+
+.minimal-outline .minimal-branch-title-edit {
+  outline: none;
+  white-space: pre-wrap;
+}
+
+.minimal-outline .minimal-empty-add {
+  position: absolute;
+  left: 3.5ch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--primary);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-empty-add:hover {
+  background: var(--chip);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+.minimal-outline .minimal-empty-add:active {
+  transform: scale(0.96);
+  background: var(--surface-2);
+}
+
 /* --- Minimal Navigation Tree (Explorer-style branches sidebar) ---------- */
 
 .minimal-outline .workspace {

@@ -1,7 +1,7 @@
 import { DocumentMenu } from './Menu';
 import { Star } from './SearchBar';
 import { NavigationIcon } from './TopBar';
-import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { prependChild } from '../model/commands';
 import { calendarName } from '../model/calendar';
 import { caretOutside, plainText } from '../model/format';
@@ -302,6 +302,107 @@ export function ZoomTitle(props: { o: Outliner; id: NodeId }) {
 
 export function ZoomNote(props: { o: Outliner; id: NodeId }) {
   return <ZoomContent {...props} part="note" />;
+}
+
+/**
+ * Minimal UI: explicit parent-node heading above the list, showing the node's
+ * raw text as-is (with tags and inline formatting) and editable on click.
+ */
+export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
+  const o = props.o;
+  const id = props.id;
+  o.nodes.acquire(id);
+  onCleanup(() => o.nodes.release(id));
+  const text = () => {
+    o.nodes.track(id);
+    return o.doc.nodes.get(id)?.text ?? '';
+  };
+  const [editing, setEditing] = createSignal<number | null>(null);
+  const query = () => o.highlightFor(id);
+  const terms = () => query()?.terms ?? [];
+  const pieces = createMemo(() => decorate(text(), terms()));
+
+  const onMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    const tag = target.closest<HTMLElement>('[data-tag]')?.dataset.tag;
+    if (tag) {
+      e.preventDefault();
+      return o.toggleTagFilter(tag);
+    }
+    const link = target.closest<HTMLElement>('[data-link]')?.dataset.link;
+    if (link !== undefined && o.followLink(link, id, false)) {
+      e.preventDefault();
+      return;
+    }
+    if (o.readOnly) return;
+    e.preventDefault();
+    o.setFocus(null);
+    const val = text();
+    const at = offsetFromPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
+    setEditing(at === null ? val.length : caretOutside(val, at));
+  };
+
+  return (
+    <Show
+      when={editing() !== null && !o.readOnly}
+      fallback={
+        <h1 class="minimal-branch-title" classList={{ empty: !text().trim() }} onMouseDown={onMouseDown}>
+          <Show when={text().trim()} fallback="Без названия">
+            <Pieces o={o} pieces={pieces()} query={query()} minimal />
+          </Show>
+        </h1>
+      }
+    >
+      <MinimalTitleEditable o={o} id={id} text={text} initialCaret={editing()!} onDone={() => setEditing(null)} />
+    </Show>
+  );
+}
+
+function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => string; initialCaret: number; onDone: () => void }) {
+  let el!: HTMLDivElement;
+  onMount(() => {
+    el.textContent = props.text();
+    el.focus({ preventScroll: true });
+    setCaret(el, Math.min(props.initialCaret, el.textContent.length));
+  });
+  createEffect(on(props.text, (t) => {
+    if (!el || el.textContent === t) return;
+    const caret = selectionIn(el)?.[0] ?? t.length;
+    el.textContent = t;
+    setCaret(el, Math.min(caret, t.length));
+  }, { defer: true }));
+  const onInput = () => {
+    const raw = el.textContent ?? '';
+    if (raw.includes('\n')) {
+      const clean = raw.replace(/\r?\n/g, ' ');
+      const caret = selectionIn(el)?.[0] ?? clean.length;
+      el.textContent = clean;
+      setCaret(el, Math.min(caret, clean.length));
+    }
+    props.o.type(props.id, el.textContent ?? '');
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    if (formatKeys(e, props.o, props.id, el, false)) return;
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      el.blur();
+      props.onDone();
+    }
+  };
+  return (
+    <div
+      ref={el}
+      class="minimal-branch-title minimal-branch-title-edit"
+      contentEditable="plaintext-only"
+      role="textbox"
+      aria-label="Заголовок ветки"
+      onInput={onInput}
+      onKeyDown={onKeyDown}
+      onBlur={props.onDone}
+    />
+  );
 }
 
 /** Both locations share Outliner's editing state, with one editor per part. */
