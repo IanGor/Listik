@@ -1,15 +1,23 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import * as cmd from '../model/commands';
+import { highlightAt, type HighlightColor } from '../model/format';
 import { timeOfDay } from '../model/time';
 import type { Focus } from '../model/types';
-import { selectionIn } from './caret';
-import { formatSelection } from './keymap';
+import { selectRange, selectionIn } from './caret';
+import { formatSelection, highlightSelection } from './keymap';
 import { serializeSubtrees } from './outline-clipboard';
 import type { Outliner } from './outliner';
 import { keyboard, touchCapable } from './screen';
 
 /** Which set the bar shows: the main one, or one of the sets it leads to. */
-type SetName = 'main' | 'move' | 'extra';
+type SetName = 'main' | 'move' | 'extra' | 'highlight';
+
+const HL_SWATCHES: { color: HighlightColor; label: string }[] = [
+  { color: 'y', label: 'Жёлтый маркер' },
+  { color: 'g', label: 'Лаймовый маркер' },
+  { color: 'r', label: 'Коралловый маркер' },
+  { color: 'c', label: 'Циановый маркер' },
+];
 
 /** `el`: the editor with the caret (the row's text or note, or the title), for what works on its selection. */
 type Run = (o: Outliner, here: Focus, el: HTMLElement | null) => void;
@@ -74,6 +82,11 @@ const TASK_MINIMAL: Action = {
   icon: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8.5 12.2l2.3 2.3 4.7-5'],
   run: (o, h) => o.toggleTask([h.id], h, false),
 };
+const HIGHLIGHT_MINIMAL: Action = {
+  label: 'Маркер',
+  icon: ['m9 11-6 6v3h9l3-3', 'm22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4'],
+  run: (o, h, el) => el && highlightSelection(o, h.id, el),
+};
 
 const OUTDENT: Item = { label: 'Вынести', icon: ['M4 6v12', 'M20 12H9', 'M13 8l-4 4 4 4'], run: (o, h) => run(o, h, cmd.outdent) };
 const INDENT: Item = { label: 'Вложить', icon: ['M20 6v12', 'M4 12h11', 'M11 8l4 4-4 4'], run: (o, h) => run(o, h, cmd.indent) };
@@ -131,7 +144,7 @@ const CUT_ROW: Action = {
 const MINIMAL_MAIN: Action[][] = [
   [OUTDENT, INDENT],
   [MOVE_UP, MOVE_DOWN],
-  [TASK_MINIMAL, BOLD, ITALIC, TAG_HASH, TAG_AT],
+  [TASK_MINIMAL, BOLD, ITALIC, HIGHLIGHT_MINIMAL, TAG_HASH, TAG_AT],
   [SELECT_ROW, COPY_ROW, CUT_ROW],
   [UNDO, REDO],
 ];
@@ -260,7 +273,27 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
   const press = (action: Action) => {
     if (action.opens) return setShown(action.opens);
     const h = here();
-    if (h) action.run(o, h, editor());
+    if (!h) return;
+    const el = editor();
+    if (props.minimal && action === HIGHLIGHT_MINIMAL && el) {
+      const [start, end] = selectionIn(el) ?? [0, 0];
+      if (highlightAt(el.textContent ?? '', start, end)) {
+        setShown('highlight');
+        return;
+      }
+    }
+    action.run(o, h, el);
+  };
+
+  const applyHighlightColor = (color: HighlightColor | null) => {
+    const h = here();
+    const el = editor();
+    if (h && el) {
+      const [start, end] = selectionIn(el) ?? [0, 0];
+      const r = o.setHighlight(h.id, start, end, color, true);
+      if (r) selectRange(el, r.start, r.end);
+    }
+    setShown('main');
   };
 
   const pick = (set: SubSet, item: Item) => {
@@ -315,6 +348,34 @@ export function EditBar(props: { o: Outliner; minimal?: boolean }) {
             )}
           </For>
         </div>
+        <Show when={props.minimal}>
+          <div
+            ref={(el) => scrolling(el, 'highlight')}
+            class="editbar-set editbar-sub editbar-highlight"
+            role="group"
+            aria-label="Цвет маркера"
+            inert={shown() !== 'highlight'}
+          >
+            {button({ label: 'Назад', icon: ['M15 6l-6 6 6 6'], run: () => {} }, () => setShown('main'), 'editbar-back')}
+            <For each={HL_SWATCHES}>
+              {(s) => (
+                <button
+                  data-action={`editbar.hl.${s.color}`}
+                  type="button"
+                  tabIndex={0}
+                  class="editbar-hl-btn"
+                  aria-label={s.label}
+                  title={s.label}
+                  onClick={() => applyHighlightColor(s.color)}
+                >
+                  <span class={`hl-swatch hl-swatch-${s.color}`} aria-hidden="true" />
+                </button>
+              )}
+            </For>
+            <span class="editbar-sep" aria-hidden="true" />
+            {button({ label: 'Убрать выделение', icon: ['M18 6L6 18', 'M6 6l12 12'], run: () => {} }, () => applyHighlightColor(null))}
+          </div>
+        </Show>
         <For each={props.minimal ? [] : SETS}>
           {(set) => (
             <div

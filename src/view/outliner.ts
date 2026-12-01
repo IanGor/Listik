@@ -8,7 +8,7 @@ import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveMan
 import { invert, newId, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
 import { clock } from '../model/clock';
-import { LINK_RE, plainText, toggleFormat } from '../model/format';
+import { LINK_RE, highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, type HighlightColor } from '../model/format';
 import { History, focusAfter, type HistoryEntry } from '../model/history';
 import { linkEnd, resolveLink, titleOf } from '../model/links';
 import { VisibleRows, contextOf, keepSet, nodeOf, type RowKey } from '../model/rows';
@@ -1949,6 +1949,35 @@ export class Outliner {
       else setText(ctx, at.id, next.text);
       return place(next.end);
     }, place(end));
+    return next;
+  }
+
+  /** Minimal UI: wrap/unwrap `[start, end]` in `==…==` as one undo step. */
+  toggleHighlight(id: RowKey, start: number, end: number): { start: number; end: number } | null {
+    if (this.readOnly) return null;
+    const n = this.contentOf(id);
+    const next = toggleHighlight(n.text, start, end);
+    this.run((ctx) => {
+      setText(ctx, id, next.text);
+      return { id, caret: next.end };
+    }, { id, caret: end });
+    return next;
+  }
+
+  /** Minimal UI: recolor or remove an existing `==…==` highlight span in one undo step. */
+  setHighlight(id: RowKey, spanStart: number, spanEnd: number, color: HighlightColor | null, keepFocus = false): { start: number; end: number } | null {
+    if (this.readOnly) return null;
+    const n = this.contentOf(id);
+    const span = highlightAt(n.text, spanStart, spanEnd);
+    if (!span) return null;
+    const next = setHighlightColor(n.text, span, color);
+    this.run(
+      (ctx) => {
+        setText(ctx, id, next.text);
+        return keepFocus ? { id, caret: next.end } : undefined;
+      },
+      keepFocus ? { id, caret: spanEnd } : undefined,
+    );
     return next;
   }
 

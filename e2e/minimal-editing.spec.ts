@@ -259,6 +259,53 @@ test.describe('hardware keyboard', () => {
     await expect(rows.first().getByRole('checkbox')).toBeChecked();
     await expect(rows.nth(1).getByRole('checkbox')).toBeChecked();
   });
+
+  test('== text == highlights with right-click color palette and Ctrl+Shift+H shortcut', async ({ page }) => {
+    await page.goto('/?db=minimal-highlight-keys&empty');
+    const row = page.locator('.row').first();
+    const editor = row.locator('.text[contenteditable]');
+    await row.locator('.text').click();
+    await editor.fill('Важно: == ключевая мысль ==');
+    await editor.press('Escape');
+
+    const hl = row.locator('.md-hl');
+    await expect(hl).toHaveText(' ключевая мысль ');
+    await expect(hl).toHaveClass(/md-hl-y/);
+    const yellowBg = await hl.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(yellowBg).not.toBe('rgba(0, 0, 0, 0)');
+
+    // Right-click opens the color palette and recolors the highlight.
+    await hl.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Цвет выделения' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitemradio', { name: 'Коралловый' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(hl).toHaveClass(/md-hl-r/);
+    const coralBg = await hl.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(coralBg).not.toBe(yellowBg);
+
+    // Removing highlight via right-click menu unwraps ==r:…==.
+    await hl.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Убрать выделение' }).click();
+    await expect(row.locator('.md-hl')).toHaveCount(0);
+    await expect(row.locator('.text')).toHaveText('Важно:  ключевая мысль ');
+
+    // Ctrl+Shift+H wraps and unwraps selected text.
+    await row.locator('.text').click();
+    await editor.fill('слово');
+    await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, 0);
+      range.setEnd(el.firstChild!, 5);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    await page.keyboard.press('Control+Shift+H');
+    await expect.poll(() => editor.textContent()).toBe('==слово==');
+    await page.keyboard.press('Control+Shift+H');
+    await expect.poll(() => editor.textContent()).toBe('слово');
+  });
 });
 
 test.describe('tablet software keyboard', () => {
@@ -288,7 +335,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(14);
+    await expect(toolbar.locator('.editbar-set:not([inert])').getByRole('button')).toHaveCount(15);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -412,6 +459,30 @@ test.describe('tablet software keyboard', () => {
     await expect(editor).toBeFocused();
     await toolbar.getByRole('button', { name: 'Задача', exact: true }).tap();
     await expect(rows.nth(1).getByRole('checkbox')).toHaveCount(0);
+    await expect(editor).toBeFocused();
+
+    // Marker button wraps selection in ==…==, and a second tap opens the color palette in EditBar.
+    await editor.fill('акцент');
+    await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, 0);
+      range.setEnd(el.firstChild!, 6);
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+    await toolbar.getByRole('button', { name: 'Маркер', exact: true }).tap();
+    await expect.poll(() => editor.textContent()).toBe('==акцент==');
+    await expect(editor).toBeFocused();
+
+    await toolbar.getByRole('button', { name: 'Маркер', exact: true }).tap();
+    await toolbar.getByRole('button', { name: 'Циановый маркер' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('==c:акцент==');
+    await expect(editor).toBeFocused();
+
+    await toolbar.getByRole('button', { name: 'Маркер', exact: true }).tap();
+    await toolbar.getByRole('button', { name: 'Убрать выделение' }).tap();
+    await expect.poll(() => editor.textContent()).toBe('акцент');
     await expect(editor).toBeFocused();
   });
 

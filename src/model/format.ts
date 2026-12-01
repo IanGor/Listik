@@ -5,13 +5,86 @@
  * the static view hides them and styles what they enclose.
  */
 
-/** Per character: part of a bold or italic run, a link or a web address, or a marker itself. */
+/** Per character: part of a bold or italic run, a link or a web address, a highlight, or a marker itself. */
 export const BOLD = 1;
 export const ITALIC = 2;
 export const MARKER = 4;
 export const LINK = 8;
 /** 16 is search's HIT (search.ts). */
 export const URL = 32;
+export const HIGHLIGHT = 64;
+
+export type HighlightColor = 'y' | 'g' | 'r' | 'c';
+export const HIGHLIGHT_COLORS: readonly HighlightColor[] = ['y', 'g', 'r', 'c'];
+
+export interface HighlightSpan {
+  start: number;
+  end: number;
+  contentStart: number;
+  contentEnd: number;
+  color: HighlightColor;
+}
+
+const HIGHLIGHT_RE = /==(?!==)(?:([grc]):)?((?:(?!==)[^\n])+?)==/g;
+
+/** All `==text==` (and `==g:text==`, `==r:text==`, `==c:text==`) highlight spans in `text`. */
+export function highlightsOf(text: string): HighlightSpan[] {
+  if (!text.includes('==')) return [];
+  const out: HighlightSpan[] = [];
+  for (const m of text.matchAll(HIGHLIGHT_RE)) {
+    if (!m[2].trim()) continue;
+    const start = m.index;
+    const end = start + m[0].length;
+    const color = (m[1] as HighlightColor | undefined) ?? 'y';
+    const prefix = m[1] ? 4 : 2;
+    out.push({ start, end, contentStart: start + prefix, contentEnd: end - 2, color });
+  }
+  return out;
+}
+
+/** The highlight span enclosing `[start, end]` (inclusive of its content edges), or null. */
+export function highlightAt(text: string, start: number, end: number): HighlightSpan | null {
+  for (const span of highlightsOf(text)) {
+    if (start >= span.start && end <= span.end) return span;
+  }
+  return null;
+}
+
+/** Changes a highlight span's color, or removes its markers when `color` is null. */
+export function setHighlightColor(
+  text: string,
+  span: HighlightSpan,
+  color: HighlightColor | null,
+): { text: string; start: number; end: number } {
+  const inner = text.slice(span.contentStart, span.contentEnd);
+  if (color === null) {
+    return {
+      text: text.slice(0, span.start) + inner + text.slice(span.end),
+      start: span.start,
+      end: span.start + inner.length,
+    };
+  }
+  const open = color === 'y' ? '==' : `==${color}:`;
+  return {
+    text: text.slice(0, span.start) + open + inner + '==' + text.slice(span.end),
+    start: span.start + open.length,
+    end: span.start + open.length + inner.length,
+  };
+}
+
+/** Wraps `[start, end]` in `==…==`, or unwraps if already inside a highlight or empty `====`. */
+export function toggleHighlight(text: string, start: number, end: number): { text: string; start: number; end: number } {
+  if (start === end && text.slice(start - 2, start) === '==' && text.slice(end, end + 2) === '==') {
+    return { text: text.slice(0, start - 2) + text.slice(end + 2), start: start - 2, end: start - 2 };
+  }
+  const existing = highlightAt(text, start, end);
+  if (existing) return setHighlightColor(text, existing, null);
+  return {
+    text: text.slice(0, start) + '==' + text.slice(start, end) + '==' + text.slice(end),
+    start: start + 2,
+    end: end + 2,
+  };
+}
 
 /**
  * A web address: `http://`, `https://` or `www.` up to a space, a quote or a
@@ -92,12 +165,21 @@ export const LINK_RE = /\[\[(?=[^[\]\n]*[^[\]\s])([^[\]\n]+)\]\]/g;
 const BOLD_RE = /(?<![\p{L}\p{N}*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\p{L}\p{N}*])/gu;
 const ITALIC_RE = /(?<![\p{L}\p{N}*_])([*_])(?!\1)(?=\S)(.+?)(?<=\S)(?<!\1\1)\1(?![\p{L}\p{N}*_])/gu;
 
-/** Formatting flags of each character (BOLD, ITALIC, MARKER, LINK, URL); null when the text has none. */
-export function formatFlags(text: string): Uint8Array | null {
+/** Formatting flags of each character (BOLD, ITALIC, MARKER, LINK, URL, HIGHLIGHT); null when the text has none. */
+export function formatFlags(text: string, withHighlights = false): Uint8Array | null {
   const links = text.includes('[[');
   const web = webLinks(text);
-  if (!links && !web.length && !text.includes('*') && !text.includes('_')) return null;
+  const highlights = withHighlights ? highlightsOf(text) : [];
+  if (!links && !web.length && !highlights.length && !text.includes('*') && !text.includes('_')) return null;
   let flags: Uint8Array | null = null;
+  if (highlights.length) {
+    flags ??= new Uint8Array(text.length);
+    for (const h of highlights) {
+      for (let i = h.start; i < h.end; i++) {
+        flags[i] |= i < h.contentStart || i >= h.contentEnd ? MARKER | HIGHLIGHT : HIGHLIGHT;
+      }
+    }
+  }
   // A link's brackets are markers too, flagged LINK as well: plainText drops
   // them, a link's title (links.ts) keeps them.
   if (links) {
@@ -148,10 +230,10 @@ export function formatFlags(text: string): Uint8Array | null {
   return flags;
 }
 
-/** How many of bold, italic, a link and a web link a character is inside. */
+/** How many of bold, italic, highlight, a link and a web link a character is inside. */
 function depth(flags: Uint8Array, i: number): number {
   if (i < 0 || i >= flags.length) return 0;
-  return (flags[i] & BOLD ? 1 : 0) + (flags[i] & ITALIC ? 1 : 0) + (flags[i] & LINK ? 1 : 0) + (flags[i] & URL ? 1 : 0);
+  return (flags[i] & BOLD ? 1 : 0) + (flags[i] & ITALIC ? 1 : 0) + (flags[i] & HIGHLIGHT ? 1 : 0) + (flags[i] & LINK ? 1 : 0) + (flags[i] & URL ? 1 : 0);
 }
 
 /**
@@ -161,8 +243,8 @@ function depth(flags: Uint8Array, i: number): number {
  * goes to the side outside it (`**bold**|`, `|**bold**`): Enter then leaves
  * the run whole. Between two runs (`**a***b*`) it stays where it was.
  */
-export function caretOutside(text: string, offset: number): number {
-  const flags = formatFlags(text);
+export function caretOutside(text: string, offset: number, withHighlights = false): number {
+  const flags = formatFlags(text, withHighlights);
   if (!flags) return offset;
   let start = offset;
   while (start > 0 && flags[start - 1] & MARKER) start--;

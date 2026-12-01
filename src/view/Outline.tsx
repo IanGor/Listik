@@ -20,7 +20,8 @@ import { onGlobalKeys, onHistoryKeys, onSelectionKeys } from './keymap';
 import type { Outliner } from './outliner';
 import { copyBullets, cutBullets } from './outline-clipboard';
 import { caretBoxAt, focusIn, lineHeight, offsetFromPoint } from './caret';
-import { Row } from './Row';
+import { Row, type HighlightMenuRequest } from './Row';
+import type { HighlightColor } from '../model/format';
 import { RowMenu } from './RowMenu';
 import { Shortcuts } from './Shortcuts';
 import { Sketch } from './Sketch';
@@ -95,6 +96,25 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
   const toggleMinimalNav = () => setMinimalNav(!minimalNavOpen());
   const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
   const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
+  const [hlMenu, setHlMenu] = createSignal<HighlightMenuRequest | null>(null);
+  createEffect(() => {
+    if (!hlMenu()) return;
+    const closeOnOutside = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.minimal-hl-menu')) setHlMenu(null);
+    };
+    const closeOnKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setHlMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', closeOnOutside, true);
+    window.addEventListener('keydown', closeOnKey, true);
+    onCleanup(() => {
+      window.removeEventListener('pointerdown', closeOnOutside, true);
+      window.removeEventListener('keydown', closeOnKey, true);
+    });
+  });
   let scroller!: HTMLDivElement;
   let windowEl!: HTMLDivElement;
   let probe!: HTMLSpanElement;
@@ -680,7 +700,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               </Show>
               <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                 <For each={ids()}>
-                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} />}
+                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} />}
                 </For>
               </div>
               <Show when={emptyEditable()}>
@@ -755,6 +775,57 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         <Suggest o={o} minimal={props.minimal} />
         <Show when={props.minimal}>
           <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
+          <Show when={hlMenu()}>
+            {(m) => {
+              const swatches: { color: HighlightColor; label: string }[] = [
+                { color: 'y', label: 'Жёлтый' },
+                { color: 'g', label: 'Лаймовый' },
+                { color: 'r', label: 'Коралловый' },
+                { color: 'c', label: 'Циан' },
+              ];
+              const left = Math.max(8, Math.min(m().x, innerWidth - 216));
+              const topPos = Math.max(8, Math.min(m().y + 6, innerHeight - 52));
+              const pick = (color: HighlightColor | null) => {
+                o.setHighlight(m().id, m().start, m().end, color);
+                setHlMenu(null);
+              };
+              return (
+                <div
+                  class="minimal-hl-menu"
+                  role="menu"
+                  aria-label="Цвет выделения"
+                  style={{ left: `${left}px`, top: `${topPos}px` }}
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <For each={swatches}>
+                    {(s) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={m().color === s.color}
+                        aria-label={s.label}
+                        title={s.label}
+                        class="minimal-hl-swatch-btn"
+                        classList={{ active: m().color === s.color }}
+                        onClick={() => pick(s.color)}
+                      >
+                        <span class={`hl-swatch hl-swatch-${s.color}`} aria-hidden="true" />
+                      </button>
+                    )}
+                  </For>
+                  <span class="minimal-hl-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="minimal-hl-remove"
+                    aria-label="Убрать выделение"
+                    title="Убрать выделение"
+                    onClick={() => pick(null)}
+                  >×</button>
+                </div>
+              );
+            }}
+          </Show>
         </Show>
         <Show when={!props.minimal}><RowMenu o={o} /></Show>
       </Show>

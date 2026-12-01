@@ -24,6 +24,13 @@ export function formatSelection(o: Outliner, id: RowKey, el: HTMLElement, note: 
   if (r) selectRange(el, r.start, r.end);
 }
 
+/** Minimal UI: wrap/unwrap `==…==` highlight around selection in `el`. */
+export function highlightSelection(o: Outliner, id: RowKey, el: HTMLElement): void {
+  const [start, end] = selectionIn(el) ?? [0, 0];
+  const r = o.toggleHighlight(id, start, end);
+  if (r) selectRange(el, r.start, r.end);
+}
+
 /** Keyboard handling for the row being edited (`el` is its contenteditable). */
 export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: HTMLElement, minimal = false): void {
   if (e.isComposing) return;
@@ -49,6 +56,7 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA' && whole) return handle(selectBullet);
   if (minimal) {
     if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyL') return handle(() => o.toggleTask([id], here, false));
+    if (mod && !e.altKey && e.shiftKey && e.code === 'KeyH') return handle(() => highlightSelection(o, id, el));
   } else {
     // Ctrl/Cmd+L (by physical key): a checkbox on, or off (Shift too, as before). Checking is Ctrl+Enter.
     if (mod && !e.altKey && e.code === 'KeyL') return handle(() => (e.shiftKey ? o.untask([id], here) : o.toggleTask([id], here)));

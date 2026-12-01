@@ -1,5 +1,5 @@
 import type { Doc, DocListener } from './doc';
-import { BOLD, ITALIC, LINK, LINK_RE, MARKER, URL, formatFlags, webLinks } from './format';
+import { BOLD, HIGHLIGHT, ITALIC, LINK, LINK_RE, MARKER, URL, formatFlags, highlightsOf, webLinks, type HighlightColor } from './format';
 import { content, searchChanges, splitTags, tagKey, walkSearchable, type TagIndex } from './tags';
 import type { NodeId, Op } from './types';
 
@@ -282,14 +282,16 @@ export interface Piece {
   link?: string;
   /** Part of a web address (model/format.ts): where it leads. */
   url?: string;
+  /** Inside `==highlight==` (minimal UI). */
+  highlight?: { color: HighlightColor; start: number; end: number };
 }
 
 const HIT = 16;
 
-/** Splits text into pieces for display: tags, search hits, bold, italic, formatting markers, links, web addresses, plain text. */
-export function decorate(text: string, terms: string[]): Piece[] {
+/** Splits text into pieces for display: tags, search hits, bold, italic, highlights, formatting markers, links, web addresses, plain text. */
+export function decorate(text: string, terms: string[], withHighlights = false): Piece[] {
   const segments = splitTags(text);
-  const flags = formatFlags(text);
+  const flags = formatFlags(text, withHighlights);
   let marks = flags;
   if (terms.length && text) {
     const norm = normalize(text);
@@ -308,6 +310,8 @@ export function decorate(text: string, terms: string[]): Piece[] {
   let link = 0;
   const web = flags ? webLinks(text) : [];
   let w = 0;
+  const highlights = withHighlights && flags ? highlightsOf(text) : [];
+  let hl = 0;
   let pos = 0;
   for (const s of segments) {
     const end = pos + s.text.length;
@@ -328,6 +332,13 @@ export function decorate(text: string, terms: string[]): Piece[] {
       else {
         if (m & BOLD) piece.bold = true;
         if (m & ITALIC) piece.italic = true;
+        if (m & HIGHLIGHT) {
+          while (hl < highlights.length && highlights[hl].end <= cur) hl++;
+          const span = highlights[hl];
+          if (span && cur >= span.contentStart && cur < span.contentEnd) {
+            piece.highlight = { color: span.color, start: span.start, end: span.end };
+          }
+        }
       }
       out.push(piece);
       cur = next;

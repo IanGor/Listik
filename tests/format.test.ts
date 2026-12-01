@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOLD, ITALIC, MARKER, URL, caretOutside, formatFlags, linkOver, plainText, toggleFormat, webLinks } from '../src/model/format';
+import { BOLD, HIGHLIGHT, ITALIC, MARKER, URL, caretOutside, formatFlags, highlightAt, highlightsOf, linkOver, plainText, setHighlightColor, toggleFormat, toggleHighlight, webLinks } from '../src/model/format';
 import { decorate } from '../src/model/search';
 
 /** Flags as a string: b bold, i italic, B bold+italic, m marker, . plain. */
@@ -87,6 +87,27 @@ describe('toggleFormat', () => {
     expect(toggleFormat('**word**', 2, 6, '*')).toEqual({ text: '***word***', start: 3, end: 7 });
     expect(toggleFormat('***word***', 3, 7, '*')).toEqual({ text: '**word**', start: 2, end: 6 });
     expect(toggleFormat('***word***', 3, 7, '**')).toEqual({ text: '*word*', start: 1, end: 5 });
+  });
+});
+
+describe('highlights', () => {
+  it('parses ==text== with spaces and optional color prefixes', () => {
+    const spans = highlightsOf('a == жёлтый == и ==g:лайм== и ==r:коралл== и ==c:циан==');
+    expect(spans.map((s) => s.color)).toEqual(['y', 'g', 'r', 'c']);
+    const flags = formatFlags('==g:ok==', true)!;
+    expect(flags[0] & MARKER).toBe(MARKER);
+    expect(flags[3] & MARKER).toBe(MARKER);
+    expect(flags[4] & HIGHLIGHT).toBe(HIGHLIGHT);
+    expect(flags[4] & MARKER).toBe(0);
+  });
+
+  it('toggles, recolors, and removes highlight spans', () => {
+    expect(toggleHighlight('a word b', 2, 6)).toEqual({ text: 'a ==word== b', start: 4, end: 8 });
+    expect(toggleHighlight('a ==word== b', 4, 8)).toEqual({ text: 'a word b', start: 2, end: 6 });
+    const span = highlightAt('a ==word== b', 5, 5)!;
+    expect(setHighlightColor('a ==word== b', span, 'r')).toEqual({ text: 'a ==r:word== b', start: 6, end: 10 });
+    const red = highlightAt('a ==r:word== b', 6, 10)!;
+    expect(setHighlightColor('a ==r:word== b', red, null)).toEqual({ text: 'a word b', start: 2, end: 6 });
   });
 });
 

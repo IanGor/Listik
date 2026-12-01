@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 import * as cmd from '../model/commands';
 import { dateWordBefore } from '../model/dates';
-import { caretOutside, linkOver, plainText } from '../model/format';
+import { caretOutside, linkOver, plainText, type HighlightColor } from '../model/format';
 import { findKanban, findToday, projectOf } from '../model/kanban';
 import { splitTags } from '../model/tags';
 import { closesLink, opensLink } from '../model/links';
@@ -17,6 +17,15 @@ import { LINE_TEXT, readBullets } from './outline-clipboard';
 import { suggestKey } from './Suggest';
 import { swipe } from './swipe';
 
+export interface HighlightMenuRequest {
+  id: RowKey;
+  start: number;
+  end: number;
+  color: HighlightColor;
+  x: number;
+  y: number;
+}
+
 interface RowProps {
   o: Outliner;
   minimal?: boolean;
@@ -27,6 +36,8 @@ interface RowProps {
   observe: (el: HTMLElement) => () => void;
   /** A press on the bullet: a click zooms in, a drag moves (drag.ts). */
   grab: (e: PointerEvent, id: RowKey, from?: 'bullet' | 'row') => void;
+  /** Minimal UI: right-click on a `==…==` highlight opens the color palette. */
+  onHighlightContextMenu?: (req: HighlightMenuRequest) => void;
 }
 
 const inNote = (f: FocusRequest | null) => !!f && 'note' in f && !!f.note;
@@ -57,7 +68,10 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
                 title={p.tag === 'secret' ? 'Секретный: этот пункт со всем вложенным не ищется и не попадает в теги, ссылки и места' : undefined}
               >{p.text}</span>
             : plain;
-        return p.bold || p.italic ? <span classList={{ 'md-bold': !!p.bold, 'md-italic': !!p.italic }}>{inner}</span> : inner;
+        const styled = p.bold || p.italic ? <span classList={{ 'md-bold': !!p.bold, 'md-italic': !!p.italic }}>{inner}</span> : inner;
+        return p.highlight
+          ? <span class={`md-hl md-hl-${p.highlight.color}`} data-hl-start={p.highlight.start} data-hl-end={p.highlight.end} data-hl-color={p.highlight.color}>{styled}</span>
+          : styled;
       }}
     </For>
   );
@@ -106,7 +120,21 @@ export function Row(props: RowProps) {
    */
   const onContextMenu = (e: MouseEvent) => {
     if (el.classList.contains('holding') || o.dragged().size) return e.preventDefault();
-    if (props.minimal) return;
+    if (props.minimal) {
+      if (o.readOnly) return;
+      const hl = (e.target as Element).closest<HTMLElement>('[data-hl-start]');
+      if (!hl) return;
+      e.preventDefault();
+      props.onHighlightContextMenu?.({
+        id,
+        start: Number(hl.dataset.hlStart),
+        end: Number(hl.dataset.hlEnd),
+        color: (hl.dataset.hlColor as HighlightColor) ?? 'y',
+        x: e.clientX,
+        y: e.clientY,
+      });
+      return;
+    }
     if (!document.documentElement.classList.contains('mouse') && (e.target as Element).closest('[contenteditable]')) return;
     e.preventDefault();
     o.openRowMenu(id, e.clientX, e.clientY);
@@ -206,7 +234,7 @@ export function Row(props: RowProps) {
   };
   const query = () => o.highlightFor(nid);
   const terms = () => query()?.terms ?? [];
-  const pieces = createMemo(() => decorate(content()?.text ?? '', terms()));
+  const pieces = createMemo(() => decorate(content()?.text ?? '', terms(), !!props.minimal));
   const notePieces = createMemo(() => decorate(content()?.note ?? '', terms()));
 
   const selectThrough = (e: MouseEvent) => {
@@ -245,7 +273,7 @@ export function Row(props: RowProps) {
     if (o.readOnly) return;
     const text = (note ? content()?.note : content()?.text) ?? '';
     const at = offsetFromPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
-    const caret = at === null ? text.length : caretOutside(text, at);
+    const caret = at === null ? text.length : caretOutside(text, at, !!props.minimal);
     o.setFocus(note ? { id, caret, note: true } : { id, caret });
     followDrag(note, caret);
   };

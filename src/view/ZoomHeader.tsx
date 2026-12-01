@@ -320,7 +320,7 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
   const [editing, setEditing] = createSignal<number | null>(null);
   const query = () => o.highlightFor(id);
   const terms = () => query()?.terms ?? [];
-  const pieces = createMemo(() => decorate(text(), terms()));
+  const pieces = createMemo(() => decorate(text(), terms(), true));
 
   const onMouseDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
@@ -340,7 +340,7 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
     o.setFocus(null);
     const val = text();
     const at = offsetFromPoint(e.currentTarget as HTMLElement, e.clientX, e.clientY);
-    setEditing(at === null ? val.length : caretOutside(val, at));
+    setEditing(at === null ? val.length : caretOutside(val, at, true));
   };
 
   return (
