@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('minimal navigation tree and editor level toggle', () => {
-  test('shows only branches, keeps tree folds independent from editor, supports locate and collapse-all', async ({ page }) => {
+  test('shows all nodes, keeps tree folds independent from editor, supports locate and collapse-all', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?demo');
 
@@ -14,16 +14,16 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     // No redundant close button or "Дерево" heading inside the sidebar.
     await expect(nav.locator('[data-action="minimal.nav.close"]')).toHaveCount(0);
     await expect(nav.locator('.minimal-nav-title')).toHaveCount(0);
-    // Demo doc: "Том первый" (has child branch "Часть первая" + leaf "Часть вторая") and leaf "Том второй".
-    // Only "Главная" and "Том первый" should be visible when collapsed.
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый']);
+    // Demo doc: "Том первый" (branch) and "Том второй" (leaf) — both show in the tree.
+    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Том второй']);
     await expect(locateBtn).toBeDisabled();
     await expect(collapseAllBtn).toBeDisabled();
 
-    // Expand "Том первый" in tree — "Часть первая" (has leaf children) appears without chevron; "Часть вторая" (leaf) is omitted.
+    // Expand "Том первый" in tree — both "Часть первая" (with chevron for its leaves) and leaf "Часть вторая" appear.
     await items.nth(1).locator('.minimal-nav-chev').click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая']);
-    await expect(items.nth(2).locator('.minimal-nav-chev')).toHaveCount(0);
+    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая', 'Часть вторая', 'Том второй']);
+    await expect(items.nth(2).locator('.minimal-nav-chev')).toHaveCount(1);
+    await expect(items.nth(3).locator('.minimal-nav-chev')).toHaveCount(0);
     await expect(collapseAllBtn).toBeEnabled();
 
     // Navigate to "Часть первая" via tree click.
@@ -34,14 +34,14 @@ test.describe('minimal navigation tree and editor level toggle', () => {
 
     // Collapse all in tree — editor stays zoomed into "Часть первая" with its 2 rows intact.
     await collapseAllBtn.click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый']);
+    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Том второй']);
     await expect(page.locator('.crumb.current')).toHaveText('Часть первая');
     await expect(page.locator('.row')).toHaveCount(2);
     await expect(collapseAllBtn).toBeDisabled();
 
     // Locate current branch — expands path back to "Часть первая".
     await locateBtn.click();
-    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая']);
+    await expect(items.locator('.minimal-nav-label')).toHaveText(['Главная', 'Том первый', 'Часть первая', 'Часть вторая', 'Том второй']);
     await expect(items.nth(2)).toHaveClass(/active/);
     await expect(collapseAllBtn).toBeEnabled();
 
@@ -69,7 +69,7 @@ test.describe('minimal navigation tree and editor level toggle', () => {
 
     // Expand tree branch first to verify editor level toggle does not touch tree folds.
     await nav.locator('.minimal-nav-chev').first().click();
-    await expect(nav.locator('.minimal-nav-row')).toHaveCount(3);
+    await expect(nav.locator('.minimal-nav-row')).toHaveCount(5);
 
     // Demo starts fully expanded: 6 visible rows.
     await expect(rows).toHaveCount(6);
@@ -79,7 +79,7 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await levelToggle.click();
     await expect(rows).toHaveCount(2);
     // Tree stays expanded independently.
-    await expect(nav.locator('.minimal-nav-row')).toHaveCount(3);
+    await expect(nav.locator('.minimal-nav-row')).toHaveCount(5);
 
     // Unfold first level in editor.
     await levelToggle.click();
@@ -129,8 +129,17 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await day15.click();
 
     await expect(day15).toHaveClass(/is-active/);
+    // New day in minimal contains only a single #daynote child (no time slots or Today mirror).
+    await expect(page.locator('.row .text')).toHaveText(['#daynote']);
     // Empty template day should not show the entries dot yet.
     await expect(day15).not.toHaveClass(/has-entries/);
+    // Calendar nodes show raw names as written (e.g. @y26, @d15 ...) in both crumbs and sidebar tree, including empty days.
+    const nav = page.locator('.minimal-nav');
+    await expect(page.locator('.crumbbar .crumb', { hasText: /^@y\d{2}$/ })).toHaveCount(1);
+    await expect(page.locator('.crumb.current')).toContainText('@d15');
+    await expect(nav.locator('.minimal-nav-label', { hasText: /^@y\d{2}$/ })).toHaveCount(1);
+    // Sibling untouched days (empty leaves) also appear in the expanded week in the tree.
+    await expect(nav.locator('.minimal-nav-label', { hasText: /@d\d{2}/ }).count()).resolves.toBeGreaterThan(1);
 
     // Typing an entry inside the day lights up the entries dot in the calendar.
     await page.locator('.row .text').first().click();
@@ -145,11 +154,12 @@ test.describe('minimal navigation tree and editor level toggle', () => {
     await weekBtn.click();
     await expect(weekBtn).toHaveClass(/is-active/);
 
-    // Clicking "Сегодня" jumps back to the current month and opens today.
+    // Clicking "Сегодня" jumps back to the current month and opens today with only #daynote.
     await cal.getByRole('button', { name: 'Сегодня' }).click();
     const todayBtn = cal.locator('.minimal-cal-day.is-today');
     await expect(todayBtn).toBeVisible();
     await expect(todayBtn).toHaveClass(/is-active/);
+    await expect(page.locator('.row .text')).toHaveText(['#daynote']);
 
     // Collapsing the calendar persists across reload.
     await cal.getByRole('button', { name: 'Свернуть календарь' }).click();

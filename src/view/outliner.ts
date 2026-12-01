@@ -2,7 +2,7 @@ import { Favorites, toggleFavorite } from '../model/favorites';
 import { trackUsage } from './analytics';
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
-  addDays, addYear, createStructure, dayOf, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
+  addDays, addYear, createStructure, dayOf, fillDayMinimal, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
 import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, relink, setCollapsed, setDone, setNote, setText, sinkDone, toggleDone, toggleTask, untask, type Ctx, makeMirror } from '../model/commands';
 import { invert, newId, TRASH, type Doc } from '../model/doc';
@@ -262,6 +262,8 @@ export class Outliner {
   readonly readOnly: boolean;
   /** `?empty`: a new document stays a lone empty bullet, without the structure (tests start from it). */
   bare = false;
+  /** Whether the minimal interface is active (controls minimal-only scaffolding like day templates). */
+  minimal = false;
   private setRowsVersion: Setter<number>;
   private setFocusSignal: Setter<FocusRequest | null>;
   private setQuerySignal: Setter<string>;
@@ -926,7 +928,7 @@ export class Outliner {
     if (this.readOnly || this.doc.get(id).children.length || periodAt(this.doc, id)?.kind !== 'day') return;
     const fill = () => {
       if (this.zoom() !== id || !this.doc.has(id)) return;
-      this.scaffold((ctx) => fillDayToday(ctx, id));
+      this.scaffold((ctx) => (this.minimal ? fillDayMinimal(ctx, id) : fillDayToday(ctx, id)));
     };
     if (this.syncing() && !this.synced) this.afterSync.push(fill);
     else fill();
@@ -1057,7 +1059,7 @@ export class Outliner {
       this.notify(waiting ? 'День ещё не пришёл с сервера: попробуйте через минуту' : `В календаре нет дня ${periodName(p)}`);
       return null;
     }
-    if (!this.doc.get(day).children.length) this.scaffold((ctx) => fillDayToday(ctx, day));
+    if (!this.doc.get(day).children.length) this.scaffold((ctx) => (this.minimal ? fillDayMinimal(ctx, day) : fillDayToday(ctx, day)));
     return day;
   }
 

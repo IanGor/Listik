@@ -166,7 +166,7 @@ test('keyboard selection keeps its moving endpoint in view', async ({ page }) =>
   await page.setViewportSize({ width: 600, height: 300 });
   const lines = Array.from({ length: 50 }, (_, index) => `Item ${index + 1}`);
   await openStoredOutline(page, 'minimal-selection-scroll', { lines });
-  await page.getByText('Item 1', { exact: true }).click();
+  await page.locator('.row .text', { hasText: /^Item 1$/ }).click();
   await page.keyboard.press('Control+End');
   for (let i = 0; i < 20; i++) await page.keyboard.press('Shift+ArrowDown');
   await expect(page.locator('.row.selected').getByText('Item 20', { exact: true })).toBeInViewport();
@@ -486,7 +486,7 @@ test('plain arrows enter the visible part of a scrolled outline and then navigat
     });
   });
 
-  await page.getByText('Bullet 2', { exact: true }).click();
+  await page.locator('.row .text', { hasText: /^Bullet 2$/ }).click();
   await page.keyboard.press('Home');
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');

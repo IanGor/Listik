@@ -193,7 +193,7 @@ export function Crumbs(props: {
               <svg class="sep" width="8" height="10" viewBox="0 0 8 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.5 1.5 6 5l-3.5 3.5" />
               </svg>
-              <Crumb o={o} id={p} current={i() === path().length - 1} />
+              <Crumb o={o} id={p} current={i() === path().length - 1} minimal={props.minimal} />
             </>
           )}
         </For>
@@ -261,16 +261,16 @@ export function Crumbs(props: {
   );
 }
 
-function Crumb(props: { o: Outliner; id: NodeId; current: boolean }) {
+function Crumb(props: { o: Outliner; id: NodeId; current: boolean; minimal?: boolean }) {
   const o = props.o;
   const id = props.id;
   o.nodes.acquire(id);
   onCleanup(() => o.nodes.release(id));
-  // A bullet of the calendar by its date («Чт 29», «Неделя 44»), not its tags.
+  // In legacy, calendar bullets show human-readable dates; in minimal, every node shows its raw text as-is.
   const text = () => {
     o.nodes.track(id);
     if (!o.doc.has(id)) return '…';
-    return calendarName(o.doc, id, 'crumb') ?? (plainText(o.doc.get(id).text) || '…');
+    return (props.minimal ? null : calendarName(o.doc, id, 'crumb')) ?? (plainText(o.doc.get(id).text) || '…');
   };
   return (
     <Show

@@ -1,5 +1,4 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js';
-import { calendarName } from '../model/calendar';
 import { plainText } from '../model/format';
 import type { RowKey } from '../model/rows';
 import { navigationRows, navigationSelection, revealNavigation, type NavigationRow } from './navigation-tree';
@@ -40,7 +39,7 @@ export function MinimalNavTree(props: {
   const rows = createMemo<NavigationRow[]>(() => {
     docVersion();
     o.rowsVersion();
-    return navigationRows(o.doc, expanded(), { branchesOnly: true });
+    return navigationRows(o.doc, expanded());
   });
 
   const selectedKey = createMemo<RowKey | null>(() => {
@@ -51,9 +50,7 @@ export function MinimalNavTree(props: {
   const canLocate = createMemo(() => {
     docVersion();
     const z = o.zoom();
-    if (!z || !o.doc.has(z) || !o.doc.inOutline(z)) return false;
-    const host = o.doc.host(z);
-    return !!host?.children.length || o.doc.get(z).parent !== o.doc.root;
+    return !!z && o.doc.has(z) && o.doc.inOutline(z);
   });
 
   const hasExpanded = () => expanded().size > 0;
@@ -88,7 +85,7 @@ export function MinimalNavTree(props: {
     const next = revealNavigation(o.doc, z, new Set());
     setExpanded(next);
     const target = navigationSelection(
-      navigationRows(o.doc, next, { branchesOnly: true }),
+      navigationRows(o.doc, next),
       o.doc,
       z,
       preferredKey(),
@@ -106,7 +103,7 @@ export function MinimalNavTree(props: {
   const labelOf = (id: string) => {
     docVersion();
     if (!o.doc.has(id)) return '…';
-    return calendarName(o.doc, id, 'crumb') ?? (plainText(o.doc.get(id).text) || '…');
+    return plainText(o.doc.get(id).text) || '…';
   };
 
   const countOf = (id: string) => {

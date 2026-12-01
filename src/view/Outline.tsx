@@ -71,6 +71,8 @@ function writeMinimalNavPref(value: boolean): void {
 
 export function Outline(props: { o: Outliner; secondary?: boolean; minimal: boolean; toggleView: () => void }) {
   const o = props.o;
+  o.minimal = props.minimal;
+  createEffect(() => { o.minimal = props.minimal; });
   const split = useContext(SplitContext);
   const active = () => split?.active(o) ?? true;
   const navigationId = props.secondary ? 'document-navigation-secondary' : 'document-navigation';

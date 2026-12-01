@@ -493,6 +493,13 @@ export function fillDay(ctx: Ctx, day: NodeId): boolean {
   return true;
 }
 
+/** Minimal UI: a new day starts with a single `#daynote` child, no time slots or Today mirror. */
+export function fillDayMinimal(ctx: Ctx, day: NodeId): boolean {
+  if (ctx.doc.get(day).children.length) return false;
+  placeTrees(ctx, day, 0, fixedIds([{ text: '#daynote', children: [] }], `${day}~`));
+  return true;
+}
+
 /**
  * Ids by place under `prefix` (`Tree.id`): what the app builds by itself is
  * built alike on every device, so a year or a day's template made on two
