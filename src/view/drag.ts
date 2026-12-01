@@ -223,6 +223,14 @@ export function createDrag(o: Outliner, el: () => Elements, minimal: () => boole
       o.setDragged(new Set<RowKey>());
       document.body.classList.remove('is-dragging');
       if (!dragging) {
+        if (drop && isMinimal && finger) {
+          const sel = o.selection();
+          if (sel?.touch) {
+            swallowClick();
+            o.select({ ...sel, head: id });
+            return;
+          }
+        }
         if (drop && !byRow) {
           if (isMinimal) swallowClick();
           o.pressBullet(id);
@@ -233,7 +241,7 @@ export function createDrag(o: Outliner, el: () => Elements, minimal: () => boole
       if (drop && finger && !strayed) {
         if (isMinimal) {
           swallowClick();
-          return o.select({ anchor: id, head: id });
+          return o.select({ anchor: id, head: id, touch: true });
         }
         return o.openRowMenu(id, pointer.x, pointer.y);
       }

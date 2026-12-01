@@ -171,7 +171,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(6);
+    await expect(toolbar.getByRole('button')).toHaveCount(9);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -371,9 +371,11 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await expect(rows.nth(3)).toHaveAttribute('data-depth', '1');
 
       // Group selection: Tab/Shift+Tab and Alt+Shift+ArrowUp/Down + Ctrl+A selects all.
+      // Hardware-keyboard Shift selection must NOT show the touch SelectionBar.
       await text.nth(0).click();
       await text.nth(1).click({ modifiers: ['Shift'] });
       await expect(page.locator('.row.selected .text')).toHaveText(['Second', 'Third']);
+      await expect(page.getByRole('toolbar', { name: 'Выделенные пункты' })).toHaveCount(0);
       await page.keyboard.press('Alt+Shift+ArrowDown');
       await expect(text).toHaveText(['First', 'Nested', 'Second', 'Third']);
       await page.keyboard.press('Tab');
@@ -448,17 +450,19 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
         }, { type, dx, dy });
       };
 
-      // Long-press bullet without moving enters selection mode and shows SelectionBar.
-      const bullet1 = rows.nth(1).locator('.bullet');
-      await dispatchTouchPointer(bullet1, 'pointerdown');
+      // Long-press row (not just the tiny dot) without moving enters selection mode and shows SelectionBar.
+      const row1 = rows.nth(1);
+      await dispatchTouchPointer(row1, 'pointerdown');
       await page.waitForTimeout(260);
-      await dispatchTouchPointer(bullet1, 'pointerup');
+      await dispatchTouchPointer(row1, 'pointerup');
       await expect(page.locator('.row.selected .text')).toHaveText(['Two']);
       const bar = page.getByRole('toolbar', { name: 'Выделенные пункты' });
       await expect(bar).toBeVisible();
 
-      // Tapping another row extends selection; SelectionBar actions work.
-      await text.nth(2).tap();
+      // Tapping another row's bullet dot extends selection instead of zooming; SelectionBar actions work.
+      const bullet2 = rows.nth(2).locator('.bullet');
+      await dispatchTouchPointer(bullet2, 'pointerdown');
+      await dispatchTouchPointer(bullet2, 'pointerup');
       await expect(page.locator('.row.selected .text')).toHaveText(['Two', 'Three']);
       await bar.getByRole('button', { name: 'Вложить' }).tap();
       await expect(rows.nth(1)).toHaveAttribute('data-depth', '1');
@@ -468,11 +472,25 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await bar.getByRole('button', { name: 'Готово' }).tap();
       await expect(page.locator('.row.selected')).toHaveCount(0);
 
+      // Entering selection from EditBar above virtual keyboard also allows tapping another row to select multiple.
+      const viewport = page.viewportSize()!;
+      await page.setViewportSize({ ...viewport, height: 540 });
+      await text.nth(0).tap();
+      const editBar = page.getByRole('toolbar', { name: 'Правка пункта' });
+      await expect(editBar).toBeVisible();
+      await editBar.getByRole('button', { name: 'Выделить' }).tap();
+      await page.setViewportSize(viewport);
+      await expect(bar).toBeVisible();
+      await expect(page.locator('.row.selected .text')).toHaveText(['One']);
+      await text.nth(2).tap();
+      await expect(page.locator('.row.selected .text')).toHaveText(['One', 'Two', 'Three']);
+      await bar.getByRole('button', { name: 'Готово' }).tap();
+      await expect(page.locator('.row.selected')).toHaveCount(0);
+
       // Long-press bullet and drag moves Three above One.
       const b2 = (await rows.nth(2).locator('.bullet').boundingBox())!;
       const r0 = (await rows.nth(0).boundingBox())!;
       const dy = (r0.y + 2) - (b2.y + b2.height / 2);
-      const bullet2 = rows.nth(2).locator('.bullet');
       await dispatchTouchPointer(bullet2, 'pointerdown');
       await page.waitForTimeout(260);
       await dispatchTouchPointer(bullet2, 'pointermove', 0, dy);

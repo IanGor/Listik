@@ -20,12 +20,13 @@ export function SelectionBar(props: { o: Outliner; minimal?: boolean }) {
     void copy();
     o.deleteRows(targetRoots);
   };
-  return <Show when={o.selection()}>
+  const visible = () => (props.minimal ? !!o.selection()?.touch : !!o.selection());
+  return <Show when={visible()}>
     <div class="selectionbar" role="toolbar" aria-label="Выделенные пункты" onMouseDown={(e) => e.preventDefault()}>
       <button type="button" data-action="SelectionBar.1" onClick={() => o.select(null)}>Готово</button>
       <span aria-live="polite">Выбрано: {o.selectedSet().size}</span>
       <button type="button" data-action="SelectionBar.2" onClick={() => {
-        if (o.rows.length) o.select({ anchor: o.rows.ids[0], head: o.rows.ids[o.rows.length - 1] });
+        if (o.rows.length) o.select({ anchor: o.rows.ids[0], head: o.rows.ids[o.rows.length - 1], ...(props.minimal ? { touch: true } : {}) });
       }}>{props.minimal ? 'Всё' : 'Выделить всё'}</button>
       <button type="button" data-action="SelectionBar.3" onClick={() => void copy()}>Копировать</button>
       <Show when={!o.readOnly}>

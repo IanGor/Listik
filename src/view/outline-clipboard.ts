@@ -13,7 +13,7 @@ interface SerializedBullet {
   depth: number;
 }
 
-export function serializeSelectedSubtrees(o: Outliner): { plain: string; bullets: SerializedBullet[] } {
+export function serializeSubtrees(o: Outliner, roots: readonly string[]): { plain: string; bullets: SerializedBullet[] } {
   const bullets: SerializedBullet[] = [];
   const plain: string[] = [];
   const visit = (id: string, depth: number, seen: Set<string>): void => {
@@ -28,8 +28,12 @@ export function serializeSelectedSubtrees(o: Outliner): { plain: string; bullets
     for (const child of host.children) visit(child, depth + 1, seen);
     seen.delete(host.id);
   };
-  for (const key of o.selectionRoots()) visit(nodeOf(key), 0, new Set());
+  for (const key of roots) visit(nodeOf(key), 0, new Set());
   return { plain: plain.join('\n'), bullets };
+}
+
+export function serializeSelectedSubtrees(o: Outliner): { plain: string; bullets: SerializedBullet[] } {
+  return serializeSubtrees(o, o.selectionRoots());
 }
 
 export function copyBullets(e: ClipboardEvent, o: Outliner): boolean {

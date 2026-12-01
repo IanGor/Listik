@@ -4,6 +4,7 @@ import { timeOfDay } from '../model/time';
 import type { Focus } from '../model/types';
 import { selectionIn } from './caret';
 import { formatSelection } from './keymap';
+import { serializeSubtrees } from './outline-clipboard';
 import type { Outliner } from './outliner';
 import { keyboard, touchCapable } from './screen';
 
@@ -83,9 +84,46 @@ const UNDO: Item = { label: 'Отменить', icon: ['M9 14L4 9l5-5', 'M4 9h10
 const REDO: Item = { label: 'Повторить', icon: ['M15 14l5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13'], run: (o) => o.redo() };
 const MOVE_UP: Action = { label: 'Вверх', icon: ['M12 19V5', 'M6 11l6-6 6 6'], run: (o, h) => run(o, h, cmd.moveUp) };
 const MOVE_DOWN: Action = { label: 'Вниз', icon: ['M12 5v14', 'M6 13l6 6 6-6'], run: (o, h) => run(o, h, cmd.moveDown) };
+const SELECT_ROW: Action = {
+  label: 'Выделить',
+  icon: ['M4 6h16', 'M4 12h16', 'M4 18h10', 'M16 17l2 2 4-4'],
+  run: (o, h, el) => {
+    el?.blur();
+    o.select({ anchor: h.id, head: h.id, touch: true });
+  },
+};
+const COPY_ROW: Action = {
+  label: 'Копировать',
+  icon: ['M9 9h10v10H9z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
+  run: (o, h, el) => {
+    const range = el ? selectionIn(el) : null;
+    if (range && range[0] !== range[1]) {
+      const selected = o.contentOf(h.id).text.slice(range[0], range[1]);
+      void navigator.clipboard?.writeText(selected);
+      return;
+    }
+    void navigator.clipboard?.writeText(serializeSubtrees(o, [h.id]).plain);
+  },
+};
+const CUT_ROW: Action = {
+  label: 'Вырезать',
+  icon: ['M6 6a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', 'M6 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', 'M20 4L8.12 15.88', 'M14.47 14.48L20 20', 'M8.12 8.12L12 12'],
+  run: (o, h, el) => {
+    const range = el ? selectionIn(el) : null;
+    if (range && range[0] !== range[1]) {
+      const text = o.contentOf(h.id).text;
+      void navigator.clipboard?.writeText(text.slice(range[0], range[1]));
+      o.run((ctx) => cmd.setText(ctx, h.id, text.slice(0, range[0]) + text.slice(range[1])), { id: h.id, caret: range[0] });
+      return;
+    }
+    void navigator.clipboard?.writeText(serializeSubtrees(o, [h.id]).plain);
+    o.deleteRows([h.id]);
+  },
+};
 const MINIMAL_MAIN: Action[][] = [
   [OUTDENT, INDENT],
   [MOVE_UP, MOVE_DOWN],
+  [SELECT_ROW, COPY_ROW, CUT_ROW],
   [UNDO, REDO],
 ];
 

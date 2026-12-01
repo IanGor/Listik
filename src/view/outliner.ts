@@ -112,6 +112,8 @@ export interface Selection {
   head: RowKey;
   /** Keep the visible interval bounded by its endpoints. */
   exact?: boolean;
+  /** Started via touch interaction (shows the touch SelectionBar in minimal mode). */
+  touch?: boolean;
 }
 
 /** The active search: what was asked and what it found when applied. */

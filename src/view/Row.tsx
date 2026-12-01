@@ -85,9 +85,18 @@ export function Row(props: RowProps) {
   });
   /** A finger on the row's text, not the row being edited, nor what has a press of its own: held, it picks the row up (drag.ts). */
   const onRowPointerDown = (e: PointerEvent) => {
-    if (props.minimal || e.pointerType !== 'touch' || o.readOnly || focused()) return;
+    if (e.pointerType !== 'touch' || o.readOnly || focused()) return;
     if ((e.target as Element).closest('.bullet, .check, .toggle, button, a, [contenteditable]')) return;
     props.grab(e, id, 'row');
+  };
+  /** In minimal touch selection mode, tapping anywhere on another row (including whitespace right of text) extends the range. */
+  const onRowMouseDown = (e: MouseEvent) => {
+    if (!props.minimal || e.button !== 0) return;
+    const selection = o.selection();
+    if (!selection?.touch) return;
+    if ((e.target as Element).closest('.bullet, .check, .toggle, button, a')) return;
+    e.preventDefault();
+    o.select({ ...selection, head: id });
   };
   /**
    * A held finger is a drag, not the browser's menu. A right click opens the
@@ -96,8 +105,8 @@ export function Row(props: RowProps) {
    * press in the text being edited is left to the browser (it selects words).
    */
   const onContextMenu = (e: MouseEvent) => {
-    if (props.minimal) return;
     if (el.classList.contains('holding') || o.dragged().size) return e.preventDefault();
+    if (props.minimal) return;
     if (!document.documentElement.classList.contains('mouse') && (e.target as Element).closest('[contenteditable]')) return;
     e.preventDefault();
     o.openRowMenu(id, e.clientX, e.clientY);
@@ -217,8 +226,8 @@ export function Row(props: RowProps) {
     e.preventDefault();
     if (props.minimal && selectThrough(e)) return;
     const selection = o.selection();
-    if (selection && (!props.minimal || !document.documentElement.classList.contains('mouse'))) {
-      return o.select({ anchor: selection.anchor, head: id });
+    if (selection && (!props.minimal || selection.touch)) {
+      return o.select({ ...selection, head: id });
     }
     const target = e.target as HTMLElement;
     const tag = target.dataset.tag;
@@ -316,6 +325,7 @@ export function Row(props: RowProps) {
       data-id={id}
       data-depth={props.depth}
       onPointerDown={onRowPointerDown}
+      onMouseDown={onRowMouseDown}
       // The browser's long press (a word selected, a menu) would come while the finger holds the row.
       onContextMenu={onContextMenu}
       style={{ 'padding-left': 'var(--shift)', '--depth': String(props.depth) }}
