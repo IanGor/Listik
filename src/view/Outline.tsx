@@ -678,7 +678,10 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         <EditBar o={o} minimal={props.minimal} />
       </Show>
       <Show when={active()}><SelectionBar o={o} minimal={props.minimal} /></Show>
-      <Show when={!props.minimal && active()}><Suggest o={o} /><RowMenu o={o} /></Show>
+      <Show when={active()}>
+        <Suggest o={o} minimal={props.minimal} />
+        <Show when={!props.minimal}><RowMenu o={o} /></Show>
+      </Show>
     </div>
   );
 }

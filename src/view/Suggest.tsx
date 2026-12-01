@@ -108,7 +108,7 @@ function caretRect(el: HTMLElement): DOMRect {
  * keyboard up. Taking one replaces the whole word: it need not be typed out.
  * Follows the caret through `selectionchange`, which also fires on typing.
  */
-export function Suggest(props: { o: Outliner }) {
+export function Suggest(props: { o: Outliner; minimal?: boolean }) {
   const o = props.o;
 
   /** Commands, then templates by name (not in a note: a template is bullets; not the template being typed in). */
@@ -132,7 +132,7 @@ export function Suggest(props: { o: Outliner }) {
   const tags = (id: RowKey, t: Token, text: string, limit: number): Item[] => {
     const sigil = t.kind as Sigil;
     const days: Item[] =
-      sigil === '@'
+      !props.minimal && sigil === '@'
         ? matchDates(t.query)
             .slice(0, limit)
             .map((word) => ({ label: `@${word}`, hint: dateHint(word), tag: true, text: () => dateText(word) ?? `@${word}` }))
@@ -208,7 +208,7 @@ export function Suggest(props: { o: Outliner }) {
     const text = el.textContent ?? '';
     const token = sel && sel[0] === sel[1] ? tokenBefore(text, sel[0]) : null;
     if (token?.kind !== '[[' && token?.kind !== '((') found = null;
-    if (!token) {
+    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@')) {
       dismissed = '';
       return setOpen(null);
     }
@@ -291,7 +291,7 @@ export function Suggest(props: { o: Outliner }) {
               <div
                 role="option"
                 class="suggest-item"
-                classList={{ current: i() === s().active, 'suggest-tag': !!item.tag, 'suggest-link': !!item.link, 'suggest-command': !!item.command }}
+                classList={{ current: i() === s().active, 'suggest-tag': !!item.tag, 'suggest-tag-at': !!item.tag && item.label.startsWith('@'), 'suggest-link': !!item.link, 'suggest-command': !!item.command }}
                 aria-selected={i() === s().active}
                 onPointerMove={() => i() !== s().active && setOpen({ ...s(), active: i() })}
                 onClick={() => accept(i())}

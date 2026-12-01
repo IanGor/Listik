@@ -44,7 +44,7 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
         const plain = p.hit ? <mark>{p.text}</mark> : p.text;
         const inner = p.link !== undefined
           ? <span class="link" data-link={p.link}>{plain}</span>
-          : props.minimal ? (p.tag ? <span class="tag">{plain}</span> : plain)
+          : props.minimal ? (p.tag ? <span class="tag" classList={{ 'tag-at': p.tag.startsWith('@') }}>{plain}</span> : plain)
           : p.url !== undefined
             // Opens in the browser (another tab; the system browser from the installed app).
             ? <a class="url" href={p.url} target="_blank" rel="noopener noreferrer">{plain}</a>
@@ -651,7 +651,7 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
       class="text"
       contentEditable="plaintext-only"
       onMouseDown={props.onMouseDown}
-      onKeyDown={(e) => { if (props.minimal || !suggestKey(e)) onEditorKeyDown(e, o, id, el, props.minimal); }}
+      onKeyDown={(e) => { if (!suggestKey(e)) onEditorKeyDown(e, o, id, el, props.minimal); }}
       onInput={onInput}
       onCompositionEnd={() => { if (!props.minimal) timeCommand(o, id, el, el.textContent ?? '', false); }}
       onCopy={onCopy}

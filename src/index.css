@@ -3867,9 +3867,11 @@ body.is-dragging * {
   --italic-bg: light-dark(rgb(132 55 90 / .09), rgb(228 163 194 / .14));
   --bold-italic: light-dark(#563882, #c4a7f5);
   --bold-italic-bg: light-dark(rgb(86 56 130 / .10), rgb(196 167 245 / .16));
-  --tag: light-dark(#544e45, #c4bcb0);
-  --tag-chip: light-dark(rgb(25 24 21 / .055), rgb(242 239 233 / .075));
-  --tag-chip-strong: light-dark(rgb(25 24 21 / .10), rgb(242 239 233 / .13));
+  --tag: light-dark(#155748, #6bd1b4);
+  --tag-chip: light-dark(rgb(21 87 72 / .11), rgb(107 209 180 / .16));
+  --tag-chip-strong: light-dark(rgb(21 87 72 / .18), rgb(107 209 180 / .24));
+  --tag-at: light-dark(#964616, #ebb078);
+  --tag-at-chip: light-dark(rgb(150 70 22 / .11), rgb(235 176 120 / .16));
   --chip: light-dark(rgb(29 92 76 / .10), rgb(88 179 152 / .15));
   --ring: light-dark(rgb(29 92 76 / .24), rgb(88 179 152 / .32));
   --selection: light-dark(rgb(29 92 76 / .18), rgb(88 179 152 / .24));
@@ -3997,8 +3999,23 @@ body.is-dragging * {
 }
 
 .minimal-outline .tag {
+  padding: 0 4px;
   border-radius: 4px;
   box-shadow: none;
+}
+
+.minimal-outline .tag.tag-at {
+  color: var(--tag-at);
+  background: var(--tag-at-chip);
+}
+
+.minimal-outline .suggest-tag-at .suggest-label {
+  color: var(--tag-at);
+}
+
+.minimal-outline .row.done .tag {
+  color: inherit;
+  background: transparent;
 }
 
 .minimal-outline .md-bold,

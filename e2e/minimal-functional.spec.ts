@@ -223,9 +223,24 @@ test('tags have a theme-aware fill and stay editable as text', async ({ page }) 
   const first = (await tags.first().boundingBox())!;
   const second = (await tags.last().boundingBox())!;
   expect(second.x - (first.x + first.width)).toBeGreaterThanOrEqual(6);
-  await expect(tags.first()).toHaveCSS('background-color', 'rgba(25, 24, 21, 0.055)');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(tags.first()).toHaveCSS('background-color', 'rgba(242, 239, 233, 0.075)');
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    const styles = await text.evaluate((el) => {
+      const read = (node: Element) => {
+        const s = getComputedStyle(node);
+        return { color: s.color, bg: s.backgroundColor };
+      };
+      const [hash, at] = el.querySelectorAll('.tag');
+      return { plain: read(el), hash: read(hash), at: read(at) };
+    });
+    expect(new Set([styles.plain.color, styles.hash.color, styles.at.color]).size, `${theme} tag colors`).toBe(3);
+    expect(styles.hash.bg, `${theme} # bg`).not.toBe('rgba(0, 0, 0, 0)');
+    expect(styles.at.bg, `${theme} @ bg`).not.toBe('rgba(0, 0, 0, 0)');
+    expect(styles.hash.bg, `${theme} distinct bg`).not.toBe(styles.at.bg);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+
   await tags.first().click();
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText('Заметка #работа @дом');

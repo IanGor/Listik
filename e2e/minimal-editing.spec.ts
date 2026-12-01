@@ -188,6 +188,38 @@ test.describe('hardware keyboard', () => {
     await page.keyboard.type('X');
     await expect.poll(() => editor.textContent()).toBe('a**X**b');
   });
+
+  test('typing # or @ suggests matching existing tags while ignoring commands and links', async ({ page }) => {
+    await page.goto('/?db=minimal-tag-suggest&empty');
+    const rows = page.locator('.row');
+    const editor = page.locator('.row .text[contenteditable]');
+    const suggest = page.getByRole('listbox', { name: 'Теги' });
+
+    await rows.first().locator('.text').click();
+    await editor.fill('Первый #работа #релиз @дом');
+    await editor.press('End');
+    await editor.press('Enter');
+
+    await page.keyboard.type('Второй #р');
+    await expect(suggest).toBeVisible();
+    await expect(suggest.getByRole('option')).toHaveCount(2);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => editor.textContent()).toBe('Второй #релиз ');
+    await expect(suggest).toBeHidden();
+
+    // @ suggests only existing @-tags (not dates or #-tags) and Esc closes without leaving edit mode.
+    await page.keyboard.type('@');
+    await expect(suggest).toBeVisible();
+    await expect(suggest.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(suggest).toBeHidden();
+    await expect(editor).toBeFocused();
+
+    // Commands and links do not open suggestions in minimal mode.
+    await page.keyboard.type(' /задача [[');
+    await expect(page.locator('.suggest')).toHaveCount(0);
+  });
 });
 
 test.describe('tablet software keyboard', () => {
@@ -217,7 +249,7 @@ test.describe('tablet software keyboard', () => {
     await expect(toolbar).toBeVisible();
     const box = (await toolbar.boundingBox())!;
     expect(box.y + box.height).toBeCloseTo(800, 0);
-    await expect(toolbar.getByRole('button')).toHaveCount(11);
+    await expect(toolbar.getByRole('button')).toHaveCount(13);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
     await expect.poll(() => editor.textContent()).toBe('alpha');
@@ -295,6 +327,45 @@ test.describe('tablet software keyboard', () => {
 
     await editor.press('Escape');
     await expect(row.locator('.md-italic')).toHaveText('заметка');
+  });
+
+  test('the touch toolbar tag buttons insert # and @ with spacing and open suggestions', async ({ page }) => {
+    await page.goto('/?db=minimal-tag-toolbar&empty');
+    const rows = page.locator('.row');
+    const editor = page.locator('.row .text[contenteditable]');
+    const toolbar = page.getByRole('toolbar', { name: 'Правка пункта' });
+    const suggest = page.getByRole('listbox', { name: 'Теги' });
+
+    await rows.first().locator('.text').tap();
+    await editor.fill('База #проект @офис');
+    await editor.press('End');
+    await editor.press('Enter');
+    await editor.fill('План');
+    await editor.press('End');
+
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 780 },
+        offsetTop: { configurable: true, value: 20 },
+      });
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await expect(toolbar).toBeVisible();
+
+    await toolbar.getByRole('button', { name: 'Тег', exact: true }).tap();
+    await expect.poll(() => editor.textContent()).toBe('План #');
+    await expect(suggest).toBeVisible();
+    await suggest.getByRole('option').first().click();
+    await expect.poll(() => editor.textContent()).toBe('План #проект ');
+    await expect(editor).toBeFocused();
+
+    await toolbar.getByRole('button', { name: 'Тег @', exact: true }).tap();
+    await expect.poll(() => editor.textContent()).toBe('План #проект @');
+    await expect(suggest).toBeVisible();
+    await suggest.getByRole('option').first().click();
+    await expect.poll(() => editor.textContent()).toBe('План #проект @офис ');
+    await expect(editor).toBeFocused();
   });
 });
 
