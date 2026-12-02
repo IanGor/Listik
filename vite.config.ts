@@ -22,10 +22,11 @@ function csp(): Plugin {
           .map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
         const policy = [
           "default-src 'self'",
-          `script-src 'self' ${hashes.join(' ')} 'wasm-unsafe-eval'`,
+          `script-src 'self' ${hashes.join(' ')} 'wasm-unsafe-eval' https://accounts.google.com`,
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob:",
           "connect-src 'self' https: http://127.0.0.1:*",
+          "frame-src 'self' https://accounts.google.com",
           "worker-src 'self'",
           "manifest-src 'self'",
           "object-src 'none'",
