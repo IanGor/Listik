@@ -11,6 +11,7 @@ import { nodeOf, type RowKey } from '../model/rows';
 import { decorate, type Piece, type Query } from '../model/search';
 import { TIME_COMMAND, timeCommandBefore, timeOfDay } from '../model/time';
 import { lineHeight, offsetFromPoint, offsetNear, selectRange, selectionIn, setCaret } from './caret';
+import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
 import { onEditorKeyDown, onNoteKeyDown } from './keymap';
 import type { FocusRequest, Outliner } from './outliner';
 import { LINE_TEXT, readBullets } from './outline-clipboard';
@@ -609,15 +610,37 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
     if (n?.mirrorOf) o.nodes.track(n.mirrorOf);
     return n ? o.doc.content(nid).text : '';
   };
+  const done = () => {
+    o.nodes.track(nid);
+    const n = o.doc.nodes.get(nid);
+    if (n?.mirrorOf) o.nodes.track(n.mirrorOf);
+    return !!n && o.doc.content(nid).done;
+  };
+  const syncHighlights = () => {
+    if (!props.minimal || !el) return;
+    syncEditHighlights(el, el.textContent ?? '', { query: o.highlightFor(nid), done: done() });
+  };
 
-  onMount(() => write(text()));
+  onMount(() => {
+    write(text());
+    syncHighlights();
+  });
+  onCleanup(() => { if (props.minimal) clearEditHighlights(el); });
 
   createEffect(on(text, (t) => {
     if (el.textContent === t) return;
     const caret = selectionIn(el)?.[0];
     write(t);
     if (caret !== undefined) setCaret(el, Math.min(caret, t.length));
+    syncHighlights();
   }, { defer: true }));
+
+  createEffect(() => {
+    if (!props.minimal) return;
+    o.highlightFor(nid);
+    done();
+    syncHighlights();
+  });
 
   createEffect(() => {
     const f = o.focus();
@@ -634,7 +657,10 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
       write(props.minimal ? t : t.replace(/\n/g, ' '));
       setCaret(el, caret);
     }
-    if (props.minimal) return o.type(id, el.textContent ?? '');
+    if (props.minimal) {
+      syncHighlights();
+      return o.type(id, el.textContent ?? '');
+    }
     o.type(id, closeLink(e, el, el.textContent ?? '', write, true));
     if (!e.isComposing) timeCommand(o, id, el, el.textContent ?? '', false);
   };

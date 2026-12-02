@@ -939,4 +939,82 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await expect(text).toHaveText(['Three', 'One', 'Two']);
     });
   });
+
+  test('keeps inline formatting colors via CSS.highlights while editing rows and branch titles, and removes branch title underline', async ({ page }) => {
+    await page.goto('/?db=minimal-live-highlights&empty');
+    const row = page.locator('.row').first();
+    const readHighlights = () =>
+      page.evaluate(() => {
+        const out: Record<string, string[]> = {};
+        for (const [name, hl] of CSS.highlights.entries()) {
+          if (!name.startsWith('edit-')) continue;
+          const texts: string[] = [];
+          for (const r of hl as unknown as Iterable<AbstractRange>) {
+            const range = new Range();
+            range.setStart(r.startContainer, r.startOffset);
+            range.setEnd(r.endContainer, r.endOffset);
+            texts.push(range.toString());
+          }
+          out[name] = texts;
+        }
+        return out;
+      });
+
+    await row.locator('.text').click();
+    await page.keyboard.type('**жирный** #тег @дом ==g:важно== [[ссылка]]');
+
+    await expect.poll(readHighlights).toEqual({
+      'edit-marker': ['**', '**', '==g:', '==', '[[', ']]'],
+      'edit-bold': ['жирный'],
+      'edit-tag': ['#тег'],
+      'edit-tag-at': ['@дом'],
+      'edit-hl-g': ['важно'],
+      'edit-link': ['ссылка'],
+    });
+
+    // Verify computed ::highlight() styles actually apply on the focused editor (not just CSS.highlights registry).
+    const appliedColors = await row.locator('.text[contenteditable]').evaluate((el) => ({
+      text: getComputedStyle(el).color,
+      bold: getComputedStyle(el, '::highlight(edit-bold)').color,
+      hlG: getComputedStyle(el, '::highlight(edit-hl-g)').backgroundColor,
+    }));
+    expect(appliedColors.bold).not.toBe(appliedColors.text);
+    expect(appliedColors.hlG).not.toBe('rgba(0, 0, 0, 0)');
+
+    // Breaking the closing link bracket immediately drops the link highlight; restoring brings it back.
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await readHighlights())['edit-link'] ?? []).toEqual([]);
+    await page.keyboard.type(']');
+    await expect.poll(async () => (await readHighlights())['edit-link'] ?? []).toEqual(['ссылка']);
+
+    // Leaving edit clears live highlights.
+    await page.keyboard.press('Escape');
+    await expect.poll(readHighlights).toEqual({});
+
+    // Zoom into the node: branch heading has no bottom border and also keeps live highlights while editing.
+    await row.locator('.bullet').click();
+    const head = page.locator('.minimal-branch-head');
+    await expect(head).toBeVisible();
+    expect(await head.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
+
+    await page.locator('.minimal-branch-title').click();
+    await expect.poll(readHighlights).toEqual({
+      'edit-marker': ['**', '**', '==g:', '==', '[[', ']]'],
+      'edit-bold': ['жирный'],
+      'edit-tag': ['#тег'],
+      'edit-tag-at': ['@дом'],
+      'edit-hl-g': ['важно'],
+      'edit-link': ['ссылка'],
+    });
+
+    const titleColors = await page.locator('.minimal-branch-title-edit').evaluate((el) => ({
+      text: getComputedStyle(el).color,
+      bold: getComputedStyle(el, '::highlight(edit-bold)').color,
+      hlG: getComputedStyle(el, '::highlight(edit-hl-g)').backgroundColor,
+    }));
+    expect(titleColors.bold).not.toBe(titleColors.text);
+    expect(titleColors.hlG).not.toBe('rgba(0, 0, 0, 0)');
+    await page.keyboard.press('Escape');
+    await expect.poll(readHighlights).toEqual({});
+  });
 });

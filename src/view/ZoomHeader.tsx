@@ -8,6 +8,7 @@ import { caretOutside, plainText } from '../model/format';
 import { decorate } from '../model/search';
 import type { NodeId } from '../model/types';
 import { caretOnFirstLine, caretOnLastLine, offsetFromPoint, selectionIn, setCaret } from './caret';
+import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
 import { formatKeys, onGlobalKeys } from './keymap';
 import type { Outliner, TitleEdit } from './outliner';
 import { Pieces, pasteLink } from './Row';
@@ -380,17 +381,28 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
 
 function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => string; initialCaret: number; onDone: () => void }) {
   let el!: HTMLDivElement;
+  const syncHighlights = () => {
+    if (!el) return;
+    syncEditHighlights(el, el.textContent ?? '', { query: props.o.highlightFor(props.id) });
+  };
   onMount(() => {
     el.textContent = props.text();
     el.focus({ preventScroll: true });
     setCaret(el, Math.min(props.initialCaret, el.textContent.length));
+    syncHighlights();
   });
+  onCleanup(() => clearEditHighlights(el));
   createEffect(on(props.text, (t) => {
     if (!el || el.textContent === t) return;
     const caret = selectionIn(el)?.[0] ?? t.length;
     el.textContent = t;
     setCaret(el, Math.min(caret, t.length));
+    syncHighlights();
   }, { defer: true }));
+  createEffect(() => {
+    props.o.highlightFor(props.id);
+    syncHighlights();
+  });
   const onInput = () => {
     const raw = el.textContent ?? '';
     if (raw.includes('\n')) {
@@ -399,6 +411,7 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
       el.textContent = clean;
       setCaret(el, Math.min(caret, clean.length));
     }
+    syncHighlights();
     props.o.type(props.id, el.textContent ?? '');
   };
   const onKeyDown = (e: KeyboardEvent) => {

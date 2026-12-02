@@ -4111,6 +4111,22 @@ body.is-dragging * {
   background: transparent;
 }
 
+/* Live inline formatting colors while editing in minimal mode (CSS Custom Highlight API). */
+.minimal-outline ::highlight(edit-hl-y) { background-color: var(--hl-y); }
+.minimal-outline ::highlight(edit-hl-g) { background-color: var(--hl-g); }
+.minimal-outline ::highlight(edit-hl-r) { background-color: var(--hl-r); }
+.minimal-outline ::highlight(edit-hl-c) { background-color: var(--hl-c); }
+.minimal-outline ::highlight(edit-bold) { color: var(--bold); }
+.minimal-outline ::highlight(edit-italic) { color: var(--italic); }
+.minimal-outline ::highlight(edit-bold-italic) { color: var(--bold-italic); }
+.minimal-outline ::highlight(edit-tag) { color: var(--tag); background-color: var(--tag-chip); }
+.minimal-outline ::highlight(edit-tag-active) { color: var(--tag); background-color: var(--tag-chip-strong); }
+.minimal-outline ::highlight(edit-tag-at) { color: var(--tag-at); background-color: var(--tag-at-chip); }
+.minimal-outline ::highlight(edit-tag-at-active) { color: var(--tag-at); background-color: light-dark(rgb(150 70 22 / .20), rgb(235 176 120 / .26)); }
+.minimal-outline ::highlight(edit-link) { color: var(--link); text-decoration: underline; }
+.minimal-outline ::highlight(edit-hit) { background-color: var(--hit); }
+.minimal-outline ::highlight(edit-marker) { color: var(--faint); }
+
 .minimal-outline .hl-swatch {
   display: block;
   width: 18px;
@@ -4210,7 +4226,6 @@ body.is-dragging * {
   align-items: flex-start;
   gap: 8px;
   padding: 2px 0 10px;
-  border-bottom: 1px solid var(--hairline);
 }
 
 .minimal-outline .minimal-branch-title-wrap {
