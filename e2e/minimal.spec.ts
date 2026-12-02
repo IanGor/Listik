@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import pkg from '../package.json' with { type: 'json' };
 
 const menu = 'Меню документа';
 
@@ -141,6 +142,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await page.keyboard.press('Enter');
   const popup = page.getByRole('menu');
   await expect(popup.getByRole('menuitem').first()).toBeFocused();
+  await expect(popup.getByText(`Версия ${pkg.version}`, { exact: true })).toBeVisible();
   const box = (await popup.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(18);
   expect(box.x + box.width).toBeLessThanOrEqual(320 - 24);

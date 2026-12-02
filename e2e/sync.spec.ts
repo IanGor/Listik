@@ -170,7 +170,7 @@ test('the sync state lives in the menu: a dot on its button while changes wait',
   const dot = a.locator('.menu-button .sync-dot');
   await expect(dot).toHaveCount(0, { timeout: 15_000 });
   await a.getByRole('button', { name: 'Меню документа', exact: true }).click();
-  await expect(a.locator('.menu-note')).toContainText('Синхронизировано');
+  await expect(a.getByRole('menu').getByText(/^Синхронизировано/)).toBeVisible();
   await a.keyboard.press('Escape');
 
   await context.setOffline(true);

@@ -1,4 +1,5 @@
 import { Show, createSignal, onCleanup, type JSX } from 'solid-js';
+import { version } from '../../package.json';
 import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
 import { describeSync, syncState } from './SyncDialog';
@@ -187,6 +188,8 @@ export function DocumentMenu(props: {
               <CLOUD />
             </button>
           </Show>
+          <div class="menu-sep" role="separator" />
+          <p class="menu-note">Версия {version}</p>
         </div>
       </Show>
     </div>

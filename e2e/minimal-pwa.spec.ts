@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import pkg from '../package.json' with { type: 'json' };
 
 test('the new interface preserves edits offline and follows the system appearance', async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: 'light' });
@@ -24,4 +25,6 @@ test('the new interface preserves edits offline and follows the system appearanc
   await editor.fill('Правка без сети');
   await editor.press('Escape');
   await expect(row).toHaveText('Правка без сети');
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await expect(page.getByRole('menu').getByText(`Версия ${pkg.version}`, { exact: true })).toBeVisible();
 });
