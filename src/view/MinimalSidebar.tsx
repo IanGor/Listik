@@ -84,9 +84,7 @@ export function MinimalSidebar(props: {
                 {(id) => {
                   const isActive = () => activeOrigin() === id;
                   const title = () => labelOf(id);
-                  const parts = () => pathParts(id);
-                  const pathText = () => parts().join(' › ');
-                  const fullTitle = () => (parts().length ? `${pathText()} › ${title()}` : title());
+                  const pathText = () => [...pathParts(id)].reverse().join(' › ');
                   return (
                     <div
                       role="listitem"
@@ -97,7 +95,6 @@ export function MinimalSidebar(props: {
                       <button
                         type="button"
                         class="minimal-fav-link"
-                        title={fullTitle()}
                         aria-current={isActive() ? 'page' : undefined}
                         onClick={() => go(id)}
                       >

@@ -49,7 +49,17 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(favs.locator('.minimal-fav-item')).toHaveCount(2);
     await expect(favs.locator('.minimal-fav-title')).toHaveText(['Том первый', 'Часть первая']);
     await expect(favs.locator('.minimal-fav-item').nth(1).locator('.minimal-fav-path')).toHaveText('Том первый');
+    await expect(favs.locator('.minimal-fav-item').nth(1).locator('.minimal-fav-link')).not.toHaveAttribute('title');
     await expect(favs.locator('.minimal-fav-item').nth(1)).toHaveClass(/active/);
+
+    // Zoom deeper and star a grandchild: path goes from nearest parent up to root, without the node itself.
+    await page.locator('.row', { hasText: '#салон' }).first().locator('.bullet').click();
+    await titleStar.click();
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(3);
+    await expect(favs.locator('.minimal-fav-item').nth(2).locator('.minimal-fav-path')).toHaveText('Часть первая › Том первый');
+    await expect(favs.locator('.minimal-fav-item').nth(2).locator('.minimal-fav-link')).not.toHaveAttribute('title');
+    await favs.locator('.minimal-fav-item').nth(2).locator('[data-action="minimal.fav.remove"]').click();
+    await expect(favs.locator('.minimal-fav-item')).toHaveCount(2);
 
     // Clicking "Том первый" in favorites navigates back to it.
     await favs.locator('.minimal-fav-item').first().locator('.minimal-fav-link').click();
