@@ -330,6 +330,60 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики', 'Обычная задача']);
 });
 
+test('empty omnibox shows 5 to 10 favorites based on viewport height and switches via keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openStoredOutline(page, 'minimal-omnibox-favorites', {
+    lines: [
+      'Корень',
+      '  Уровень 1',
+      '    Глубокая ветка',
+      'Ветка 2',
+      'Ветка 3',
+      'Ветка 4',
+      'Ветка 5',
+      'Ветка 6',
+      'Ветка 7',
+      'Ветка 8',
+      'Ветка 9',
+      'Ветка 10',
+      'Ветка 11',
+      'Ветка 12',
+    ],
+  });
+
+  // Star 12 branches (including a deeply nested empty branch).
+  const starBranch = async (label: string) => {
+    await page.locator('.row', { hasText: label }).first().locator('.bullet').click();
+    await page.locator('[data-action="minimal.branch.favorite"]').click();
+  };
+  await page.locator('.row', { hasText: 'Корень' }).first().locator('.bullet').click();
+  await page.locator('.row', { hasText: 'Уровень 1' }).first().locator('.bullet').click();
+  await starBranch('Глубокая ветка');
+  await page.getByRole('button', { name: 'Главная' }).click();
+  for (let i = 2; i <= 12; i++) {
+    await starBranch(`Ветка ${i}`);
+    await page.getByRole('button', { name: 'Главная' }).click();
+  }
+
+  // Tall viewport shows 10 favorites with reversed ancestor path.
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Поиск и переход' });
+  await expect(dialog.locator('.omnibox-section')).toHaveText('Избранное');
+  await expect(dialog.locator('.omnibox-item')).toHaveCount(10);
+  await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-title')).toHaveText('Глубокая ветка');
+  await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-path')).toHaveText('Уровень 1 › Корень');
+
+  // Short viewport caps favorites to 5.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await expect(dialog.locator('.omnibox-item')).toHaveCount(5);
+
+  // ArrowDown + Enter switches directly to the second favorite (even though it is an empty branch).
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка 2');
+});
+
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
   await openStoredOutline(page, 'minimal-unresolved-link', {
     lines: ['📥 Inbox', 'Ссылка на [[Несуществующий пункт]]'],

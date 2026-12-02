@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { plainText } from '../model/format';
-import { defaultOmniboxNodes, searchOmnibox, type OmniboxHit } from '../model/omnibox';
+import { favoriteOmniboxLimit, favoriteOmniboxNodes, searchOmnibox, type OmniboxHit } from '../model/omnibox';
 import { decorate, parseQuery } from '../model/search';
 import type { NodeId } from '../model/types';
 import { plural } from '../util/plural';
@@ -13,9 +13,11 @@ export interface OmniboxRequest {
 
 type Entry =
   | { kind: 'filter'; count: number }
+  | { kind: 'favorite'; hit: OmniboxHit }
   | { kind: 'node'; hit: OmniboxHit };
 
 const shortPath = (path: string[]) => (path.length > 2 ? ['…', ...path.slice(-2)] : path).join(' › ');
+const viewportHeight = () => window.visualViewport?.height ?? window.innerHeight;
 
 function HitTitle(props: { text: string; terms: string[] }) {
   const pieces = createMemo(() => decorate(props.text, props.terms));
@@ -44,6 +46,7 @@ export function MinimalOmnibox(props: {
   const [scope, setScope] = createSignal<NodeId | null>(null);
   const [query, setQuery] = createSignal('');
   const [active, setActive] = createSignal(0);
+  const [favLimit, setFavLimit] = createSignal(favoriteOmniboxLimit(viewportHeight()));
   let input!: HTMLInputElement;
 
   createEffect(() => {
@@ -52,6 +55,14 @@ export function MinimalOmnibox(props: {
     setScope(req.scope);
     setQuery(req.query);
     setActive(0);
+    const updateLimit = () => setFavLimit(favoriteOmniboxLimit(viewportHeight()));
+    updateLimit();
+    window.addEventListener('resize', updateLimit);
+    window.visualViewport?.addEventListener('resize', updateLimit);
+    onCleanup(() => {
+      window.removeEventListener('resize', updateLimit);
+      window.visualViewport?.removeEventListener('resize', updateLimit);
+    });
     queueMicrotask(() => {
       input?.focus();
       input?.select();
@@ -73,15 +84,15 @@ export function MinimalOmnibox(props: {
     return searchOmnibox(o.doc, o.tags, o.text, q, scope());
   });
 
-  const defaults = createMemo(() => {
+  const favorites = createMemo(() => {
     o.rowsVersion();
     if (query().trim()) return [];
-    return defaultOmniboxNodes(o.doc, scope());
+    return favoriteOmniboxNodes(o.doc, o.favoriteNodes(), favLimit());
   });
 
   const entries = createMemo<Entry[]>(() => {
     const r = results();
-    if (!r) return defaults().map((hit) => ({ kind: 'node', hit }));
+    if (!r) return favorites().map((hit) => ({ kind: 'favorite', hit }));
     return [
       { kind: 'filter', count: r.scopeTotal },
       ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
@@ -108,6 +119,14 @@ export function MinimalOmnibox(props: {
     props.onClose();
   };
 
+  const openFavorite = (id: NodeId) => {
+    o.editTitle(null);
+    o.setFocus(null);
+    o.select(null);
+    o.zoomTo(id, true);
+    props.onClose();
+  };
+
   const scopeInto = (id: NodeId) => {
     setScope(id);
     setQuery('');
@@ -118,6 +137,7 @@ export function MinimalOmnibox(props: {
   const activate = (entry: Entry | undefined) => {
     if (!entry) return;
     if (entry.kind === 'filter') applyFilter();
+    else if (entry.kind === 'favorite') openFavorite(entry.hit.id);
     else jump(entry.hit.id);
   };
 
@@ -151,7 +171,7 @@ export function MinimalOmnibox(props: {
     }
     if (e.key === 'Tab' && !e.shiftKey) {
       const cur = list[active()];
-      if (cur?.kind === 'node') {
+      if (cur && cur.kind !== 'filter') {
         e.preventDefault();
         scopeInto(cur.hit.id);
       }
@@ -171,20 +191,20 @@ export function MinimalOmnibox(props: {
     onCleanup(() => window.removeEventListener('keydown', onWinKey));
   });
 
-  const renderNodeRow = (hit: OmniboxHit, idx: () => number) => (
+  const renderNodeRow = (hit: OmniboxHit, idx: () => number, favorite = false) => (
     <div
       role="option"
       class="omnibox-item"
       classList={{ active: active() === idx() }}
       aria-selected={active() === idx()}
       onPointerMove={() => active() !== idx() && setActive(idx())}
-      onClick={() => jump(hit.id)}
+      onClick={() => (favorite ? openFavorite(hit.id) : jump(hit.id))}
     >
       <span class="omnibox-dot" classList={{ branch: hit.hasChildren }} aria-hidden="true" />
       <span class="omnibox-main">
         <HitTitle text={hit.title} terms={parsed().terms} />
         <Show when={hit.path.length}>
-          <span class="omnibox-path">{shortPath(hit.path)}</span>
+          <span class="omnibox-path">{favorite ? hit.path.join(' › ') : shortPath(hit.path)}</span>
         </Show>
       </span>
       <button
@@ -264,9 +284,9 @@ export function MinimalOmnibox(props: {
 
           <div class="omnibox-list" role="listbox" aria-label="Результаты поиска">
             <Show when={results()} fallback={
-              <Show when={defaults().length} fallback={<p class="omnibox-empty">Введите слово или #тег</p>}>
-                <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Узлы'}</div>
-                <For each={defaults()}>{(hit, i) => renderNodeRow(hit, i)}</For>
+              <Show when={favorites().length} fallback={<p class="omnibox-empty">Введите слово или #тег</p>}>
+                <div class="omnibox-section">Избранное</div>
+                <For each={favorites()}>{(hit, i) => renderNodeRow(hit, i, true)}</For>
               </Show>
             }>
               {(r) => (

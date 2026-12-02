@@ -142,3 +142,27 @@ export function defaultOmniboxNodes(doc: Doc, scope: NodeId | null, limit = 8): 
   }
   return out;
 }
+
+/** How many favorite rows fit comfortably in the empty omnibox for the current viewport height (5..10). */
+export function favoriteOmniboxLimit(viewportHeight: number): number {
+  return Math.max(5, Math.min(10, Math.floor((viewportHeight - 260) / 52)));
+}
+
+/** First `limit` favorite nodes shown when the omnibox input is empty, with ancestor paths from nearest parent to root. */
+export function favoriteOmniboxNodes(doc: Doc, favoriteIds: readonly NodeId[], limit: number): OmniboxHit[] {
+  const out: OmniboxHit[] = [];
+  for (const id of favoriteIds) {
+    if (out.length >= limit) break;
+    if (!doc.has(id) || id === doc.root || !doc.inOutline(id)) continue;
+    const title = plainText(doc.content(id).text, true).trim() || 'Без названия';
+    out.push({
+      id,
+      title,
+      path: [...pathBetween(doc, id, doc.root)].reverse(),
+      hasChildren: (doc.host(id)?.children.length ?? 0) > 0,
+      inScope: true,
+      score: 0,
+    });
+  }
+  return out;
+}

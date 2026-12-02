@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultOmniboxNodes, searchOmnibox } from '../src/model/omnibox';
+import { defaultOmniboxNodes, favoriteOmniboxLimit, favoriteOmniboxNodes, searchOmnibox } from '../src/model/omnibox';
 import { TextIndex } from '../src/model/search';
 import { TagIndex } from '../src/model/tags';
 import { build } from './helpers';
@@ -70,5 +70,30 @@ describe('omnibox search and ranking', () => {
     const work = doc.get(doc.root).children[0];
     expect(defaultOmniboxNodes(doc, null).map((h) => h.title)).toEqual(['Работа', 'Дом']);
     expect(defaultOmniboxNodes(doc, work).map((h) => h.title)).toEqual(['Задача А', 'Задача Б']);
+  });
+
+  it('caps empty-omnibox favorites between 5 and 10 by viewport height and reverses ancestor paths', () => {
+    expect(favoriteOmniboxLimit(480)).toBe(5);
+    expect(favoriteOmniboxLimit(667)).toBe(7);
+    expect(favoriteOmniboxLimit(900)).toBe(10);
+
+    const doc = build([
+      'Том первый',
+      '  Часть первая',
+      '    Глава 1',
+      'Второй',
+      'Третий',
+    ]);
+    const vol1 = doc.get(doc.root).children[0];
+    const part1 = doc.get(vol1).children[0];
+    const ch1 = doc.get(part1).children[0];
+    const second = doc.get(doc.root).children[1];
+    const third = doc.get(doc.root).children[2];
+
+    const hits = favoriteOmniboxNodes(doc, [ch1, second, third], 2);
+    expect(hits.map(({ title, path }) => [title, path])).toEqual([
+      ['Глава 1', ['Часть первая', 'Том первый']],
+      ['Второй', []],
+    ]);
   });
 });
