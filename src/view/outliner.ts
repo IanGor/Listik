@@ -143,6 +143,9 @@ export class Outliner {
   readonly nodes: NodeSignals;
   /** Changes whenever the visible rows change. */
   readonly rowsVersion: Accessor<number>;
+  /** Changes on every document commit or rollback (text edits included). */
+  readonly docVersion: Accessor<number>;
+  private setDocVersion: Setter<number>;
   /** The row being edited; null when nothing is. A new object on every request, even for the same row. */
   readonly focus: Accessor<FocusRequest | null>;
   /** The text in the search box. */
@@ -342,13 +345,18 @@ export class Outliner {
     [this.placeLine, this.setPlaceLine] = createSignal<PlaceLine | null>(null);
     [this.trashOpen, this.setTrashOpen] = createSignal(readSetting(TRASH_OPEN) === '1' && !narrow());
     [this.hideCompleted, this.setHideCompletedSignal] = createSignal(readSetting(HIDE_COMPLETED) === '1');
+    [this.docVersion, this.setDocVersion] = createSignal(0);
     // Completed bullets are no longer hidden (that setting is gone): forget it.
     writeSetting('listik-hide-done', null);
     if (!this.owner) doc.subscribe(this.nodes);
     this.stopDocument = doc.subscribe({
       op: (o) => void this.collected?.push(o),
-      rollback: () => this.setFavoriteVersion(this.favorites.version),
+      rollback: () => {
+        this.setFavoriteVersion(this.favorites.version);
+        this.setDocVersion((v) => v + 1);
+      },
       commit: (ops) => {
+        this.setDocVersion((v) => v + 1);
         if (this.favorites.version !== this.favoriteVersion()) this.setFavoriteVersion(this.favorites.version);
         if (this.tasks.version !== this.tasksVersion()) this.setTasksVersion(this.tasks.version);
         // The zoomed-in bullet was deleted (or its creation undone): back to the whole outline.
@@ -570,6 +578,31 @@ export class Outliner {
     this.rowsVersion();
     this.hideCompleted();
     return this.rows.hiddenDoneCount();
+  }
+
+  /** Minimal UI: physically move rows into `target` (one undo step, toast with Undo and link to destination). */
+  moveRowsTo(keys: RowKey[], target: NodeId): void {
+    trackUsage('action.moveInto');
+    if (this.readOnly || !keys.length || !this.doc.has(target) || !this.doc.inOutline(target)) return;
+    const valid = keys.filter((k) => this.rows.indexOf(k) >= 0);
+    if (!valid.length) return;
+    const at = valid.map((k) => this.rows.indexOf(k));
+    const after = Math.max(...at) + 1;
+    const before = Math.min(...at) - 1;
+    const stay = this.rows.ids[after] ?? this.rows.ids[before] ?? null;
+    if (this.selection()) this.select(null);
+    let count = 0;
+    const ops = this.run((ctx) => {
+      count = moveManyInto(ctx, valid, target);
+      return stay && this.rows.indexOf(stay) >= 0 ? { id: stay, caret: 0 } : undefined;
+    });
+    if (!count) return;
+    const label = plainText(this.doc.content(target).text, true).trim() || 'Без названия';
+    this.notify(
+      count > 1 ? `Перенесено ${count} ${plural(count, 'пункт', 'пункта', 'пунктов')} в` : 'Перенесено в',
+      { label: 'Отменить', run: () => this.takeBack(ops, 'Перенос отменён') },
+      { label, run: () => { this.hideToast(); this.zoomTo(target); } },
+    );
   }
 
   /** Minimal UI: jump directly to any node (branches zoom in; leaves open their parent and focus the row). */
@@ -1592,7 +1625,7 @@ export class Outliner {
     }
     if (this.selection()) this.select(null);
     const ops = this.run((ctx) => {
-      const focus = rows.length === 1 ? deleteNode(ctx, rows[0]) : deleteMany(ctx, rows);
+      const focus = rows.length === 1 && !this.hideCompletedApplied ? deleteNode(ctx, rows[0]) : deleteMany(ctx, rows);
       return elsewhere ? keep : focus;
     }, keep);
     if (!ops.length) return;

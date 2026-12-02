@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { plainText } from '../model/format';
 import { favoriteOmniboxLimit, favoriteOmniboxNodes, searchOmnibox, type OmniboxHit } from '../model/omnibox';
+import { nodeOf, type RowKey } from '../model/rows';
 import { decorate, parseQuery } from '../model/search';
 import type { NodeId } from '../model/types';
 import { plural } from '../util/plural';
@@ -10,6 +11,8 @@ import { Star } from './SearchBar';
 export interface OmniboxRequest {
   scope: NodeId | null;
   query: string;
+  /** When set, picking a node physically moves these rows into it instead of navigating. */
+  moveIds?: RowKey[];
 }
 
 type Entry =
@@ -78,17 +81,45 @@ export function MinimalOmnibox(props: {
 
   const parsed = createMemo(() => parseQuery(query().trim()));
 
+  const moveIds = () => props.request?.moveIds ?? null;
+  const isMove = () => !!moveIds()?.length;
+  const moveOrigins = createMemo(() => {
+    const ids = moveIds();
+    if (!ids?.length) return new Set<NodeId>();
+    const set = new Set<NodeId>();
+    for (const k of ids) {
+      const nid = nodeOf(k);
+      if (o.doc.has(nid)) set.add(o.doc.origin(nid));
+    }
+    return set;
+  });
+  const canMoveInto = (target: NodeId) => {
+    const origins = moveOrigins();
+    if (!origins.size || !o.doc.has(target)) return true;
+    for (const src of origins) {
+      if (target === src || o.doc.within(target, src)) return false;
+    }
+    return true;
+  };
+
   const results = createMemo(() => {
     o.rowsVersion();
     const q = query().trim();
     if (!q) return null;
-    return searchOmnibox(o.doc, o.tags, o.text, q, scope());
+    const res = searchOmnibox(o.doc, o.tags, o.text, q, isMove() ? null : scope());
+    if (!isMove()) return res;
+    return {
+      ...res,
+      inScope: res.inScope.filter((h) => canMoveInto(h.id)),
+      outside: res.outside.filter((h) => canMoveInto(h.id)),
+    };
   });
 
   const favorites = createMemo(() => {
     o.rowsVersion();
     if (query().trim()) return [];
-    return favoriteOmniboxNodes(o.doc, o.favoriteNodes(), favLimit());
+    const list = favoriteOmniboxNodes(o.doc, o.favoriteNodes(), favLimit());
+    return isMove() ? list.filter((h) => canMoveInto(h.id)) : list;
   });
 
   const recents = createMemo(() => {
@@ -97,7 +128,7 @@ export function MinimalOmnibox(props: {
     const seen = new Set(favorites().map((h) => h.id));
     const current = o.zoom();
     if (current) seen.add(current);
-    const ids = o.recentPlaces().filter((id) => !seen.has(id));
+    const ids = o.recentPlaces().filter((id) => !seen.has(id) && (!isMove() || canMoveInto(id)));
     return favoriteOmniboxNodes(o.doc, ids, 3);
   });
 
@@ -107,6 +138,12 @@ export function MinimalOmnibox(props: {
       return [
         ...favorites().map((hit): Entry => ({ kind: 'favorite', hit })),
         ...recents().map((hit): Entry => ({ kind: 'favorite', hit })),
+      ];
+    }
+    if (isMove()) {
+      return [
+        ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
+        ...r.outside.map((hit): Entry => ({ kind: 'node', hit })),
       ];
     }
     return [
@@ -150,11 +187,21 @@ export function MinimalOmnibox(props: {
     input?.focus();
   };
 
+  const pickTarget = (id: NodeId, mode: 'node' | 'favorite' | 'recent') => {
+    const moving = moveIds();
+    if (moving?.length) {
+      o.moveRowsTo(moving, id);
+      props.onClose();
+      return;
+    }
+    if (mode === 'node') jump(id);
+    else openFavorite(id);
+  };
+
   const activate = (entry: Entry | undefined) => {
     if (!entry) return;
     if (entry.kind === 'filter') applyFilter();
-    else if (entry.kind === 'favorite') openFavorite(entry.hit.id);
-    else jump(entry.hit.id);
+    else pickTarget(entry.hit.id, entry.kind === 'favorite' ? 'favorite' : 'node');
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -185,7 +232,7 @@ export function MinimalOmnibox(props: {
       activate(list[active()]);
       return;
     }
-    if (e.key === 'Tab' && !e.shiftKey) {
+    if (e.key === 'Tab' && !e.shiftKey && !isMove()) {
       const cur = list[active()];
       if (cur && cur.kind !== 'filter') {
         e.preventDefault();
@@ -214,7 +261,7 @@ export function MinimalOmnibox(props: {
       classList={{ active: active() === idx() }}
       aria-selected={active() === idx()}
       onPointerMove={() => active() !== idx() && setActive(idx())}
-      onClick={() => (mode === 'node' ? jump(hit.id) : openFavorite(hit.id))}
+      onClick={() => pickTarget(hit.id, mode)}
     >
       <Show when={mode === 'favorite'}>
         <span class="omnibox-fav-icon" aria-hidden="true"><Star filled size={13} /></span>
@@ -234,6 +281,7 @@ export function MinimalOmnibox(props: {
           <span class="omnibox-path">{mode === 'node' ? shortPath(hit.path) : hit.path.join(' › ')}</span>
         </Show>
       </span>
+      <Show when={!isMove()}>
       <button
         type="button"
         class="omnibox-scope-btn"
@@ -250,44 +298,53 @@ export function MinimalOmnibox(props: {
           <path d="m20 20-3.5-3.5" />
         </svg>
       </button>
+      </Show>
     </div>
   );
 
   return (
     <Show when={props.request}>
       <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-        <div class="omnibox" role="dialog" aria-modal="true" aria-label="Поиск и переход">
+        <div class="omnibox" role="dialog" aria-modal="true" aria-label={isMove() ? 'Переместить в узел' : 'Поиск и переход'}>
           <div class="omnibox-input-row">
             <svg class="omnibox-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.5-3.5" />
             </svg>
-            <Show when={scopeTitle()}>
-              {(title) => (
-                <span class="omnibox-chip">
-                  <span class="omnibox-chip-label">{title()}</span>
-                  <button
-                    type="button"
-                    class="omnibox-chip-clear"
-                    aria-label="Искать по всему документу"
-                    title="Искать по всему документу"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setScope(null);
-                      setActive(0);
-                      input?.focus();
-                    }}
-                  >×</button>
+            <Show when={isMove()} fallback={
+              <Show when={scopeTitle()}>
+                {(title) => (
+                  <span class="omnibox-chip">
+                    <span class="omnibox-chip-label">{title()}</span>
+                    <button
+                      type="button"
+                      class="omnibox-chip-clear"
+                      aria-label="Искать по всему документу"
+                      title="Искать по всему документу"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setScope(null);
+                        setActive(0);
+                        input?.focus();
+                      }}
+                    >×</button>
+                  </span>
+                )}
+              </Show>
+            }>
+              <span class="omnibox-chip">
+                <span class="omnibox-chip-label">
+                  {(moveIds()?.length ?? 0) > 1 ? `Переместить (${moveIds()!.length})` : 'Переместить'}
                 </span>
-              )}
+              </span>
             </Show>
             <input
               ref={input}
               class="omnibox-input"
               type="text"
               value={query()}
-              placeholder={scopeTitle() ? 'Поиск внутри узла или переход…' : 'Перейти к узлу или найти…'}
-              aria-label="Поиск и переход к узлу"
+              placeholder={isMove() ? 'Куда переместить…' : scopeTitle() ? 'Поиск внутри узла или переход…' : 'Перейти к узлу или найти…'}
+              aria-label={isMove() ? 'Выбрать узел назначения' : 'Поиск и переход к узлу'}
               onInput={(e) => {
                 setQuery(e.currentTarget.value);
                 setActive(0);
@@ -321,33 +378,39 @@ export function MinimalOmnibox(props: {
             }>
               {(r) => (
                 <>
-                  <div
-                    role="option"
-                    class="omnibox-item omnibox-action"
-                    classList={{ active: active() === 0 }}
-                    aria-selected={active() === 0}
-                    onPointerMove={() => active() !== 0 && setActive(0)}
-                    onClick={applyFilter}
-                  >
-                    <svg class="omnibox-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                    </svg>
-                    <span class="omnibox-action-label">
-                      {scopeTitle() ? `Показать совпадения в «${scopeTitle()}»` : 'Показать все совпадения'}
-                    </span>
-                    <span class="omnibox-count">
-                      {r().scopeTotal} {plural(r().scopeTotal, 'пункт', 'пункта', 'пунктов')}
-                    </span>
-                  </div>
+                  <Show when={!isMove()}>
+                    <div
+                      role="option"
+                      class="omnibox-item omnibox-action"
+                      classList={{ active: active() === 0 }}
+                      aria-selected={active() === 0}
+                      onPointerMove={() => active() !== 0 && setActive(0)}
+                      onClick={applyFilter}
+                    >
+                      <svg class="omnibox-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                      </svg>
+                      <span class="omnibox-action-label">
+                        {scopeTitle() ? `Показать совпадения в «${scopeTitle()}»` : 'Показать все совпадения'}
+                      </span>
+                      <span class="omnibox-count">
+                        {r().scopeTotal} {plural(r().scopeTotal, 'пункт', 'пункта', 'пунктов')}
+                      </span>
+                    </div>
+                  </Show>
 
                   <Show when={r().inScope.length}>
-                    <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Перейти к узлу'}</div>
-                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => i() + 1)}</For>
+                    <Show when={!isMove()}>
+                      <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Перейти к узлу'}</div>
+                    </Show>
+                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => (isMove() ? i() : i() + 1))}</For>
                   </Show>
 
                   <Show when={r().outside.length}>
-                    <div class="omnibox-section">В остальном документе</div>
-                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => i() + 1 + r().inScope.length)}</For>
+                    <Show when={!isMove()}>
+                      <div class="omnibox-section">В остальном документе</div>
+                    </Show>
+                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => (isMove() ? i() + r().inScope.length : i() + 1 + r().inScope.length))}</For>
                   </Show>
 
                   <Show when={!r().inScope.length && !r().outside.length}>
@@ -359,9 +422,16 @@ export function MinimalOmnibox(props: {
           </div>
 
           <div class="omnibox-footer" aria-hidden="true">
-            <span>Enter — перейти / фильтр</span>
-            <span>Tab — искать внутри узла</span>
-            <span>Esc — закрыть</span>
+            <Show when={isMove()} fallback={
+              <>
+                <span>Enter — перейти / фильтр</span>
+                <span>Tab — искать внутри узла</span>
+                <span>Esc — закрыть</span>
+              </>
+            }>
+              <span>Enter — переместить сюда</span>
+              <span>Esc — отмена</span>
+            </Show>
           </div>
         </div>
       </div>

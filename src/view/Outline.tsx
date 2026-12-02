@@ -4,6 +4,7 @@ import { watchWindowControls } from './window-controls';
 import { Sidebar } from './Sidebar';
 import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
+import { RefPopover, type RefPopoverRequest } from './MinimalRefs';
 import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
@@ -100,6 +101,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
   });
   const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
   const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
+  const [refPop, setRefPop] = createSignal<RefPopoverRequest | null>(null);
   const [hlMenu, setHlMenu] = createSignal<HighlightMenuRequest | null>(null);
   createEffect(() => {
     if (!hlMenu()) return;
@@ -339,6 +341,16 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
           e.preventDefault();
           openOmnibox(o.query());
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyM' && !o.readOnly) {
+          const selected = [...o.selectedSet()];
+          const f = o.focus();
+          const ids = selected.length ? selected : f ? [f.id] : [];
+          if (ids.length) {
+            e.preventDefault();
+            setOmnibox({ scope: null, query: '', moveIds: ids });
+          }
           return;
         }
         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyO') {
@@ -687,7 +699,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               <Show when={hasMinimalHead()}>
                 <div ref={observeHead} class="zoomhead minimal-zoomhead">
                   <Show when={o.zoom()} keyed>
-                    {(id) => <MinimalBranchTitle o={o} id={id} />}
+                    {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} />}
                   </Show>
                   <Show when={o.filter()}>
                     {(f) => (
@@ -720,7 +732,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               </Show>
               <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                 <For each={ids()}>
-                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} />}
+                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} onOpenRefs={props.minimal ? setRefPop : undefined} />}
                 </For>
               </div>
               <Show when={emptyEditable()}>
@@ -810,6 +822,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         <Suggest o={o} minimal={props.minimal} />
         <Show when={props.minimal}>
           <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
+          <RefPopover o={o} request={refPop()} onClose={() => setRefPop(null)} />
           <Show when={hlMenu()}>
             {(m) => {
               const swatches: { color: HighlightColor; label: string }[] = [

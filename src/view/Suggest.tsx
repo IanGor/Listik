@@ -190,9 +190,9 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
           ...(mirror ? { mirror: target.id } : {}),
           text: () => (mirror ? `((${target.title}))` : `[[${target.title}]]`),
         }));
-      // No bullet of that very title: a mirror can still be made, of a new one in the Inbox.
+      // No bullet of that very title: a mirror can still be made, of a new one in the Inbox (legacy only).
       const title = t.query.trim();
-      if (mirror && title && findInbox(o.doc) !== null && !items.some((item) => item.label.toLowerCase() === title.toLowerCase())) {
+      if (!props.minimal && mirror && title && findInbox(o.doc) !== null && !items.some((item) => item.label.toLowerCase() === title.toLowerCase())) {
         items.push({ label: `Создать «${title}» в Inbox`, link: true, create: title, text: () => `((${title}))` });
       }
       found = { key, items };
@@ -208,7 +208,7 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
     const text = el.textContent ?? '';
     const token = sel && sel[0] === sel[1] ? tokenBefore(text, sel[0]) : null;
     if (token?.kind !== '[[' && token?.kind !== '((') found = null;
-    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@')) {
+    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@' && token.kind !== '[[' && token.kind !== '((')) {
       dismissed = '';
       return setOpen(null);
     }

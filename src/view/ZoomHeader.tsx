@@ -10,6 +10,7 @@ import type { NodeId } from '../model/types';
 import { caretOnFirstLine, caretOnLastLine, offsetFromPoint, selectionIn, setCaret } from './caret';
 import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
 import { formatKeys, onGlobalKeys } from './keymap';
+import { RefBadge, type RefPopoverRequest } from './MinimalRefs';
 import type { Outliner, TitleEdit } from './outliner';
 import { Pieces, pasteLink } from './Row';
 import { ALT, MOD, touchCapable } from './screen';
@@ -322,7 +323,7 @@ export function ZoomNote(props: { o: Outliner; id: NodeId }) {
  * Minimal UI: explicit parent-node heading above the list, showing the node's
  * raw text as-is (with tags and inline formatting) and editable on click.
  */
-export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
+export function MinimalBranchTitle(props: { o: Outliner; id: NodeId; onOpenRefs?: (req: RefPopoverRequest) => void }) {
   const o = props.o;
   const id = props.id;
   o.nodes.acquire(id);
@@ -375,6 +376,9 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
           <MinimalTitleEditable o={o} id={id} text={text} initialCaret={editing()!} onDone={() => setEditing(null)} />
         </Show>
       </div>
+      <Show when={props.onOpenRefs}>
+        <RefBadge o={o} id={id} inTitle onOpen={props.onOpenRefs!} />
+      </Show>
       <button
         type="button"
         class="minimal-branch-star"

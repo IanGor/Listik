@@ -487,6 +487,78 @@ test('quick capture prepends to auto-created Inbox and Trash restores deleted ro
   await expect(page.locator('.row .text')).toHaveText(['Вторая мысль', 'Первая мысль']);
 });
 
+test('supports [[ and (( autocomplete, unresolved link brackets, equal mirror deletion, Ctrl+Shift+M move, and quiet refs popover', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-links-mirrors-refs', {
+    lines: [
+      'Проект Альфа',
+      '  Задача 1',
+      'Проект Бета',
+      '  Черновик',
+    ],
+  });
+
+  // 1. Unresolved [[...]] renders as plain brackets without portal class; resolved [[Проект Альфа]] renders as .link and adds ↗ 1 badge.
+  const draftRow = page.locator('.row', { hasText: 'Черновик' });
+  await draftRow.locator('.text').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [[Нет такой]] ');
+  await page.keyboard.type('[[');
+  await expect(page.locator('.suggest')).toBeVisible();
+  await page.keyboard.type('Альфа');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+
+  await expect(draftRow.locator('.link-unresolved')).toHaveText('[[Нет такой]]');
+  await expect(draftRow.locator('.link')).toHaveText('Проект Альфа');
+
+  // Quiet ↗ 1 badge appears right on the row "Проект Альфа" in the list, and its popover jumps to the mention.
+  const alphaRow = page.locator('.row', { hasText: 'Проект Альфа' }).first();
+  const alphaBadge = alphaRow.locator('[data-action="minimal.refs"]');
+  await expect(alphaBadge).toContainText('1');
+  await alphaBadge.click();
+  const popover = page.getByRole('dialog', { name: 'Связи узла' });
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('Черновик');
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+
+  // 2. Create a mirror via (( inside Проект Бета, verify ↗ 2 (1 mirror copy + 1 backlink) and equal deletion.
+  await page.locator('.row', { hasText: 'Проект Бета' }).first().locator('.bullet').click();
+  await page.locator('.row', { hasText: 'Черновик' }).locator('.text').click({ position: { x: 4, y: 8 } });
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('((');
+  await expect(page.locator('.suggest')).toBeVisible();
+  await page.keyboard.type('Альфа');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+
+  const mirrorRow = page.locator('.row.mirror', { hasText: 'Проект Альфа' });
+  await expect(mirrorRow).toHaveCount(1);
+  await expect(mirrorRow.locator('[data-action="minimal.refs"]')).toContainText('2');
+
+  // Deleting this mirror copy removes only this copy; original in root survives.
+  await mirrorRow.locator('.text').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await expect(mirrorRow).toHaveCount(0);
+  await page.getByRole('button', { name: 'Главная' }).click();
+  await expect(page.locator('.row', { hasText: 'Проект Альфа' }).first()).toBeVisible();
+
+  // 3. Ctrl+Shift+M physically moves Задача 1 into Проект Бета via omnibox.
+  await page.locator('.row', { hasText: 'Задача 1' }).first().locator('.text').click();
+  await page.keyboard.press('Control+Shift+M');
+  const moveDialog = page.getByRole('dialog', { name: 'Переместить в узел' });
+  await expect(moveDialog).toBeVisible();
+  await moveDialog.locator('input').fill('Бета');
+  await moveDialog.locator('input').press('Enter');
+  await expect(moveDialog).toBeHidden();
+
+  await page.locator('.row', { hasText: 'Проект Бета' }).first().locator('.bullet').click();
+  await expect(page.locator('.row .text')).toContainText(['Задача 1']);
+});
+
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
   await openStoredOutline(page, 'minimal-unresolved-link', {
     lines: ['📥 Inbox', 'Ссылка на [[Несуществующий пункт]]'],

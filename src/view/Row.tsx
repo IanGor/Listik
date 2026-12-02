@@ -4,7 +4,7 @@ import { dateWordBefore } from '../model/dates';
 import { caretOutside, linkOver, plainText, type HighlightColor } from '../model/format';
 import { findKanban, findToday, projectOf } from '../model/kanban';
 import { splitTags } from '../model/tags';
-import { closesLink, opensLink } from '../model/links';
+import { closesLink, opensLink, resolveLink } from '../model/links';
 import { closesMirror, mirrorBefore, opensMirror } from '../model/mirrors';
 import { parseIndented } from '../model/outline-text';
 import { nodeOf, type RowKey } from '../model/rows';
@@ -13,6 +13,7 @@ import { TIME_COMMAND, timeCommandBefore, timeOfDay } from '../model/time';
 import { lineHeight, offsetFromPoint, offsetNear, selectRange, selectionIn, setCaret } from './caret';
 import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
 import { onEditorKeyDown, onNoteKeyDown } from './keymap';
+import { RefBadge, type RefPopoverRequest } from './MinimalRefs';
 import type { FocusRequest, Outliner } from './outliner';
 import { LINE_TEXT, readBullets } from './outline-clipboard';
 import { suggestKey } from './Suggest';
@@ -39,6 +40,8 @@ interface RowProps {
   grab: (e: PointerEvent, id: RowKey, from?: 'bullet' | 'row') => void;
   /** Minimal UI: right-click on a `==…==` highlight opens the color palette. */
   onHighlightContextMenu?: (req: HighlightMenuRequest) => void;
+  /** Minimal UI: clicking the quiet `↗ N` badge opens the node's references popover. */
+  onOpenRefs?: (req: RefPopoverRequest) => void;
 }
 
 const inNote = (f: FocusRequest | null) => !!f && 'note' in f && !!f.note;
@@ -55,7 +58,9 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
         if (p.marker) return <span class="md-marker">{p.text}</span>;
         const plain = p.hit ? <mark>{p.text}</mark> : p.text;
         const inner = p.link !== undefined
-          ? <span class="link" data-link={p.link}>{plain}</span>
+          ? (props.minimal && !resolveLink(props.o.doc, props.o.text, p.link)
+            ? <span class="link-unresolved">[[<span>{plain}</span>]]</span>
+            : <span class="link" data-link={p.link}>{plain}</span>)
           : p.url !== undefined
             // Opens in the browser (another tab; the system browser from the installed app).
             ? <a class="url" href={p.url} target="_blank" rel="noopener noreferrer">{plain}</a>
@@ -475,6 +480,9 @@ export function Row(props: RowProps) {
           <NoteEditable o={o} id={id} />
         </Show>
       </div>
+      <Show when={props.minimal && props.onOpenRefs}>
+        <RefBadge o={o} id={nid} onOpen={props.onOpenRefs!} />
+      </Show>
       <Show when={!props.minimal}>
       <button type="button" data-action="Row.4" class="row-actions" aria-label="Действия с пунктом" aria-haspopup="menu" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()} onClick={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -539,15 +547,15 @@ function beforeInput(
     e.preventDefault();
     return o.redo();
   }
-  if (minimal || e.isComposing || !e.cancelable) return;
+  if (e.isComposing || !e.cancelable) return;
   const sel = selectionIn(el);
   if (!sel || sel[0] !== sel[1]) return;
   const caret = sel[0];
   const text = read();
   if (e.inputType === 'insertText' && ((e.data === ']' && closesLink(text, caret)) || (e.data === ')' && closesMirror(text, caret)))) {
     e.preventDefault();
-    // The last `)` of a mirror typed out: the mirror itself, of a new bullet in the Inbox if need be.
-    const token = mirror && e.data === ')' && !text.startsWith('))', caret) ? mirrorBefore(text, caret - 1) : null;
+    // The last `)` of a mirror typed out: in legacy mode, makes a mirror of a new bullet in Inbox if needed.
+    const token = !minimal && mirror && e.data === ')' && !text.startsWith('))', caret) ? mirrorBefore(text, caret - 1) : null;
     if (token && o.mirrorTitled(id, token.query, token.start, token.end)) return;
     setCaret(el, caret + 1);
   } else if (e.inputType === 'deleteContentBackward' && ((text[caret - 1] === '[' && text[caret] === ']') || (text[caret - 1] === '(' && text[caret] === ')'))) {
@@ -658,8 +666,8 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
       setCaret(el, caret);
     }
     if (props.minimal) {
+      const val = closeLink(e, el, el.textContent ?? '', write, true);
       syncHighlights();
-      const val = el.textContent ?? '';
       o.type(id, val);
       if (!e.isComposing) {
         const caret = selectionIn(el)?.[0];
