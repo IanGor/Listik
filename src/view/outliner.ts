@@ -4,7 +4,7 @@ import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
   addDays, addYear, createStructure, dayOf, fillDayMinimal, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
-import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, relink, setCollapsed, setDone, setNote, setText, sinkDone, toggleDone, toggleTask, untask, type Ctx, makeMirror } from '../model/commands';
+import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setDone, setNote, setText, sinkDone, toggleDone, toggleTask, untask, type Ctx, makeMirror } from '../model/commands';
 import { invert, newId, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
 import { clock } from '../model/clock';
@@ -1752,7 +1752,7 @@ export class Outliner {
    * step; the place in the outline stays as it was. The toast can take it
    * back.
    */
-  capture(text: string): void {
+  capture(text: string, prepend = false): void {
     trackUsage('action.capture');
     const t = text.trim();
     if (!t || this.readOnly) return;
@@ -1760,10 +1760,13 @@ export class Outliner {
     const ops = this.transact(() => {
       let inbox = findInbox(this.doc);
       if (inbox === null) {
-        appendTrees(this.ctx, this.doc.root, [{ text: 'Inbox', children: [] }]);
+        appendTrees(this.ctx, this.doc.root, [{ text: prepend ? '📥 Inbox' : 'Inbox', children: [] }]);
         inbox = findInbox(this.doc)!;
       }
-      made = (appendTrees(this.ctx, inbox, [{ text: t, children: [] }]) as Focus).id;
+      made = (prepend
+        ? placeTrees(this.ctx, inbox, 0, [{ text: t, children: [] }])
+        : appendTrees(this.ctx, inbox, [{ text: t, children: [] }])
+      )!.id;
     });
     this.history.record({ ops, before: null, after: null });
     const id = made!;

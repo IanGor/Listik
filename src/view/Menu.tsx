@@ -8,7 +8,7 @@ import { plural } from '../util/plural';
 import { dateStamp, download, pickFile } from './files';
 import { KINDS, KIND_TITLES, availableFonts, fontStack, setFont } from './fonts';
 import type { Outliner } from './outliner';
-import { MOD, phone, touch } from './screen';
+import { MOD, phone, touch, touchCapable } from './screen';
 import { describeSync, syncState } from './SyncDialog';
 import { TEXT_SCALES, stepTextScale, textScale } from './textsize';
 import { exportUsage } from './analytics';
@@ -152,6 +152,21 @@ export function DocumentMenu(props: { o: Outliner; minimal?: boolean; toggleView
       <Show when={open()}>
         <div class="menu" role="menu">
           <Show when={props.minimal}>
+            <Show when={!o.readOnly && !touchCapable()}>
+              <button
+                type="button"
+                role="menuitem"
+                data-action="minimal.capture"
+                onClick={() => {
+                  close();
+                  o.openCapture();
+                }}
+              >
+                Записать в Inbox
+                <span class="hint">{MOD}+Shift+Space</span>
+                <WriteIcon />
+              </button>
+            </Show>
             <button
               type="button"
               role="menuitemcheckbox"
@@ -166,6 +181,21 @@ export function DocumentMenu(props: { o: Outliner; minimal?: boolean; toggleView
               Скрыть выполненные
               <Show when={!phone()}><span class="hint">{MOD}+Shift+O</span></Show>
               <Show when={o.hideCompleted()}><CHECK /></Show>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-action="minimal.trash"
+              onClick={() => {
+                close();
+                o.showTrash();
+              }}
+            >
+              {o.trashOpen() ? 'Скрыть корзину' : 'Корзина'}
+              <Show when={!o.trashOpen() && o.deleted().length}>
+                <span class="hint">{o.deleted().length}</span>
+              </Show>
+              <TRASH />
             </button>
             <div class="menu-sep" role="separator" />
           </Show>

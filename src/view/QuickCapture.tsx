@@ -16,16 +16,16 @@ import { touchCapable } from './screen';
  * In the application centre on a computer; on a phone, a sheet over the keyboard.
  * Opened by Ctrl+Shift+Space, the tray in the header, or the menu.
  */
-export function QuickCapture(props: { o: Outliner }) {
+export function QuickCapture(props: { o: Outliner; minimal?: boolean }) {
   const o = props.o;
   return (
     <Show when={o.captureOpen()}>
-      <Portal><Line o={o} /></Portal>
+      <Portal><Line o={o} minimal={props.minimal} /></Portal>
     </Show>
   );
 }
 
-function Line(props: { o: Outliner }) {
+function Line(props: { o: Outliner; minimal?: boolean }) {
   const o = props.o;
   let input!: HTMLInputElement;
 
@@ -45,7 +45,7 @@ function Line(props: { o: Outliner }) {
     if (!text.trim()) return close();
     o.captureDraft = '';
     input.value = '';
-    o.capture(text);
+    o.capture(text, !!props.minimal);
     o.closeCapture();
   };
   const onKeyDown = (e: KeyboardEvent) => {

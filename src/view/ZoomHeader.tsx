@@ -1,4 +1,4 @@
-import { DocumentMenu } from './Menu';
+import { DocumentMenu, WriteIcon } from './Menu';
 import { Star } from './SearchBar';
 import { NavigationIcon } from './TopBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
@@ -12,7 +12,7 @@ import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
 import { formatKeys, onGlobalKeys } from './keymap';
 import type { Outliner, TitleEdit } from './outliner';
 import { Pieces, pasteLink } from './Row';
-import { ALT, MOD } from './screen';
+import { ALT, MOD, touchCapable } from './screen';
 import { plural } from '../util/plural';
 
 /**
@@ -238,6 +238,19 @@ export function Crumbs(props: {
             <path d="M3 17c3-6 5-9 7-9s0 8 3 8 4-7 8-9" />
             <path d="M3 21h18" />
           </svg>
+        </button>
+      </Show>
+      <Show when={props.minimal && !o.readOnly && touchCapable()}>
+        <button
+          data-action="minimal.capture"
+          type="button"
+          class="minimal-capture-toggle"
+          aria-label="Записать в Inbox"
+          title={`Записать в Inbox (${MOD}+Shift+Space)`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => o.openCapture()}
+        >
+          <WriteIcon />
         </button>
       </Show>
       <Show when={props.minimal && props.onOpenSearch}>

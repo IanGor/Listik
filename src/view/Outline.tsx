@@ -331,6 +331,11 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       if (!active() || e.defaultPrevented) return;
       const target = e.target as HTMLElement;
       if (props.minimal) {
+        if (e.code === 'Space' && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          o.openCapture();
+          return;
+        }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
           e.preventDefault();
           openOmnibox(o.query());
@@ -597,7 +602,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
           Документ уже открыт в другой вкладке — здесь только просмотр. Закройте ту вкладку, и эта сразу станет редактируемой.
         </div>
       </Show>
-      <Show when={!props.minimal && active() && o.toast()}>
+      <Show when={active() && o.toast()}>
         {(text) => (
           <div class="toast" role="status">
             {text()}
@@ -621,7 +626,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
           </div>
         )}
       </Show>
-      <Show when={!props.minimal && active()}><QuickCapture o={o} /><GoTo o={o} /></Show>
+      <Show when={active()}><QuickCapture o={o} minimal={props.minimal} /><Show when={!props.minimal}><GoTo o={o} /></Show></Show>
       <Show when={!props.minimal}>
       <header class="workspace-heading headingbar">
         <div class="zoom-heading">
@@ -792,7 +797,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         </div>
         </div>
         {/* Beside the outline, not over it: the caret and the work stay there. Out of the way of a phone's keyboard, unless that keyboard types into its filter. */}
-        <Show when={!props.minimal && o.trashOpen()}>
+        <Show when={o.trashOpen()}>
           <Trash o={o} onTyping={setTrashTyping} />
         </Show>
       </div>

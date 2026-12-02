@@ -3951,7 +3951,7 @@ body.is-dragging * {
   font-weight: 600;
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-search-toggle, .menu-button) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .minimal-search-toggle, .menu-button) {
   display: grid;
   place-items: center;
   flex: none;
@@ -3965,12 +3965,12 @@ body.is-dragging * {
   color: var(--muted);
 }
 
-:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
+:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
   background: var(--surface-2);
 }
 

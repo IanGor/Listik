@@ -446,6 +446,47 @@ test('hide completed hides done tasks with a quiet indicator, persists across re
   await expect.poll(async () => page.locator('.row .text[contenteditable]').textContent()).toMatch(/Открытая #work \d{2}:\d{2}$/);
 });
 
+test('quick capture prepends to auto-created Inbox and Trash restores deleted rows in minimal UI', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-capture-trash', {
+    lines: ['Первая строка', 'Вторая строка'],
+  });
+
+  // Desktop: capture is in the document menu (and Ctrl+Shift+Space), not a topbar button.
+  await expect(page.locator('.minimal-topbar [data-action="minimal.capture"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await page.getByRole('menuitem', { name: /Записать в Inbox/ }).click();
+
+  const captureInput = page.getByRole('dialog', { name: 'Запись в Inbox' }).locator('input');
+  await expect(captureInput).toBeFocused();
+  await captureInput.fill('Первая мысль');
+  await captureInput.press('Enter');
+
+  // Second capture via shortcut goes to the very top of Inbox.
+  await page.keyboard.press('Control+Shift+Space');
+  await expect(captureInput).toBeFocused();
+  await captureInput.fill('Вторая мысль');
+  await captureInput.press('Enter');
+
+  // Open auto-created Inbox and verify prepended order.
+  await page.locator('.row', { hasText: 'Inbox' }).first().locator('.bullet').click();
+  await expect(page.locator('.row .text')).toHaveText(['Вторая мысль', 'Первая мысль']);
+
+  // Delete the first row via selection + Backspace, then restore it from Trash in menu.
+  await page.locator('.row').first().locator('.text').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('.row .text')).toHaveText(['Первая мысль']);
+
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await page.getByRole('menuitem', { name: /Корзина/ }).click();
+  const trash = page.locator('.trash');
+  await expect(trash).toBeVisible();
+  await expect(trash).toContainText('Вторая мысль');
+  await trash.getByRole('button', { name: 'Вернуть' }).first().click();
+  await expect(page.locator('.row .text')).toHaveText(['Вторая мысль', 'Первая мысль']);
+});
+
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
   await openStoredOutline(page, 'minimal-unresolved-link', {
     lines: ['📥 Inbox', 'Ссылка на [[Несуществующий пункт]]'],
