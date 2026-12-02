@@ -216,8 +216,8 @@ test.describe('hardware keyboard', () => {
     await expect(suggest).toBeHidden();
     await expect(editor).toBeFocused();
 
-    // Commands and links do not open suggestions in minimal mode.
-    await page.keyboard.type(' /задача [[');
+    // Legacy slash commands like /задача do not open suggestions in minimal mode.
+    await page.keyboard.type(' /задача');
     await expect(page.locator('.suggest')).toHaveCount(0);
   });
 

@@ -113,7 +113,9 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
 
   /** Commands, then templates by name (not in a note: a template is bullets; not the template being typed in). */
   const commands = (id: RowKey, t: Token, limit: number, note: boolean): Item[] => {
-    const items: Item[] = matchCommands(t.query, note).slice(0, limit)
+    const rawCommands = matchCommands(t.query, note);
+    const filtered = props.minimal ? rawCommands.filter((c) => c.name === 'time') : rawCommands;
+    const items: Item[] = filtered.slice(0, limit)
       .map((c) => ({ label: `/${c.name}`, hint: c.hint, key: c.key?.replace('Mod', MOD), command: c.name, text: () => '' }));
     if (note) return items;
     const self = o.contentOf(id).id;
@@ -208,7 +210,7 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
     const text = el.textContent ?? '';
     const token = sel && sel[0] === sel[1] ? tokenBefore(text, sel[0]) : null;
     if (token?.kind !== '[[' && token?.kind !== '((') found = null;
-    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@' && token.kind !== '[[' && token.kind !== '((')) {
+    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@' && token.kind !== '[[' && token.kind !== '((' && token.kind !== '/')) {
       dismissed = '';
       return setOpen(null);
     }

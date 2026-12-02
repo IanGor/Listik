@@ -82,6 +82,7 @@ async function open(name: string, opened: Opened): Promise<Outliner | { damaged:
   outliner.packCalendar();
   outliner.tagYears();
   outliner.tagProjects(name);
+  outliner.cleanOldTemplateTags(name, fresh);
   outliner.sweepBacklog();
   if (restored) outliner.notify(restored);
   else if (merged) {

@@ -559,6 +559,36 @@ test('supports [[ and (( autocomplete, unresolved link brackets, equal mirror de
   await expect(page.locator('.row .text')).toContainText(['Задача 1']);
 });
 
+test('slash command inserts subtree of any #template node in minimal UI', async ({ page }) => {
+  await page.goto('/?db=minimal-templates&empty');
+  const firstRow = page.locator('.row').first();
+  await firstRow.locator('.text').click();
+  await page.keyboard.type('Встреча #template');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Повестка');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Итоги');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+
+  // Invoke template via `/` on a fresh row.
+  await page.keyboard.type('/встр');
+  const suggest = page.locator('.suggest');
+  await expect(suggest).toBeVisible();
+  await expect(suggest).toContainText('Встреча');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+
+  await expect(page.locator('.row .text')).toHaveText([
+    'Встреча #template',
+    'Повестка',
+    'Итоги',
+    'Повестка',
+    'Итоги',
+  ]);
+});
+
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
   await openStoredOutline(page, 'minimal-unresolved-link', {
     lines: ['📥 Inbox', 'Ссылка на [[Несуществующий пункт]]'],

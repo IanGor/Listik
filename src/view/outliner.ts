@@ -18,7 +18,7 @@ import { backlogTargets, fillDayToday, findBacklog, findKanban, findToday, migra
 import { PendingTasks } from '../model/tasks';
 import { TagIndex, isSecret, searchable, tagText } from '../model/tags';
 import { timeOfDay } from '../model/time';
-import { insertTemplate } from '../model/templates';
+import { cleanTemplateTags, insertTemplate } from '../model/templates';
 import { deletedEntries, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Backup } from '../persist/backup';
@@ -819,6 +819,30 @@ export class Outliner {
         });
         // Said once: the app changed text nobody typed.
         this.notify(`#project добавлен к ${fixes.length} ${plural(fixes.length, 'пункту', 'пунктам', 'пунктам')} с @work или @home: так их видит Backlog`);
+      }
+      writeSetting(key, '1');
+    };
+    if (this.syncing() && !this.synced) this.afterSync.push(run);
+    else run();
+  }
+
+  /**
+   * Once per existing document on this device: replaces legacy `#template`
+   * tags with plain `template` so old notes are not treated as slash-templates.
+   */
+  cleanOldTemplateTags(name: string, fresh = false): void {
+    const key = `listik-template-tags-cleaned:${name}`;
+    if (this.readOnly || readSetting(key)) return;
+    if (fresh) {
+      writeSetting(key, '1');
+      return;
+    }
+    const run = () => {
+      const fixes = cleanTemplateTags(this.doc);
+      if (fixes.length) {
+        this.scaffold((ctx) => {
+          for (const { id, field, to } of fixes) (field === 'text' ? setText : setNote)(ctx, id, to);
+        });
       }
       writeSetting(key, '1');
     };
