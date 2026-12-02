@@ -70,7 +70,7 @@ export function editHighlightSpans(text: string, query: Query | null = null): Ed
     } else if (p.italic) {
       out.push({ name: 'edit-italic', start, end });
     }
-    if (p.link !== undefined) {
+    if (p.link !== undefined || p.url !== undefined) {
       out.push({ name: 'edit-link', start, end });
     } else if (p.tag) {
       const active = !!query?.tags.some((t) => p.tag!.startsWith(t));

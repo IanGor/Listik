@@ -635,7 +635,7 @@ test('tapping blank space finishes editing and makes an internal link usable', a
   await expect(page.locator('.crumb.current')).toHaveText('Раздел');
 });
 
-test('pasting an address replaces the selected text and leaves the address visible', async ({ page }) => {
+test('pasting an address over selected text creates a clickable Markdown link, and manual Markdown or bare URLs open in browser', async ({ page }) => {
   await page.goto('/?db=minimal-editing&empty');
   const text = page.locator('.row .text');
   await text.tap();
@@ -644,9 +644,43 @@ test('pasting an address replaces the selected text and leaves the address visib
   await editor.press('ControlOrMeta+A');
   const address = 'https://example.com/listik';
   await pasteText(editor, address);
-  await expect(editor).toHaveText(address);
+  await expect(editor).toHaveText(`[Старый адрес](${address})`);
   await editor.press('Escape');
-  await expect(text).toHaveText(address, { useInnerText: true });
+
+  const pastedLink = text.locator('a.url');
+  await expect(pastedLink).toHaveText('Старый адрес');
+  await expect(pastedLink).toHaveAttribute('href', address);
+  await expect(pastedLink).toHaveAttribute('target', '_blank');
+  await expect(pastedLink).toHaveAttribute('rel', /noopener/);
+
+  // Manual Markdown link and bare URL also render as clickable links.
+  const textBox = (await text.boundingBox())!;
+  await text.click({ position: { x: textBox.width - 4, y: textBox.height / 2 } });
+  await page.locator('.row .text[contenteditable]').fill('[Документация](https://example.com/docs) и https://example.org');
+  await page.locator('.row .text[contenteditable]').press('Escape');
+  const links = text.locator('a.url');
+  await expect(links).toHaveCount(2);
+  await expect(links.nth(0)).toHaveText('Документация');
+  await expect(links.nth(0)).toHaveAttribute('href', 'https://example.com/docs');
+  await expect(links.nth(1)).toHaveText('https://example.org');
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://example.org');
+
+  // Branch heading also supports clickable links and pasting a URL over selected text.
+  await page.locator('.row .bullet').first().click();
+  const title = page.locator('.minimal-branch-title');
+  const titleLinks = title.locator('a.url');
+  await expect(titleLinks).toHaveCount(2);
+  await expect(titleLinks.first()).toHaveAttribute('href', 'https://example.com/docs');
+  const titleBox = (await title.boundingBox())!;
+  await title.click({ position: { x: titleBox.width - 4, y: titleBox.height / 2 } });
+  const titleEditor = page.getByRole('textbox', { name: 'Заголовок ветки' });
+  await titleEditor.fill('Мой проект');
+  await titleEditor.press('ControlOrMeta+A');
+  await pasteText(titleEditor, 'https://example.com/proj');
+  await expect(titleEditor).toHaveText('[Мой проект](https://example.com/proj)');
+  await titleEditor.press('Enter');
+  await expect(page.locator('.minimal-branch-title a.url')).toHaveText('Мой проект');
+  await expect(page.locator('.minimal-branch-title a.url')).toHaveAttribute('href', 'https://example.com/proj');
 });
 
 test('pasting an indented list preserves its structure', async ({ page }) => {

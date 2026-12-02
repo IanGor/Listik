@@ -56,10 +56,10 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
         const plain = p.hit ? <mark>{p.text}</mark> : p.text;
         const inner = p.link !== undefined
           ? <span class="link" data-link={p.link}>{plain}</span>
-          : props.minimal ? (p.tag ? <span class="tag" classList={{ 'tag-at': p.tag.startsWith('@'), active: !!props.query?.tags.some((t) => p.tag!.startsWith(t)) }} data-tag={p.tag}>{plain}</span> : plain)
           : p.url !== undefined
             // Opens in the browser (another tab; the system browser from the installed app).
             ? <a class="url" href={p.url} target="_blank" rel="noopener noreferrer">{plain}</a>
+          : props.minimal ? (p.tag ? <span class="tag" classList={{ 'tag-at': p.tag.startsWith('@'), active: !!props.query?.tags.some((t) => p.tag!.startsWith(t)) }} data-tag={p.tag}>{plain}</span> : plain)
             : p.tag
             ? <span
                 class="tag"
@@ -691,8 +691,8 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
       if (lines) return o.run((ctx) => cmd.insertText(ctx, id, start, end, [lines]));
     }
     const pasted = clipboard.getData('text/plain');
-    // The legacy editor turns an address pasted over selected words into a link.
-    const link = !props.minimal && start < end ? linkOver(el.textContent ?? '', start, end, pasted) : null;
+    // An address pasted over selected words becomes a Markdown link `[words](address)`.
+    const link = start < end ? linkOver(el.textContent ?? '', start, end, pasted) : null;
     if (link) o.run((ctx) => cmd.insertText(ctx, id, start, end, [link]));
     // Several lines: an indented list (Markdown, Workflowy, plain) becomes a tree.
     else if (/[\r\n]/.test(pasted)) o.run((ctx) => cmd.insertTrees(ctx, id, start, end, parseIndented(pasted)));

@@ -327,6 +327,7 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId }) {
   const onMouseDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
+    if (target.closest('a.url')) return;
     const tag = target.closest<HTMLElement>('[data-tag]')?.dataset.tag;
     if (tag) {
       e.preventDefault();
@@ -431,6 +432,7 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
       role="textbox"
       aria-label="Заголовок ветки"
       onInput={onInput}
+      onPaste={(e) => pasteLink(e, el)}
       onKeyDown={onKeyDown}
       onBlur={props.onDone}
     />

@@ -64,4 +64,13 @@ describe('live edit highlights', () => {
       ['edit-tag-at', '@home'],
     ]);
   });
+
+  it('marks Markdown web links and bare URLs with dimmed syntax markers', () => {
+    expect(slice('[Документация](https://example.com) и https://listik.app')).toEqual([
+      ['edit-marker', '['],
+      ['edit-link', 'Документация'],
+      ['edit-marker', '](https://example.com)'],
+      ['edit-link', 'https://listik.app'],
+    ]);
+  });
 });
