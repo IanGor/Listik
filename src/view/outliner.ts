@@ -1494,14 +1494,17 @@ export class Outliner {
     return deletedEntries(this.doc);
   }
 
-  /** Permanently empties all entries currently in the trash (synced to other devices). */
+  /** Permanently empties all entries currently in the trash (synced to other devices) and compacts local storage. */
   emptyTrash(): void {
     if (this.readOnly) return;
     let count = 0;
     this.scaffold(() => {
       count = purgeTrash(this.doc, Date.now() + 1);
     });
-    if (count) this.notify('Корзина очищена');
+    if (count) {
+      void this.persistence?.compact(true);
+      this.notify('Корзина очищена, база сжата');
+    }
   }
 
   /**
