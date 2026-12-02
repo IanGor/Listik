@@ -372,6 +372,10 @@ test('empty omnibox shows 5 to 10 favorites based on viewport height and switche
   await expect(dialog.locator('.omnibox-item')).toHaveCount(10);
   await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-title')).toHaveText('Глубокая ветка');
   await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-path')).toHaveText('Уровень 1 › Корень');
+  const activeBg = await dialog.locator('.omnibox-item.active').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const boxBg = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(activeBg).not.toBe(boxBg);
+  expect(activeBg).not.toBe('rgba(0, 0, 0, 0)');
 
   // Short viewport caps favorites to 5.
   await page.setViewportSize({ width: 1280, height: 500 });
