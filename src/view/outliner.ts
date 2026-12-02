@@ -19,7 +19,7 @@ import { PendingTasks } from '../model/tasks';
 import { TagIndex, isSecret, searchable, tagText } from '../model/tags';
 import { timeOfDay } from '../model/time';
 import { cleanTemplateTags, insertTemplate } from '../model/templates';
-import { deletedEntries, restoreDeleted, type Deleted } from '../model/trash';
+import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Backup } from '../persist/backup';
 import type { Persistence } from '../persist/idb';
@@ -1492,6 +1492,16 @@ export class Outliner {
   deleted(): Deleted[] {
     this.rowsVersion();
     return deletedEntries(this.doc);
+  }
+
+  /** Permanently empties all entries currently in the trash (synced to other devices). */
+  emptyTrash(): void {
+    if (this.readOnly) return;
+    let count = 0;
+    this.scaffold(() => {
+      count = purgeTrash(this.doc, Date.now() + 1);
+    });
+    if (count) this.notify('Корзина очищена');
   }
 
   /**

@@ -2681,11 +2681,36 @@ body.is-dragging * {
 }
 
 .trash-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0;
   padding: 8px 16px 10px;
   border-top: 1px solid var(--hairline);
   color: var(--muted);
   font-size: 12px;
+}
+
+.trash-empty-btn {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+:where(:root.mouse) .trash-empty-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.trash-empty-btn.confirm {
+  color: light-dark(#b42318, #f97066);
+  font-weight: 600;
 }
 
 @media (max-width: 960px) {

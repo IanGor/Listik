@@ -485,6 +485,19 @@ test('quick capture prepends to auto-created Inbox and Trash restores deleted ro
   await expect(trash).toContainText('Вторая мысль');
   await trash.getByRole('button', { name: 'Вернуть' }).first().click();
   await expect(page.locator('.row .text')).toHaveText(['Вторая мысль', 'Первая мысль']);
+
+  // Delete again and permanently empty Trash via two-click confirmation link.
+  await page.locator('.row').first().locator('.text').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  const emptyBtn = trash.locator('[data-action="Trash.empty"]');
+  await expect(emptyBtn).toHaveText('Очистить');
+  await emptyBtn.click();
+  await expect(emptyBtn).toHaveText('Точно очистить?');
+  await emptyBtn.click();
+  await expect(emptyBtn).toHaveCount(0);
+  await expect(trash).toContainText('Корзина пуста');
 });
 
 test('supports [[ and (( autocomplete, unresolved link brackets, equal mirror deletion, Ctrl+Shift+M move, and quiet refs popover', async ({ page }) => {

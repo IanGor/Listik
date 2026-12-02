@@ -48,9 +48,19 @@ function dayLabel(at: number, now: Date): string {
 export function Trash(props: { o: Outliner; onTyping?: (typing: boolean) => void }) {
   const o = props.o;
   const [query, setQuery] = createSignal('');
+  const [confirmEmpty, setConfirmEmpty] = createSignal(false);
+  let confirmTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearConfirm = () => {
+    if (confirmTimer) clearTimeout(confirmTimer);
+    confirmTimer = null;
+    setConfirmEmpty(false);
+  };
   // The filter has the keyboard (a phone hides the panel for any other typing).
   const typing = (on: boolean) => props.onTyping?.(on);
-  onCleanup(() => typing(false));
+  onCleanup(() => {
+    clearConfirm();
+    typing(false);
+  });
 
   const title = (id: NodeId) => plainText(o.doc.content(id).text).trim() || '…';
   // What is inside a deleted block hardly changes in the trash, and a block may be big: counted once.
@@ -193,7 +203,30 @@ export function Trash(props: { o: Outliner; onTyping?: (typing: boolean) => void
           </Show>
         </Show>
       </div>
-      <p class="trash-foot">Удалённое хранится {Math.round(TRASH_TTL / 86_400_000)} дней</p>
+      <div class="trash-foot">
+        <span>Удалённое хранится {Math.round(TRASH_TTL / 86_400_000)} дней</span>
+        <Show when={!o.readOnly && items().length > 0}>
+          <button
+            data-action="Trash.empty"
+            type="button"
+            class="trash-empty-btn"
+            classList={{ confirm: confirmEmpty() }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (!confirmEmpty()) {
+                setConfirmEmpty(true);
+                if (confirmTimer) clearTimeout(confirmTimer);
+                confirmTimer = setTimeout(() => setConfirmEmpty(false), 4000);
+                return;
+              }
+              clearConfirm();
+              o.emptyTrash();
+            }}
+          >
+            {confirmEmpty() ? 'Точно очистить?' : 'Очистить'}
+          </button>
+        </Show>
+      </div>
     </aside>
   );
 }
