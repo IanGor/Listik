@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as cmd from '../src/model/commands';
 import { checkInvariants } from '../src/model/invariants';
 import { TagIndex } from '../src/model/tags';
-import { asksTemplate, cleanTemplateTags, findTemplates, insertTemplate, matchTemplates, templateTitle, templateTree } from '../src/model/templates';
+import { asksTemplate, findTemplates, insertTemplate, matchTemplates, templateTitle, templateTree } from '../src/model/templates';
 import { dump, setup } from './helpers';
 
 const lines = [
@@ -99,18 +99,5 @@ describe('templates', () => {
     run(() => doc.apply({ t: 'setText', id: 'место', from: 'место', to: 'а /template' }));
     expect(run(() => insertTemplate(ctx, 'место', 'Пусто #template', 2, 11))).toBeNull();
     expect(dump(doc)).toEqual(['Пусто #template', 'а ']);
-  });
-
-  it('cleanTemplateTags replaces #template with plain template across the outline without touching other tags', () => {
-    const { doc } = setup([
-      'Старая #template запись',
-      '  #Template в начале',
-      '  Обычный #template-v2 тег',
-    ]);
-    const fixes = cleanTemplateTags(doc);
-    expect(fixes.map((f) => f.to)).toEqual([
-      'Старая template запись',
-      'template в начале',
-    ]);
   });
 });

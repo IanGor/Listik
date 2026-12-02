@@ -13,7 +13,7 @@ import { VisibleRows, contextOf, keepSet, nodeOf, type RowKey } from '../model/r
 import { TextIndex, findMatches, isEmptyQuery, parseQuery, type Query } from '../model/search';
 import { TagIndex, searchable, tagText } from '../model/tags';
 import { timeOfDay } from '../model/time';
-import { cleanTemplateTags, insertTemplate } from '../model/templates';
+import { insertTemplate } from '../model/templates';
 import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Persistence } from '../persist/idb';
@@ -616,30 +616,6 @@ export class Outliner {
       });
     };
     if (this.readOnly) return;
-    if (this.syncing() && !this.synced) this.afterSync.push(run);
-    else run();
-  }
-
-  /**
-   * Once per existing document on this device: replaces legacy `#template`
-   * tags with plain `template` so old notes are not treated as slash-templates.
-   */
-  cleanOldTemplateTags(name: string, fresh = false): void {
-    const key = `listik-template-tags-cleaned:${name}`;
-    if (this.readOnly || readSetting(key)) return;
-    if (fresh) {
-      writeSetting(key, '1');
-      return;
-    }
-    const run = () => {
-      const fixes = cleanTemplateTags(this.doc);
-      if (fixes.length) {
-        this.scaffold((ctx) => {
-          for (const { id, field, to } of fixes) (field === 'text' ? setText : setNote)(ctx, id, to);
-        });
-      }
-      writeSetting(key, '1');
-    };
     if (this.syncing() && !this.synced) this.afterSync.push(run);
     else run();
   }

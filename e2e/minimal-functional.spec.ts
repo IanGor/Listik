@@ -581,20 +581,17 @@ test('supports [[ and (( autocomplete, unresolved link brackets, equal mirror de
   await expect(page.locator('.row .text')).toContainText(['Задача 1']);
 });
 
-test('slash command inserts subtree of any #template node in minimal UI', async ({ page }) => {
-  await page.goto('/?db=minimal-templates&empty');
-  const firstRow = page.locator('.row').first();
-  await firstRow.locator('.text').click();
-  await page.keyboard.type('Встреча #template');
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('Повестка');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('Итоги');
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Shift+Tab');
+test('stored #template survives opening and reload and can be inserted via slash command', async ({ page }) => {
+  const lines = ['Встреча #template', '  Повестка', '  Итоги', 'Место для шаблона'];
+  await openStoredOutline(page, 'minimal-templates', { lines });
+  const rows = page.locator('.row .text');
+  const expected = lines.map((line) => line.trimStart());
+  await expect(rows).toHaveText(expected);
+  await page.reload();
+  await expect(rows).toHaveText(expected);
 
-  // Invoke template via `/` on a fresh row.
+  await rows.last().click();
+  await page.keyboard.press('Control+a');
   await page.keyboard.type('/встр');
   const suggest = page.locator('.suggest');
   await expect(suggest).toBeVisible();
@@ -602,7 +599,7 @@ test('slash command inserts subtree of any #template node in minimal UI', async 
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
 
-  await expect(page.locator('.row .text')).toHaveText([
+  await expect(rows).toHaveText([
     'Встреча #template',
     'Повестка',
     'Итоги',

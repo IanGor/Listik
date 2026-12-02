@@ -109,22 +109,3 @@ export const asksTemplate = (query: string) => {
   const q = query.toLowerCase();
   return (q.length >= 2 && TEMPLATE_TAG.startsWith(q)) || q.startsWith(TEMPLATE_TAG);
 };
-
-/** One-time cleanup: replaces legacy `#template` tags with plain `template` across the whole outline. */
-export function cleanTemplateTags(doc: Doc): { id: NodeId; field: 'text' | 'note'; to: string }[] {
-  const out: { id: NodeId; field: 'text' | 'note'; to: string }[] = [];
-  doc.walk(doc.root, (n) => {
-    if (n.id === doc.root || n.mirrorOf) return;
-    if (TAG_TEXT.test(n.text)) {
-      TAG_TEXT.lastIndex = 0;
-      out.push({ id: n.id, field: 'text', to: n.text.replace(TAG_TEXT, '$1template') });
-    }
-    TAG_TEXT.lastIndex = 0;
-    if (n.note && TAG_TEXT.test(n.note)) {
-      TAG_TEXT.lastIndex = 0;
-      out.push({ id: n.id, field: 'note', to: n.note.replace(TAG_TEXT, '$1template') });
-    }
-    TAG_TEXT.lastIndex = 0;
-  });
-  return out;
-}
