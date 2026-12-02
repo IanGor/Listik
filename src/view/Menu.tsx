@@ -47,7 +47,13 @@ const time = (t?: number) => (t ? new Date(t).toLocaleTimeString('ru-RU', { hour
  * text settings and sync. Its button carries a dot while changes wait for the
  * server or the connection is lost.
  */
-export function DocumentMenu(props: { o: Outliner; minimal?: boolean; toggleView?: () => void }) {
+export function DocumentMenu(props: {
+  o: Outliner;
+  minimal?: boolean;
+  toggleView?: () => void;
+  onAttachFile?: () => void;
+  onConfigureDrive?: () => void;
+}) {
   const o = props.o;
   const split = useContext(SplitContext);
   const [open, setOpen] = createSignal(false);
@@ -165,6 +171,34 @@ export function DocumentMenu(props: { o: Outliner; minimal?: boolean; toggleView
                 Записать в Inbox
                 <span class="hint">{MOD}+Shift+Space</span>
                 <WriteIcon />
+              </button>
+            </Show>
+            <Show when={!o.readOnly && props.onAttachFile}>
+              <button
+                type="button"
+                role="menuitem"
+                data-action="minimal.attach-file"
+                onClick={() => {
+                  close();
+                  props.onAttachFile?.();
+                }}
+              >
+                Прикрепить файл…
+                <OPEN />
+              </button>
+            </Show>
+            <Show when={!o.readOnly && props.onConfigureDrive}>
+              <button
+                type="button"
+                role="menuitem"
+                data-action="minimal.gdrive"
+                onClick={() => {
+                  close();
+                  props.onConfigureDrive?.();
+                }}
+              >
+                Google Диск…
+                <CLOUD />
               </button>
             </Show>
             <button

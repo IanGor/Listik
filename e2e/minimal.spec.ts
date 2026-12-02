@@ -44,7 +44,7 @@ test('default view, empty branch, keyboard and view preference round trip', asyn
   await expect(page.locator('.row-menu')).toHaveCount(0);
 
   await openMenu();
-  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Корзина', legacy]);
+  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Прикрепить файл…', 'Google Диск…', 'Корзина', legacy]);
   await expect(page.getByRole('menuitemcheckbox', { name: /Скрыть выполненные/ })).toBeVisible();
   await page.getByRole('menuitem', { name: legacy }).click();
   await expect(page.locator('.navigation-sidebar')).toHaveCount(1);

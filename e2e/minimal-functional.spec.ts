@@ -589,6 +589,38 @@ test('slash command inserts subtree of any #template node in minimal UI', async 
   ]);
 });
 
+test('dropping a file uploads it via Google Drive hook and inserts a clickable Markdown link, and Drive settings persist', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-gdrive-drop', {
+    lines: ['Спецификация'],
+  });
+
+  // Configure Google Drive Client ID from the menu and verify it persists.
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await page.getByRole('menuitem', { name: 'Google Диск…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Настройка Google Диска' });
+  await dialog.getByRole('textbox', { name: 'Google OAuth Client ID' }).fill('test-client.apps.googleusercontent.com');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('listik-gdrive-client-id'))).toBe('test-client.apps.googleusercontent.com');
+
+  // Mock the browser upload endpoint and drop a file onto the row.
+  await page.evaluate(() => {
+    (window as unknown as { __listikDriveUpload: (f: File) => Promise<{ id: string; name: string; url: string }> }).__listikDriveUpload = async (file: File) => ({
+      id: 'drive-123',
+      name: file.name,
+      url: 'https://drive.google.com/file/d/drive-123/view',
+    });
+    const row = document.querySelector('.row')!;
+    const dt = new DataTransfer();
+    dt.items.add(new File(['hello'], 'Spec_Q3.pdf', { type: 'application/pdf' }));
+    row.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+
+  const link = page.locator('.row .text a.url');
+  await expect(link).toHaveText('Spec_Q3.pdf');
+  await expect(link).toHaveAttribute('href', 'https://drive.google.com/file/d/drive-123/view');
+});
+
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
   await openStoredOutline(page, 'minimal-unresolved-link', {
     lines: ['📥 Inbox', 'Ссылка на [[Несуществующий пункт]]'],

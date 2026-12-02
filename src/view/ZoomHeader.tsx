@@ -87,6 +87,8 @@ export function Crumbs(props: {
   onToggleNav?: () => void;
   navId?: string;
   onOpenSearch?: () => void;
+  onAttachFile?: () => void;
+  onConfigureDrive?: () => void;
 }) {
   const o = props.o;
   let nav!: HTMLElement;
@@ -271,7 +273,7 @@ export function Crumbs(props: {
           </svg>
         </button>
       </Show>
-      <Show when={props.navigation}><DocumentMenu o={o} minimal={props.minimal} toggleView={props.toggleView} /></Show>
+      <Show when={props.navigation}><DocumentMenu o={o} minimal={props.minimal} toggleView={props.toggleView} onAttachFile={props.onAttachFile} onConfigureDrive={props.onConfigureDrive} /></Show>
     </div>
   );
 }

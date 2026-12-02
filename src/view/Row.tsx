@@ -42,6 +42,8 @@ interface RowProps {
   onHighlightContextMenu?: (req: HighlightMenuRequest) => void;
   /** Minimal UI: clicking the quiet `↗ N` badge opens the node's references popover. */
   onOpenRefs?: (req: RefPopoverRequest) => void;
+  /** Minimal UI: pasting a file/screenshot uploads it to Google Drive and inserts `[name](url)`. */
+  onAttachFiles?: (files: File[], rowId: RowKey, range: [number, number]) => void;
 }
 
 const inNote = (f: FocusRequest | null) => !!f && 'note' in f && !!f.note;
@@ -441,7 +443,7 @@ export function Row(props: RowProps) {
             </div>
           }
         >
-          <Editable o={o} id={id} minimal={props.minimal} onMouseDown={props.minimal ? onEditableMouseDown : undefined} />
+          <Editable o={o} id={id} minimal={props.minimal} onMouseDown={props.minimal ? onEditableMouseDown : undefined} onAttachFiles={props.onAttachFiles} />
         </Show>
         <Show when={project()}>
           {(p) => <button data-action="Row.2" type="button" class="task-project" onMouseDown={(e) => e.preventDefault()} onClick={() => o.zoomTo(p())} title="Открыть проект">Проект: {projectName()}</button>}
@@ -601,7 +603,7 @@ function placeCaret(el: HTMLElement, f: FocusRequest): void {
  * written into the DOM. The element holds plain text, plus a placeholder
  * break when needed to make the final empty line editable.
  */
-function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDown?: (e: MouseEvent) => void }) {
+function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDown?: (e: MouseEvent) => void; onAttachFiles?: (files: File[], rowId: RowKey, range: [number, number]) => void }) {
   const o = props.o;
   const id = props.id;
   const nid = nodeOf(id);
@@ -698,6 +700,10 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
     e.preventDefault();
     const [start, end] = selectionIn(el) ?? [0, 0];
     if (props.minimal) {
+      if (props.onAttachFiles && clipboard.files.length > 0 && !clipboard.getData('text/plain')) {
+        props.onAttachFiles(Array.from(clipboard.files), id, [start, end]);
+        return;
+      }
       const bullets = readBullets(clipboard);
       if (bullets) {
         const parent = o.doc.get(nid).parent!;

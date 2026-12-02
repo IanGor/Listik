@@ -4217,6 +4217,11 @@ body.is-dragging * {
   box-sizing: border-box;
 }
 
+.minimal-outline .scroller.file-drop {
+  box-shadow: inset 0 0 0 2px var(--primary);
+  background: color-mix(in srgb, var(--primary) 5%, var(--canvas));
+}
+
 .minimal-outline .scroller[role="button"] { cursor: text; }
 
 .minimal-outline .minimal-zoomhead {
@@ -5080,6 +5085,74 @@ body.is-dragging * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.minimal-outline .minimal-drive-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  padding: 18px;
+  border: 1px solid var(--material-border);
+  border-radius: 14px;
+  background: var(--popover-solid);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-ui);
+}
+
+.minimal-outline .minimal-drive-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.minimal-outline .minimal-drive-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.minimal-outline .minimal-drive-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--material-border);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 13px;
+  outline: none;
+}
+
+.minimal-outline .minimal-drive-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.minimal-outline .minimal-drive-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.minimal-outline .minimal-drive-btn {
+  padding: 7px 14px;
+  border: 1px solid var(--material-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.minimal-outline .minimal-drive-btn.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 500;
 }
 
 .minimal-outline .omnibox-main {

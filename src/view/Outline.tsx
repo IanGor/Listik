@@ -5,10 +5,11 @@ import { Sidebar } from './Sidebar';
 import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
 import { RefPopover, type RefPopoverRequest } from './MinimalRefs';
+import { formatDriveLink, pickAnyFiles, readDriveClientId, uploadToGoogleDrive, writeDriveClientId } from './gdrive';
 import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import { appendChild } from '../model/commands';
+import { appendChild, appendTrees, insertText } from '../model/commands';
 import { nodeOf, type RowKey } from '../model/rows';
 import { Backlinks } from './Backlinks';
 import { phone, touch, touchCapable } from './screen';
@@ -102,6 +103,59 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
   const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
   const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
   const [refPop, setRefPop] = createSignal<RefPopoverRequest | null>(null);
+  const [fileDrop, setFileDrop] = createSignal(false);
+  const [driveConfigOpen, setDriveConfigOpen] = createSignal(false);
+  const [driveClientDraft, setDriveClientDraft] = createSignal('');
+  const openDriveConfig = () => {
+    setDriveClientDraft(readDriveClientId());
+    setDriveConfigOpen(true);
+  };
+  const attachFiles = async (files: File[], targetRow?: RowKey, range?: [number, number]) => {
+    if (!props.minimal || o.readOnly || !files.length) return;
+    let row = targetRow;
+    let at = range;
+    for (const file of files) {
+      o.notify(`Загрузка «${file.name || 'файл'}» на Google Диск…`);
+      try {
+        const uploaded = await uploadToGoogleDrive(file);
+        const link = formatDriveLink(uploaded.name, uploaded.url);
+        if (row && o.rows.indexOf(row) >= 0) {
+          const currentText = o.contentOf(row).text;
+          if (at) {
+            const [s, e] = at;
+            o.run((ctx) => insertText(ctx, row!, s, e, [link]));
+            at = [s + link.length, s + link.length];
+          } else {
+            const sep = currentText && !/\s$/.test(currentText) ? ' ' : '';
+            const end = currentText.length;
+            o.run((ctx) => {
+              insertText(ctx, row!, end, end, [sep + link]);
+            });
+          }
+        } else {
+          o.run((ctx) => {
+            appendTrees(ctx, o.rows.top, [{ text: link, children: [] }]);
+          });
+        }
+        o.notify(`Файл «${uploaded.name}» загружен на Google Диск`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'NO_CLIENT_ID') {
+          o.notify('Укажите Google Client ID для загрузки файлов', { label: 'Настроить', run: () => { o.hideToast(); openDriveConfig(); } });
+          return;
+        }
+        o.notify(msg);
+        return;
+      }
+    }
+  };
+  const attachFromPicker = async () => {
+    const f = o.focus();
+    const row = f ? f.id : undefined;
+    const range: [number, number] | undefined = f && 'caret' in f ? [f.caret, f.caret] : undefined;
+    const files = await pickAnyFiles();
+    if (files.length) void attachFiles(files, row, range);
+  };
   const [hlMenu, setHlMenu] = createSignal<HighlightMenuRequest | null>(null);
   createEffect(() => {
     if (!hlMenu()) return;
@@ -654,7 +708,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
       </Show>
       <Show when={props.minimal}>
         <header class="minimal-topbar">
-          <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} navOpen={minimalNavOpen()} onToggleNav={toggleMinimalNav} navId={navigationId} onOpenSearch={() => openOmnibox(o.query())} />
+          <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} navOpen={minimalNavOpen()} onToggleNav={toggleMinimalNav} navId={navigationId} onOpenSearch={() => openOmnibox(o.query())} onAttachFile={() => void attachFromPicker()} onConfigureDrive={openDriveConfig} />
         </header>
       </Show>
       <div class="workspace">
@@ -675,9 +729,29 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               <Crumbs o={o} scrolled={scrollTop() > 0} navigation minimal={props.minimal} toggleView={props.toggleView} />
             </header>
           </Show>
-          <div ref={scroller} class="scroller" classList={{ 'on-guide': !props.minimal && !!hotGuide() }}
+          <div ref={scroller} class="scroller" classList={{ 'on-guide': !props.minimal && !!hotGuide(), 'file-drop': !!props.minimal && fileDrop() }}
             role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
             aria-label={emptyEditable() ? 'Новый пункт' : undefined}
+            onDragOver={(e) => {
+              if (!props.minimal || o.readOnly || !e.dataTransfer?.types.includes('Files')) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              if (!fileDrop()) setFileDrop(true);
+            }}
+            onDragLeave={(e) => {
+              if (!props.minimal || !fileDrop()) return;
+              if (e.relatedTarget instanceof Node && scroller.contains(e.relatedTarget)) return;
+              setFileDrop(false);
+            }}
+            onDrop={(e) => {
+              if (!props.minimal || o.readOnly) return;
+              const files = Array.from(e.dataTransfer?.files ?? []);
+              if (!files.length) return;
+              e.preventDefault();
+              setFileDrop(false);
+              const rowId = (e.target instanceof Element ? e.target.closest<HTMLElement>('.row')?.dataset.id : undefined) as RowKey | undefined;
+              void attachFiles(files, rowId);
+            }}
             onClick={(e) => {
               if (!props.minimal || (e.target !== scroller && e.target !== spacer)) return;
               if (emptyEditable()) addBullet();
@@ -732,7 +806,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
               </Show>
               <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                 <For each={ids()}>
-                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} onOpenRefs={props.minimal ? setRefPop : undefined} />}
+                  {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} onOpenRefs={props.minimal ? setRefPop : undefined} onAttachFiles={props.minimal ? (files, rowId, range) => void attachFiles(files, rowId, range) : undefined} />}
                 </For>
               </div>
               <Show when={emptyEditable()}>
@@ -823,6 +897,41 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         <Show when={props.minimal}>
           <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
           <RefPopover o={o} request={refPop()} onClose={() => setRefPop(null)} />
+          <Show when={driveConfigOpen()}>
+            <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDriveConfigOpen(false); }}>
+              <form
+                class="minimal-drive-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Настройка Google Диска"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  writeDriveClientId(driveClientDraft());
+                  setDriveConfigOpen(false);
+                  o.notify(driveClientDraft().trim() ? 'Google Client ID сохранён' : 'Google Client ID очищен');
+                }}
+              >
+                <div class="minimal-drive-title">Google Диск</div>
+                <p class="minimal-drive-desc">
+                  Файлы загружаются приватно в папку <code>Listik</code> на вашем Диске, а в текст вставляется ссылка <code>[имя](url)</code>.
+                </p>
+                <input
+                  type="text"
+                  class="minimal-drive-input"
+                  value={driveClientDraft()}
+                  placeholder="OAuth Client ID (…apps.googleusercontent.com)"
+                  aria-label="Google OAuth Client ID"
+                  autofocus
+                  onInput={(e) => setDriveClientDraft(e.currentTarget.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDriveConfigOpen(false); } }}
+                />
+                <div class="minimal-drive-actions">
+                  <button type="button" class="minimal-drive-btn" onClick={() => setDriveConfigOpen(false)}>Отмена</button>
+                  <button type="submit" class="minimal-drive-btn primary">Сохранить</button>
+                </div>
+              </form>
+            </div>
+          </Show>
           <Show when={hlMenu()}>
             {(m) => {
               const swatches: { color: HighlightColor; label: string }[] = [
