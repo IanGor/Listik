@@ -34,6 +34,7 @@ jobs:
       - run: npm run build
         env:
           BASE: /Listik/
+          VITE_GOOGLE_CLIENT_ID: 788257603277-ahcnkaccnjjj3uqapreo0576bhpvji29.apps.googleusercontent.com
       - uses: actions/configure-pages@v5
         with:
           enablement: true

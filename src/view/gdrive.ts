@@ -39,9 +39,11 @@ declare global {
 let cachedToken: { value: string; expiresAt: number } | null = null;
 let gisPromise: Promise<void> | null = null;
 
+const DEFAULT_CLIENT_ID = '788257603277-ahcnkaccnjjj3uqapreo0576bhpvji29.apps.googleusercontent.com';
+
 function defaultClientId(): string {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  return (env?.VITE_GOOGLE_CLIENT_ID ?? '').trim();
+  return (env?.VITE_GOOGLE_CLIENT_ID ?? DEFAULT_CLIENT_ID).trim();
 }
 
 export function readDriveClientId(): string {
