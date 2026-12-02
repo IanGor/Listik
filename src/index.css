@@ -3904,7 +3904,7 @@ body.is-dragging * {
   flex: none;
   align-items: center;
   width: 100%;
-  min-height: 48px;
+  min-height: 52px;
   background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
 }
@@ -3916,11 +3916,11 @@ body.is-dragging * {
 
 .minimal-outline .crumbbar {
   max-width: none;
-  min-height: 48px;
-  gap: 2px;
-  padding-block: 2px;
+  min-height: 52px;
+  gap: 4px;
+  padding-block: 4px;
   /* Leave the leading slot for iPadOS window controls in the same row. */
-  padding-inline: calc(4px + var(--controls-left, 0px)) 6px;
+  padding-inline: calc(12px + var(--controls-left, 0px)) 14px;
   background: var(--canvas);
 }
 
@@ -3941,6 +3941,7 @@ body.is-dragging * {
 @media (max-width: 480px) {
   .minimal-outline .crumbbar {
     --header-action: 36px;
+    padding-inline: calc(8px + var(--controls-left, 0px)) 10px;
   }
 }
 
@@ -4211,21 +4212,27 @@ body.is-dragging * {
   pointer-events: none;
 }
 
+.minimal-outline .scroller {
+  padding: 12px 28px 0;
+  box-sizing: border-box;
+}
+
 .minimal-outline .scroller[role="button"] { cursor: text; }
 
 .minimal-outline .minimal-zoomhead {
-  padding: 10px 0 14px;
+  padding: 20px 0 18px;
 }
 
 @media (max-width: 767px) {
-  .minimal-outline .minimal-zoomhead { left: 20px; right: 12px; }
+  .minimal-outline .scroller { padding: 6px 6px 0; }
+  .minimal-outline .minimal-zoomhead { left: 20px; right: 12px; padding: 12px 0 14px; }
 }
 
 .minimal-outline .minimal-branch-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 2px 0 10px;
+  gap: 10px;
+  padding: 0 0 8px;
 }
 
 .minimal-outline .minimal-branch-title-wrap {
@@ -4236,10 +4243,10 @@ body.is-dragging * {
 .minimal-outline .minimal-branch-title {
   margin: 0;
   font-family: var(--font-text);
-  font-size: calc(23px * var(--text-scale));
+  font-size: calc(26px * var(--text-scale));
   font-weight: 700;
-  line-height: 1.28;
-  letter-spacing: -0.015em;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
   color: var(--text);
   overflow-wrap: anywhere;
   cursor: text;
@@ -4331,11 +4338,11 @@ body.is-dragging * {
   display: none;
   flex: none;
   flex-direction: column;
-  width: 280px;
+  width: 288px;
   min-width: 220px;
   max-width: 340px;
   min-height: 0;
-  background: var(--canvas);
+  background: var(--surface);
   border-right: 1px solid var(--hairline);
   font-family: var(--font-ui);
 }
@@ -4346,16 +4353,16 @@ body.is-dragging * {
 
 .minimal-outline .minimal-nav.overlay {
   position: fixed;
-  inset: calc(env(safe-area-inset-top) + 48px) auto env(safe-area-inset-bottom) 0;
+  inset: calc(env(safe-area-inset-top) + 52px) auto env(safe-area-inset-bottom) 0;
   z-index: 40;
-  width: min(300px, 84vw);
+  width: min(304px, 84vw);
   max-width: none;
   box-shadow: var(--shadow-pop);
 }
 
 .minimal-outline .minimal-nav-backdrop {
   position: fixed;
-  inset: calc(env(safe-area-inset-top) + 48px) 0 0 0;
+  inset: calc(env(safe-area-inset-top) + 52px) 0 0 0;
   z-index: 35;
   background: light-dark(rgb(25 24 21 / .22), rgb(0 0 0 / .48));
 }
@@ -4365,12 +4372,12 @@ body.is-dragging * {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 10px 8px 24px;
+  padding: 16px 14px 28px;
   overflow-y: auto;
 }
 
 .minimal-outline .minimal-favs-head {
-  padding: 0 8px 6px;
+  padding: 0 8px 8px;
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -4389,7 +4396,7 @@ body.is-dragging * {
 .minimal-outline .minimal-favs-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .minimal-outline .minimal-fav-item {
@@ -4481,9 +4488,14 @@ body.is-dragging * {
 
 /* --- Minimal Sidebar Calendar ------------------------------------------- */
 
+:where(:root.mouse) .minimal-outline .minimal-nav :is(.minimal-cal-toggle, .minimal-cal-today, .minimal-cal-step, .minimal-cal-day, .minimal-cal-week):not(.is-active):hover,
+:where(:root.mouse) .minimal-outline .minimal-nav .minimal-fav-item:not(.active):hover {
+  background: var(--surface-2);
+}
+
 .minimal-outline .minimal-cal {
   flex: none;
-  padding: 6px 8px 8px;
+  padding: 14px 14px 14px;
   border-bottom: 1px solid var(--hairline);
   color: var(--text);
 }
@@ -4578,7 +4590,7 @@ body.is-dragging * {
 
 .minimal-outline .minimal-cal-grid {
   width: 100%;
-  margin-top: 4px;
+  margin-top: 8px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 12px;
@@ -4766,7 +4778,7 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -4834,11 +4846,11 @@ body.is-dragging * {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
 }
 
 .minimal-outline .omnibox-section {
-  padding: 6px 10px 4px;
+  padding: 6px 12px 4px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -4850,7 +4862,7 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-radius: 8px;
   cursor: pointer;
 }
