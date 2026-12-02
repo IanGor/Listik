@@ -44,7 +44,8 @@ test('default view, empty branch, keyboard and view preference round trip', asyn
   await expect(page.locator('.row-menu')).toHaveCount(0);
 
   await openMenu();
-  await expect(page.getByRole('menuitem')).toHaveText([legacy]);
+  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Корзина', legacy]);
+  await expect(page.getByRole('menuitemcheckbox', { name: /Скрыть выполненные/ })).toBeVisible();
   await page.getByRole('menuitem', { name: legacy }).click();
   await expect(page.locator('.navigation-sidebar')).toHaveCount(1);
   await expect(page.locator('.crumb.current')).toHaveText('Ветка');
@@ -141,7 +142,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(trigger).toHaveCSS('outline-width', '2px');
   await page.keyboard.press('Enter');
   const popup = page.getByRole('menu');
-  await expect(popup.getByRole('menuitem', { name: legacy })).toBeFocused();
+  await expect(popup.getByRole('menuitem').first()).toBeFocused();
   const box = (await popup.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(18);
   expect(box.x + box.width).toBeLessThanOrEqual(320 - 24);

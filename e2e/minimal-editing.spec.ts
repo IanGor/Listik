@@ -339,7 +339,7 @@ test.describe('tablet software keyboard', () => {
       (buttons) => buttons.map((button) => button.getAttribute('aria-label')),
     )).toEqual([
       'Отменить', 'Повторить', 'Вынести', 'Вложить', 'Задача', 'Жирный', 'Курсив', 'Маркер',
-      'Тег', 'Тег @', 'Вверх', 'Вниз', 'Выделить', 'Копировать', 'Вырезать',
+      'Тег', 'Тег @', 'Время', 'Вверх', 'Вниз', 'Выделить', 'Копировать', 'Вырезать',
     ]);
 
     await toolbar.getByRole('button', { name: 'Отменить' }).tap();
