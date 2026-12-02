@@ -535,6 +535,15 @@ test('supports [[ and (( autocomplete, unresolved link brackets, equal mirror de
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
 
+  // The target's counter follows the mention while its source is still being edited.
+  await draftRow.locator('.text').click({ position: { x: 4, y: 8 } });
+  const draftEditor = draftRow.locator('.text[contenteditable]');
+  await draftEditor.fill('Черновик [[Нет такой]]');
+  await expect(alphaBadge).toHaveCount(0);
+  await draftEditor.fill('Черновик [[Нет такой]] [[Проект Альфа]]');
+  await expect(alphaBadge).toContainText('1');
+  await draftEditor.press('Escape');
+
   // 2. Create a mirror via (( inside Проект Бета, verify ↗ 2 (1 mirror copy + 1 backlink) and equal deletion.
   await page.locator('.row', { hasText: 'Проект Бета' }).first().locator('.bullet').click();
   await page.locator('.row', { hasText: 'Черновик' }).locator('.text').click({ position: { x: 4, y: 8 } });

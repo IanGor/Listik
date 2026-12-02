@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { tokenBefore } from '../src/model/complete';
 import { invert, type Doc } from '../src/model/doc';
 import { relink } from '../src/model/commands';
 import { VisibleRows } from '../src/model/rows';
 import { plainText } from '../src/model/format';
 import { backlinks, closesLink, compareOrder, findTargets, linkBefore, linkEnd, opensLink, resolveLink, titleOf } from '../src/model/links';
-import { TextIndex, decorate } from '../src/model/search';
+import { TextIndex, decorate, firstLine, normalize } from '../src/model/search';
 import type { NodeId } from '../src/model/types';
 import { build } from './helpers';
 
@@ -173,9 +173,11 @@ describe('backlinks', () => {
     const doc = build(['Пьер', 'Война', '  см. [[пьер]] тут', '  второй', 'Мир', '  [[Пьер]] и [[Война]]', 'Без ссылки']);
     doc.apply({ t: 'setNote', id: 'второй', from: '', to: 'а в заметке [[ПЬЕР]]' });
     const index = new TextIndex(doc);
+    const scan = vi.spyOn(index, 'entries');
     expect(backlinks(doc, index, 'Пьер')).toEqual(['  см. [[пьер]] тут'.trim(), 'второй', '[[Пьер]] и [[Война]]']);
     expect(backlinks(doc, index, 'Война')).toEqual(['[[Пьер]] и [[Война]]']);
     expect(backlinks(doc, index, 'Без ссылки')).toEqual([]);
+    expect(scan).not.toHaveBeenCalled();
     expect(linkEnd('см. [[пьер]] тут', 'Пьер')).toBe(12);
     expect(linkEnd('второй', 'Пьер')).toBe(-1);
   });
@@ -186,6 +188,63 @@ describe('backlinks', () => {
     const index = new TextIndex(doc);
     expect(backlinks(doc, index, 'Итоги')).toEqual(['[[Итоги]]']);
     expect(backlinks(doc, index, 'second')).toEqual([]);
+  });
+
+  it('matches a full scan through edits, subtree visibility, reordering and rollback', () => {
+    const doc = build(['**Ёлка**', 'Раздел', '  Источник', '  [[ Елка ]]', '  [[[ЕЛКА]]]', 'Ещё']);
+    add(doc, doc.root, 'duplicate', 'елка\nвторая строка');
+    add(doc, doc.root, 'mirror', '');
+    doc.apply({ t: 'setMirror', id: 'mirror', from: null, to: '**Ёлка**' });
+    const index = new TextIndex(doc);
+    const check = () => {
+      const entries = [...index.entries()];
+      const inOrder = (a: NodeId, b: NodeId) => compareOrder(doc, a, b);
+      for (const id of doc.nodes.keys()) {
+        const key = normalize(titleOf(doc.get(id).text));
+        if (!key || /[[\]\n]/.test(key)) continue;
+        const first = entries.filter(([, text]) => titleOf(firstLine(text)) === key)
+          .map(([candidate]) => candidate).sort(inOrder)[0];
+        const expected = first === id ? entries
+          .filter(([source, text]) => source !== id && text.includes(`[[${key}]]`))
+          .map(([source]) => source).sort(inOrder) : [];
+        expect(resolveLink(doc, index, key)).toBe(first ?? null);
+        expect(backlinks(doc, index, id)).toEqual(expected);
+      }
+    };
+    check();
+    doc.apply({ t: 'setNote', id: 'Источник', from: '', to: '[[Ёлка]] и [[Ёлка]]' });
+    check();
+    expect(backlinks(doc, index, '**Ёлка**')).toEqual(['Источник', '[[[ЕЛКА]]]']);
+    const hide = { t: 'setText', id: 'Раздел', from: 'Раздел', to: 'Раздел #secret' } as const;
+    doc.apply(hide);
+    check();
+    doc.apply(invert(hide));
+    check();
+
+    const root = doc.root;
+    const target = '**Ёлка**';
+    const move = {
+      t: 'move', id: target, from: { parent: root, order: doc.get(target).order },
+      to: { parent: root, order: doc.orderAt(root, doc.get(root).children.length) },
+    } as const;
+    doc.apply(move);
+    check();
+    expect(resolveLink(doc, index, 'Ёлка')).toBe('duplicate');
+    doc.apply(invert(move));
+    const trash = { ...move, to: { parent: 'trash', order: 'a0' } };
+    doc.apply(trash);
+    check();
+    doc.apply(invert(trash));
+    check();
+
+    expect(() => doc.transact(() => {
+      doc.apply({ t: 'setText', id: target, from: target, to: 'Сосна' });
+      doc.apply({ t: 'setNote', id: 'Источник', from: '[[Ёлка]] и [[Ёлка]]', to: '[[Сосна]]' });
+      check();
+      throw new Error('rollback');
+    })).toThrow('rollback');
+    check();
+    expect(backlinks(doc, index, target)).toEqual(['Источник', '[[[ЕЛКА]]]']);
   });
 });
 

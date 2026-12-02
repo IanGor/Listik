@@ -1,6 +1,6 @@
 import type { Doc } from './doc';
-import { LINK, LINK_RE, MARKER, formatFlags } from './format';
-import { normalize, type TextIndex } from './search';
+import { LINK_RE, titleOf } from './format';
+import { firstLine, normalize, type TextIndex } from './search';
 import { searchable } from './tags';
 import type { NodeId } from './types';
 
@@ -18,23 +18,10 @@ import type { NodeId } from './types';
  * (`Outliner.followLink`).
  */
 
-/** A bullet's text as a link names it: bold and italic markers dropped, a link's brackets kept, trimmed. */
-export function titleOf(text: string): string {
-  const flags = formatFlags(text);
-  if (!flags) return text.trim();
-  let out = '';
-  for (let i = 0; i < text.length; i++) if ((flags[i] & (MARKER | LINK)) !== MARKER) out += text[i];
-  return out.trim();
-}
+export { titleOf } from './format';
 
 /** Whether a title can stand inside `[[…]]`. */
 const linkable = (title: string) => title !== '' && !/[[\]\n]/.test(title);
-
-/** The bullet's own text out of TextIndex's normalized text + note. */
-const firstLine = (t: string) => {
-  const nl = t.indexOf('\n');
-  return nl < 0 ? t : t.slice(0, nl);
-};
 
 /** -1 if `a` comes before `b` in the outline (pre-order), 1 if after. */
 export function compareOrder(doc: Doc, a: NodeId, b: NodeId): number {
@@ -55,11 +42,12 @@ export function compareOrder(doc: Doc, a: NodeId, b: NodeId): number {
 /** The bullet a link leads to: the first one titled so; null if there is none. */
 export function resolveLink(doc: Doc, index: TextIndex, title: string): NodeId | null {
   const key = normalize(title.trim());
-  if (!key) return null;
+  return key ? firstTitled(doc, index, key) : null;
+}
+
+function firstTitled(doc: Doc, index: TextIndex, key: string): NodeId | null {
   let found: NodeId | null = null;
-  for (const [id, t] of index.entries()) {
-    const line = firstLine(t);
-    if (line.length < key.length || titleOf(line) !== key) continue;
+  for (const id of index.titled(key)) {
     if (found === null || compareOrder(doc, id, found) < 0) found = id;
   }
   return found;
@@ -69,22 +57,14 @@ export function resolveLink(doc: Doc, index: TextIndex, title: string): NodeId |
  * Backlinks: bullets whose text or note holds a `[[link]]` that leads to
  * `target`, in document order. A link leads to the first bullet so titled
  * (`resolveLink`), so a bullet that shares its title with an earlier one
- * has none. One pass over the text index finds both the candidates (the
- * normalized `[[title]]` in their text) and the first bullet titled so.
+ * has none. The text index provides the candidates for both lookups.
  */
 export function backlinks(doc: Doc, index: TextIndex, target: NodeId): NodeId[] {
   const key = normalize(titleOf(doc.get(target).text));
   if (!linkable(key)) return [];
-  const needle = `[[${key}]]`;
-  const found: NodeId[] = [];
-  let first: NodeId | null = null;
-  for (const [id, t] of index.entries()) {
-    if (t.includes(needle) && id !== target) found.push(id);
-    const line = firstLine(t);
-    if (line.length >= key.length && titleOf(line) === key && (first === null || compareOrder(doc, id, first) < 0)) first = id;
-  }
-  if (first !== target) return [];
-  return found.sort((a, b) => compareOrder(doc, a, b));
+  const sources = index.mentioning(key);
+  if (!sources || firstTitled(doc, index, key) !== target) return [];
+  return [...sources].filter((id) => id !== target).sort((a, b) => compareOrder(doc, a, b));
 }
 
 /** The title of a normalized first line: the line itself unless formatting markers may stand in it. */

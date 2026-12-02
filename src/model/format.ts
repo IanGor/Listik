@@ -235,6 +235,15 @@ export function formatFlags(text: string, withHighlights = false): Uint8Array | 
   return flags;
 }
 
+/** A bullet's title with formatting markers removed and wiki-link brackets kept. */
+export function titleOf(text: string): string {
+  const flags = formatFlags(text);
+  if (!flags) return text.trim();
+  let out = '';
+  for (let i = 0; i < text.length; i++) if ((flags[i] & (MARKER | LINK)) !== MARKER) out += text[i];
+  return out.trim();
+}
+
 /** Bold and italic at the caret or throughout the selected text in the editor. */
 export function inlineStyleAt(text: string, start: number, end: number): number {
   const styles = BOLD | ITALIC;

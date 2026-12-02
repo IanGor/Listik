@@ -1,5 +1,5 @@
 import type { Doc, DocListener } from './doc';
-import { BOLD, HIGHLIGHT, ITALIC, LINK, LINK_RE, MARKER, URL, formatFlags, highlightsOf, webLinks, type HighlightColor } from './format';
+import { BOLD, HIGHLIGHT, ITALIC, LINK, LINK_RE, MARKER, URL, formatFlags, highlightsOf, titleOf, webLinks, type HighlightColor } from './format';
 import { content, searchChanges, splitTags, tagKey, walkSearchable, type TagIndex } from './tags';
 import type { NodeId, Op } from './types';
 
@@ -107,6 +107,23 @@ export function parseQuery(text: string): Query {
 
 export const isEmptyQuery = (q: Query) => !q.clauses.length;
 
+/** The bullet's first line from its combined text and note. */
+export function firstLine(text: string): string {
+  const nl = text.indexOf('\n');
+  return nl < 0 ? text : text.slice(0, nl);
+}
+
+function updateLookup(lookup: Map<string, Set<NodeId>>, key: string, id: NodeId, add: boolean): void {
+  let ids = lookup.get(key);
+  if (add) {
+    if (!ids) lookup.set(key, ids = new Set());
+    ids.add(id);
+  } else if (ids) {
+    ids.delete(id);
+    if (!ids.size) lookup.delete(key);
+  }
+}
+
 /**
  * Normalized text of every bullet, kept in sync by ops, so a search is a
  * single pass of `includes` over ready strings: no lowercasing per query.
@@ -118,6 +135,8 @@ export const isEmptyQuery = (q: Query) => !q.clauses.length;
  */
 export class TextIndex implements DocListener {
   private texts: Map<NodeId, string> | null = null;
+  private byTitle = new Map<string, Set<NodeId>>();
+  private byMention = new Map<string, Set<NodeId>>();
   /** Bullets not normalized yet, while the build is in progress. */
   private pending: NodeId[] | null = null;
   /** Bullets deleted (moved to the trash) while the build is in progress: skipped when their turn comes. */
@@ -170,7 +189,7 @@ export class TextIndex implements DocListener {
       for (let k = 0; k < 1000 && pending.length; k++) {
         const id = pending.pop()!;
         const n = this.doc.nodes.get(id);
-        if (n && !this.excluded?.has(id)) texts.set(id, normalize(content(n)));
+        if (n && !this.excluded?.has(id)) this.setText(texts, id, normalize(content(n)));
       }
     }
     if (!pending.length) this.pending = this.excluded = null;
@@ -189,6 +208,37 @@ export class TextIndex implements DocListener {
   /** A bullet's normalized text and note. */
   textOf(id: NodeId): string {
     return this.warmUp().get(id) ?? '';
+  }
+
+  /** Candidates by normalized title. The caller chooses the first in tree order. */
+  titled(key: string): Iterable<NodeId> {
+    this.warmUp();
+    return this.byTitle.get(key) ?? [];
+  }
+
+  /** Bullets with the exact bracketed key in normalized text or note. */
+  mentioning(key: string): ReadonlySet<NodeId> | undefined {
+    this.warmUp();
+    return this.byMention.get(key);
+  }
+
+  private setText(texts: Map<NodeId, string>, id: NodeId, next?: string): void {
+    const before = texts.get(id);
+    if (before === next) return;
+    const beforeTitle = before === undefined ? '' : titleOf(firstLine(before));
+    const nextTitle = next === undefined ? '' : titleOf(firstLine(next));
+    if (beforeTitle !== nextTitle) {
+      if (beforeTitle) updateLookup(this.byTitle, beforeTitle, id, false);
+      if (nextTitle) updateLookup(this.byTitle, nextTitle, id, true);
+    }
+    if (before?.includes('[[')) {
+      for (const match of before.matchAll(LINK_RE)) updateLookup(this.byMention, match[1], id, false);
+    }
+    if (next?.includes('[[')) {
+      for (const match of next.matchAll(LINK_RE)) updateLookup(this.byMention, match[1], id, true);
+    }
+    if (next === undefined) texts.delete(id);
+    else texts.set(id, next);
   }
 
   /** Bullets containing every term; only those in `within`, if given. */
@@ -221,11 +271,11 @@ export class TextIndex implements DocListener {
       op,
       doc,
       (n) => {
-        texts.set(n.id, normalize(content(n)));
+        this.setText(texts, n.id, normalize(content(n)));
         excluded?.delete(n.id);
       },
       (id) => {
-        texts.delete(id);
+        this.setText(texts, id);
         excluded?.add(id);
       },
     );
