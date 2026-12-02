@@ -5,6 +5,7 @@ import { decorate, parseQuery } from '../model/search';
 import type { NodeId } from '../model/types';
 import { plural } from '../util/plural';
 import type { Outliner } from './outliner';
+import { Star } from './SearchBar';
 
 export interface OmniboxRequest {
   scope: NodeId | null;
@@ -90,9 +91,24 @@ export function MinimalOmnibox(props: {
     return favoriteOmniboxNodes(o.doc, o.favoriteNodes(), favLimit());
   });
 
+  const recents = createMemo(() => {
+    o.rowsVersion();
+    if (query().trim()) return [];
+    const seen = new Set(favorites().map((h) => h.id));
+    const current = o.zoom();
+    if (current) seen.add(current);
+    const ids = o.recentPlaces().filter((id) => !seen.has(id));
+    return favoriteOmniboxNodes(o.doc, ids, 3);
+  });
+
   const entries = createMemo<Entry[]>(() => {
     const r = results();
-    if (!r) return favorites().map((hit) => ({ kind: 'favorite', hit }));
+    if (!r) {
+      return [
+        ...favorites().map((hit): Entry => ({ kind: 'favorite', hit })),
+        ...recents().map((hit): Entry => ({ kind: 'favorite', hit })),
+      ];
+    }
     return [
       { kind: 'filter', count: r.scopeTotal },
       ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
@@ -191,20 +207,31 @@ export function MinimalOmnibox(props: {
     onCleanup(() => window.removeEventListener('keydown', onWinKey));
   });
 
-  const renderNodeRow = (hit: OmniboxHit, idx: () => number, favorite = false) => (
+  const renderNodeRow = (hit: OmniboxHit, idx: () => number, mode: 'node' | 'favorite' | 'recent' = 'node') => (
     <div
       role="option"
       class="omnibox-item"
       classList={{ active: active() === idx() }}
       aria-selected={active() === idx()}
       onPointerMove={() => active() !== idx() && setActive(idx())}
-      onClick={() => (favorite ? openFavorite(hit.id) : jump(hit.id))}
+      onClick={() => (mode === 'node' ? jump(hit.id) : openFavorite(hit.id))}
     >
-      <span class="omnibox-dot" classList={{ branch: hit.hasChildren }} aria-hidden="true" />
+      <Show when={mode === 'favorite'}>
+        <span class="omnibox-fav-icon" aria-hidden="true"><Star filled size={13} /></span>
+      </Show>
+      <Show when={mode === 'recent'}>
+        <svg class="omnibox-recent-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+      </Show>
+      <Show when={mode === 'node'}>
+        <span class="omnibox-dot" classList={{ branch: hit.hasChildren }} aria-hidden="true" />
+      </Show>
       <span class="omnibox-main">
         <HitTitle text={hit.title} terms={parsed().terms} />
         <Show when={hit.path.length}>
-          <span class="omnibox-path">{favorite ? hit.path.join(' › ') : shortPath(hit.path)}</span>
+          <span class="omnibox-path">{mode === 'node' ? shortPath(hit.path) : hit.path.join(' › ')}</span>
         </Show>
       </span>
       <button
@@ -284,9 +311,12 @@ export function MinimalOmnibox(props: {
 
           <div class="omnibox-list" role="listbox" aria-label="Результаты поиска">
             <Show when={results()} fallback={
-              <Show when={favorites().length} fallback={<p class="omnibox-empty">Введите слово или #тег</p>}>
-                <div class="omnibox-section">Избранное</div>
-                <For each={favorites()}>{(hit, i) => renderNodeRow(hit, i, true)}</For>
+              <Show when={favorites().length || recents().length} fallback={<p class="omnibox-empty">Введите слово или #тег</p>}>
+                <For each={favorites()}>{(hit, i) => renderNodeRow(hit, i, 'favorite')}</For>
+                <Show when={favorites().length && recents().length}>
+                  <div class="omnibox-divider" role="separator" />
+                </Show>
+                <For each={recents()}>{(hit, i) => renderNodeRow(hit, () => favorites().length + i(), 'recent')}</For>
               </Show>
             }>
               {(r) => (

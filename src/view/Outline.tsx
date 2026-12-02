@@ -94,6 +94,10 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
     if (!minimalOverlay()) writeMinimalNavPref(value);
   };
   const toggleMinimalNav = () => setMinimalNav(!minimalNavOpen());
+  createEffect(() => {
+    o.applyHideCompleted(!!props.minimal);
+    onCleanup(() => { if (props.minimal) o.applyHideCompleted(false); });
+  });
   const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
   const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
   const [hlMenu, setHlMenu] = createSignal<HighlightMenuRequest | null>(null);
@@ -330,6 +334,16 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.code === 'KeyF')) {
           e.preventDefault();
           openOmnibox(o.query());
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyO') {
+          e.preventDefault();
+          o.toggleHideCompleted();
+          return;
+        }
+        if ((e.altKey || e.metaKey) && !e.ctrlKey && !e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+          const moved = e.code === 'BracketLeft' ? o.navGoBack() : o.navGoForward();
+          if (moved) e.preventDefault();
           return;
         }
         if (omnibox()) return;
@@ -720,6 +734,21 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                     <path d="M8 3v10M3 8h10" />
                   </svg>
+                </button>
+              </Show>
+              <Show when={props.minimal && o.hiddenDoneCount() > 0}>
+                <button
+                  data-action="minimal.show-completed"
+                  type="button"
+                  class="minimal-hidden-done"
+                  style={{ top: `${top() + (emptyEditable() ? 56 : total() + 10)}px` }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    o.setHideCompleted(false);
+                  }}
+                >
+                  <span>Скрыто выполненных: {o.hiddenDoneCount()}</span>
+                  <span class="minimal-hidden-done-action">Показать</span>
                 </button>
               </Show>
               <Show when={drag.target()}>

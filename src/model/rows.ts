@@ -101,7 +101,36 @@ export class VisibleRows implements DocListener {
   top: NodeId;
   private doc: Doc;
   private filter: Filter | null = null;
+  private hideDone = false;
   private editor: { key: RowKey; active: RowKey; parent: RowKey; index: number } | null = null;
+
+  /** Hides completed tasks outside search/filter results (minimal UI). */
+  setHideDone(hide: boolean): void {
+    if (this.hideDone === hide) return;
+    this.hideDone = hide;
+    this.rebuild();
+  }
+
+  /** Number of completed tasks currently hidden in the visible levels of `top` (0 while a filter is active). */
+  hiddenDoneCount(): number {
+    if (!this.hideDone || this.filter) return 0;
+    let count = 0;
+    const stack: RowKey[] = [this.top];
+    while (stack.length) {
+      const key = stack.pop()!;
+      const kids = this.host(key)?.children ?? [];
+      if (key !== this.top && this.folded(key)) continue;
+      const inner = this.doc.get(nodeOf(key)).mirrorOf ? key : contextOf(key);
+      for (const c of kids) {
+        if (this.doc.content(c).done) {
+          count++;
+        } else {
+          stack.push(keyIn(inner, c));
+        }
+      }
+    }
+    return count;
+  }
 
   /** Keep only the active editor at its former visual place after automatic routing. */
   retainEditor(key: RowKey, active = key): void {
@@ -311,7 +340,8 @@ export class VisibleRows implements DocListener {
     const f = this.filter;
     if (f?.keep.has(n.id)) return f.shut.has(n.id) ? [] : f.open.has(n.id) ? kids : kids.filter((c) => f.keep.has(c));
     // The zoomed-in bullet always shows its children, whatever its own collapsed state.
-    return key !== this.top && this.folded(key) ? [] : kids;
+    if (key !== this.top && this.folded(key)) return [];
+    return this.hideDone ? kids.filter((c) => !this.doc.content(c).done) : kids;
   }
 
   /** The fold entry of the row `key` under a mirror: the mirror's id, SEP, the bullet's. */
@@ -447,8 +477,15 @@ export class VisibleRows implements DocListener {
   }
 
   op(op: Op): void {
-    // Text, task state and sketches change no rows: completed bullets always show, struck through.
-    if (op.t === 'setFavorite' || op.t === 'setText' || op.t === 'setNote' || op.t === 'setTodo' || op.t === 'setDone' || op.t === 'addStrokes' || op.t === 'removeStrokes') return;
+    if (op.t === 'setDone') {
+      if (this.hideDone && !this.filter) {
+        this.stale = true;
+        this.version++;
+      }
+      return;
+    }
+    // Text, task flag and sketches change no rows.
+    if (op.t === 'setFavorite' || op.t === 'setText' || op.t === 'setNote' || op.t === 'setTodo' || op.t === 'addStrokes' || op.t === 'removeStrokes') return;
     this.roots = null;
     // Under a filter, edited bullets must stay visible (admit), which needs
     // the in-place patches; there, every op is patched.

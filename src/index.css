@@ -4327,6 +4327,38 @@ body.is-dragging * {
   background: var(--surface-2);
 }
 
+.minimal-outline .minimal-hidden-done {
+  position: absolute;
+  left: 3.5ch;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.minimal-outline .minimal-hidden-done-action {
+  color: var(--link);
+  font-weight: 500;
+}
+
+:where(:root.mouse) .minimal-outline .minimal-hidden-done:hover {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+@media (max-width: 767px) {
+  .minimal-outline .minimal-hidden-done { left: 20px; }
+}
+
 /* --- Minimal Sidebar (Calendar + Favorites) ----------------------------- */
 
 .minimal-outline .workspace {
@@ -4911,6 +4943,30 @@ body.is-dragging * {
 
 .minimal-outline .omnibox-dot.branch {
   background: var(--primary);
+}
+
+.minimal-outline .omnibox-fav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--primary);
+  opacity: 0.85;
+}
+
+.minimal-outline .omnibox-recent-icon {
+  flex: none;
+  color: var(--faint);
+}
+
+.minimal-outline .omnibox-item.active .omnibox-recent-icon {
+  color: var(--muted);
+}
+
+.minimal-outline .omnibox-divider {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--hairline);
 }
 
 .minimal-outline .omnibox-main {

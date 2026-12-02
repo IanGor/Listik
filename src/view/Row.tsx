@@ -659,7 +659,15 @@ function Editable(props: { o: Outliner; id: RowKey; minimal?: boolean; onMouseDo
     }
     if (props.minimal) {
       syncHighlights();
-      return o.type(id, el.textContent ?? '');
+      const val = el.textContent ?? '';
+      o.type(id, val);
+      if (!e.isComposing) {
+        const caret = selectionIn(el)?.[0];
+        if (caret !== undefined && timeCommandBefore(val, caret)) {
+          o.insert({ id, caret }, timeOfDay(), TIME_COMMAND.length);
+        }
+      }
+      return;
     }
     o.type(id, closeLink(e, el, el.textContent ?? '', write, true));
     if (!e.isComposing) timeCommand(o, id, el, el.textContent ?? '', false);

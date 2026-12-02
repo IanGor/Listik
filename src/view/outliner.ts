@@ -63,6 +63,8 @@ function untilMidnight(now = new Date()): number {
 const TRASH_OPEN = 'listik-trash-open';
 /** Saved searches (the star in the search box), newest first; per browser, like the theme. */
 const SAVED_SEARCHES = 'listik-saved-searches';
+/** Hide completed tasks globally in minimal mode; per browser. */
+const HIDE_COMPLETED = 'listik-hide-completed';
 /** Places gone to lately, kept at most (the search box shows fewer). */
 const RECENT_MAX = 20;
 
@@ -192,6 +194,15 @@ export class Outliner {
   /** The trash panel (Trash.tsx) is open beside the outline. */
   readonly trashOpen: Accessor<boolean>;
   private setTrashOpen: Setter<boolean>;
+  /** Global Hide Completed toggle for minimal mode. */
+  readonly hideCompleted: Accessor<boolean>;
+  private setHideCompletedSignal: Setter<boolean>;
+  private hideCompletedApplied = false;
+  /** Back/forward navigation history across zoomed branches (minimal UI). */
+  private navBack: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
+  private navForward: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
+  private navNavigating = false;
+  private lastCaretByZoom = new Map<NodeId | null, { id: RowKey; caret: number }>();
   /** Sparse, synchronized node bookmarks, independent from local saved queries. */
   private readonly favorites: Favorites;
   private readonly favoriteVersion: Accessor<number>;
@@ -330,6 +341,7 @@ export class Outliner {
     [this.recentTargets, this.setRecentTargets] = createSignal<NodeId[]>([]);
     [this.placeLine, this.setPlaceLine] = createSignal<PlaceLine | null>(null);
     [this.trashOpen, this.setTrashOpen] = createSignal(readSetting(TRASH_OPEN) === '1' && !narrow());
+    [this.hideCompleted, this.setHideCompletedSignal] = createSignal(readSetting(HIDE_COMPLETED) === '1');
     // Completed bullets are no longer hidden (that setting is gone): forget it.
     writeSetting('listik-hide-done', null);
     if (!this.owner) doc.subscribe(this.nodes);
@@ -389,6 +401,9 @@ export class Outliner {
 
   /** Moves the caret; editing a row ends a selection. */
   setFocus(f: FocusRequest | null): void {
+    const cur = this.caretNow();
+    if (cur && 'caret' in cur && !cur.note) this.lastCaretByZoom.set(this.zoom(), { id: cur.id, caret: cur.caret });
+    if (f && 'caret' in f && !f.note) this.lastCaretByZoom.set(this.zoom(), { id: f.id, caret: f.caret });
     if (this.retitled && (!f || !this.doc.has(nodeOf(f.id)) || this.contentOf(f.id).id !== this.retitled.id)) this.settleTitle();
     batch(() => {
       const previous = this.focus();
@@ -526,6 +541,37 @@ export class Outliner {
     else this.setQuery(token, true, true);
   }
 
+  /** Minimal UI: enable or disable applying the global hideCompleted preference to VisibleRows. */
+  applyHideCompleted(enabled: boolean): void {
+    this.hideCompletedApplied = enabled;
+    this.rows.setHideDone(enabled && this.hideCompleted());
+    this.syncRows();
+  }
+
+  /** Global Hide Completed toggle (minimal UI). Search and filters always show completed items. */
+  setHideCompleted(hide: boolean): void {
+    this.setHideCompletedSignal(hide);
+    writeSetting(HIDE_COMPLETED, hide ? '1' : null);
+    if (!this.hideCompletedApplied) return;
+    batch(() => {
+      this.rows.setHideDone(hide);
+      this.syncRows();
+      const cur = this.focus();
+      if (cur && this.rows.indexOf(cur.id) < 0) this.setFocus(null);
+    });
+  }
+
+  toggleHideCompleted(): void {
+    this.setHideCompleted(!this.hideCompleted());
+  }
+
+  /** Completed tasks currently hidden in the open branch (0 when off or while a filter is active). */
+  hiddenDoneCount(): number {
+    this.rowsVersion();
+    this.hideCompleted();
+    return this.rows.hiddenDoneCount();
+  }
+
   /** Minimal UI: jump directly to any node (branches zoom in; leaves open their parent and focus the row). */
   jumpToNode(id: NodeId): void {
     if (!this.doc.has(id) || id === this.doc.root || !this.doc.inOutline(id)) return;
@@ -589,6 +635,52 @@ export class Outliner {
     });
   }
 
+  private currentNavSpot(): { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null } {
+    const z = this.zoom();
+    const cur = this.caretNow();
+    const focus = cur && 'caret' in cur ? { id: cur.id, caret: cur.caret } : (this.lastCaretByZoom.get(z) ?? null);
+    return { zoom: z, focus };
+  }
+
+  /** Step backward in branch navigation history (Alt+[ / Cmd+[). */
+  navGoBack(): boolean {
+    return this.stepNavHistory(this.navBack, this.navForward);
+  }
+
+  /** Step forward in branch navigation history (Alt+] / Cmd+]). */
+  navGoForward(): boolean {
+    return this.stepNavHistory(this.navForward, this.navBack);
+  }
+
+  private stepNavHistory(
+    from: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[],
+    to: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[],
+  ): boolean {
+    while (from.length) {
+      const spot = from.pop()!;
+      if (spot.zoom !== null && (!this.doc.has(spot.zoom) || !this.doc.inOutline(spot.zoom))) continue;
+      if (spot.zoom === this.zoom()) continue;
+      to.push(this.currentNavSpot());
+      if (to.length > 50) to.shift();
+      this.navNavigating = true;
+      try {
+        batch(() => {
+          this.zoomTo(spot.zoom, false);
+          if (spot.focus && this.rows.indexOf(spot.focus.id) >= 0) {
+            const len = this.contentOf(spot.focus.id).text.length;
+            this.setFocus({ id: spot.focus.id, caret: Math.min(spot.focus.caret, len) });
+          } else {
+            this.setFocus(null);
+          }
+        });
+      } finally {
+        this.navNavigating = false;
+      }
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Zoom into a bullet: it becomes the title, its children the top level.
    * A search in progress is cleared: you went to a place found, so it shows
@@ -605,6 +697,11 @@ export class Outliner {
     if (id && this.doc.has(id)) id = this.doc.origin(id);
     const target = id && id !== this.doc.root && this.doc.has(id) ? id : null;
     if (target === this.zoom()) return;
+    if (!this.navNavigating) {
+      this.navBack.push(this.currentNavSpot());
+      if (this.navBack.length > 50) this.navBack.shift();
+      this.navForward = [];
+    }
     batch(() => {
       // The new top first: under the filter that rebuild lists only the paths, and the clear then lists the place.
       this.rows.setTop(target ?? this.doc.root);

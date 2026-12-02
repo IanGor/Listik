@@ -151,6 +151,24 @@ export function DocumentMenu(props: { o: Outliner; minimal?: boolean; toggleView
       </button>
       <Show when={open()}>
         <div class="menu" role="menu">
+          <Show when={props.minimal}>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={o.hideCompleted()}
+              data-action="minimal.hide-completed"
+              onClick={() => {
+                o.toggleHideCompleted();
+                close();
+                trigger.focus();
+              }}
+            >
+              Скрыть выполненные
+              <Show when={!phone()}><span class="hint">{MOD}+Shift+O</span></Show>
+              <Show when={o.hideCompleted()}><CHECK /></Show>
+            </button>
+            <div class="menu-sep" role="separator" />
+          </Show>
           <Show when={props.toggleView}>
             <button type="button" role="menuitem" data-action="document.view-mode" onClick={() => {
               close(); props.toggleView?.(); trigger.focus();

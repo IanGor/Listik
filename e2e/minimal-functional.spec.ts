@@ -365,11 +365,18 @@ test('empty omnibox shows 5 to 10 favorites based on viewport height and switche
     await page.getByRole('button', { name: 'Главная' }).click();
   }
 
-  // Tall viewport shows 10 favorites with reversed ancestor path.
+  // Visit a non-favorite branch so it appears under the divider in the empty omnibox.
+  await page.locator('.row', { hasText: 'Корень' }).first().locator('.bullet').click();
+  await page.getByRole('button', { name: 'Главная' }).click();
+
+  // Tall viewport shows 10 favorites with star icons, then a subtle divider and recent branch with clock icon (no text section headers).
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Поиск и переход' });
-  await expect(dialog.locator('.omnibox-section')).toHaveText('Избранное');
-  await expect(dialog.locator('.omnibox-item')).toHaveCount(10);
+  await expect(dialog.locator('.omnibox-section')).toHaveCount(0);
+  await expect(dialog.locator('.omnibox-fav-icon')).toHaveCount(10);
+  await expect(dialog.locator('.omnibox-divider')).toHaveCount(1);
+  await expect(dialog.locator('.omnibox-recent-icon')).toHaveCount(3);
+  await expect(dialog.locator('.omnibox-item').nth(10).locator('.omnibox-title')).toHaveText('Корень');
   await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-title')).toHaveText('Глубокая ветка');
   await expect(dialog.locator('.omnibox-item').first().locator('.omnibox-path')).toHaveText('Уровень 1 › Корень');
   const activeBg = await dialog.locator('.omnibox-item.active').evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -377,15 +384,66 @@ test('empty omnibox shows 5 to 10 favorites based on viewport height and switche
   expect(activeBg).not.toBe(boxBg);
   expect(activeBg).not.toBe('rgba(0, 0, 0, 0)');
 
-  // Short viewport caps favorites to 5.
+  // Short viewport caps favorites to 5 (plus up to 3 recent branches below the divider).
   await page.setViewportSize({ width: 1280, height: 500 });
-  await expect(dialog.locator('.omnibox-item')).toHaveCount(5);
+  await expect(dialog.locator('.omnibox-fav-icon')).toHaveCount(5);
+  await expect(dialog.locator('.omnibox-recent-icon')).toHaveCount(3);
 
   // ArrowDown + Enter switches directly to the second favorite (even though it is an empty branch).
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка 2');
+
+  // Alt+[ steps back to root, Alt+] steps forward to Ветка 2.
+  await page.keyboard.press('Alt+BracketLeft');
+  await expect(page.locator('.crumb.current')).toHaveAccessibleName('Главная');
+  await page.keyboard.press('Alt+BracketRight');
+  await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка 2');
+});
+
+test('hide completed hides done tasks with a quiet indicator, persists across reload, and still shows done items in search/filter', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-hide-completed', {
+    lines: ['Проект', '  Открытая #work', '  Сделанная #work'],
+  });
+  await page.locator('.row', { hasText: 'Проект' }).first().locator('.bullet').click();
+
+  // Turn the second row into a completed task.
+  const doneRow = page.locator('.row', { hasText: 'Сделанная' });
+  await doneRow.locator('.text').click();
+  await page.keyboard.press('Control+l');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.row')).toHaveCount(2);
+
+  // Toggle Hide Completed via shortcut.
+  await page.keyboard.press('Control+Shift+O');
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(page.locator('.row .text')).toHaveText(['Открытая #work']);
+  const indicator = page.locator('[data-action="minimal.show-completed"]');
+  await expect(indicator).toContainText('Скрыто выполненных: 1');
+
+  // Search / tag filter still shows completed items.
+  await page.locator('.tag', { hasText: '#work' }).click();
+  await expect(page.locator('.row')).toHaveCount(2);
+  await expect(indicator).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(indicator).toBeVisible();
+
+  // Persists across reload; clicking the quiet indicator shows completed tasks again.
+  await page.reload();
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(indicator).toBeVisible();
+  await indicator.click();
+  await expect(page.locator('.row')).toHaveCount(2);
+  await expect(indicator).toHaveCount(0);
+
+  // /time inserts current HH:MM while editing.
+  await page.locator('.row').first().locator('.text').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' /time');
+  await expect.poll(async () => page.locator('.row .text[contenteditable]').textContent()).toMatch(/Открытая #work \d{2}:\d{2}$/);
 });
 
 test('an unresolved link edits its source and leaves Inbox alone', async ({ page }) => {
