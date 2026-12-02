@@ -4311,25 +4311,36 @@ body.is-dragging * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--bullet);
+  height: var(--bullet);
   padding: 0;
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--faint) 42%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
   cursor: pointer;
-  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+
+.minimal-outline .minimal-empty-add::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 
 :where(:root.mouse) .minimal-outline .minimal-empty-add:hover {
   background: var(--chip);
-  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  color: var(--primary);
 }
 
 .minimal-outline .minimal-empty-add:active {
-  transform: scale(0.96);
-  background: var(--surface-2);
+  transform: scale(0.92);
+  background: var(--selection);
+}
+
+@media (max-width: 767px) {
+  .minimal-outline .minimal-empty-add { left: 20px; }
 }
 
 .minimal-outline .minimal-hidden-done {

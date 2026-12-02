@@ -809,21 +809,22 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} minimal={props.minimal} onHighlightContextMenu={setHlMenu} onOpenRefs={props.minimal ? setRefPop : undefined} onAttachFiles={props.minimal ? (files, rowId, range) => void attachFiles(files, rowId, range) : undefined} />}
                 </For>
               </div>
-              <Show when={emptyEditable()}>
+              <Show when={props.minimal && !o.readOnly && !o.filter()}>
                 <button
                   data-action="minimal.empty.add"
                   type="button"
                   class="minimal-empty-add"
-                  style={{ top: `${top() + 8}px` }}
-                  aria-label="Добавить первый пункт"
-                  title="Добавить первый пункт"
+                  style={{ top: `${top() + total() + 6}px` }}
+                  aria-label="Добавить пункт"
+                  title="Добавить пункт"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation();
                     addBullet();
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                    <path d="M8 3v10M3 8h10" />
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <path d="M6 2v8M2 6h8" />
                   </svg>
                 </button>
               </Show>
@@ -832,7 +833,7 @@ export function Outline(props: { o: Outliner; secondary?: boolean; minimal: bool
                   data-action="minimal.show-completed"
                   type="button"
                   class="minimal-hidden-done"
-                  style={{ top: `${top() + (emptyEditable() ? 56 : total() + 10)}px` }}
+                  style={{ top: `${top() + total() + (!o.readOnly && !o.filter() ? 36 : 10)}px` }}
                   onClick={(e) => {
                     e.stopPropagation();
                     o.setHideCompleted(false);

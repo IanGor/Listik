@@ -20,12 +20,18 @@ test('default view, empty branch, keyboard and view preference round trip', asyn
   await expect(page.locator('.crumb.current')).toHaveText('Ветка');
   await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка');
   await expect(rows).toHaveCount(0);
-  const emptyAdd = page.getByRole('button', { name: 'Добавить первый пункт' });
-  await expect(emptyAdd).toBeVisible();
-  await emptyAdd.click();
-  await expect(emptyAdd).toHaveCount(0);
+  const addBtn = page.getByRole('button', { name: 'Добавить пункт' });
+  await expect(addBtn).toBeVisible();
+  await addBtn.click();
+  await expect(addBtn).toBeVisible();
   await expect(editor).toBeFocused();
   await editor.fill('Первый пункт');
+  // Clicking the quiet + below the last row adds a new row directly.
+  await addBtn.click();
+  await expect(rows).toHaveCount(2);
+  await expect(editor).toBeFocused();
+  await editor.press('Backspace');
+  await expect(rows).toHaveCount(1);
 
   // Clicking the parent heading edits it in place and syncs crumbs.
   await page.locator('.minimal-branch-title').click();
