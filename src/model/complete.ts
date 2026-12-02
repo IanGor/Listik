@@ -60,29 +60,17 @@ export interface Command {
 }
 
 /**
- * What `/` offers: the block menu, every action on a bullet by name, so
- * none lives in typed syntax or a key alone (UX audit, 29 October 2026).
- * Most used first; the action of each is `Outliner.slash`. Templates by
- * name follow them (view/Suggest.tsx).
+ * What `/` offers: built-in slash commands (currently `/time`), followed by
+ * user `#template` branches in view/Suggest.tsx.
  */
 export const COMMANDS: readonly Command[] = [
-  { name: 'задача', aliases: ['task', 'todo', 'чекбокс'], hint: 'чекбокс у пункта', key: 'Mod+L' },
-  { name: 'заметка', aliases: ['note'], hint: 'заметка под пунктом', key: 'Shift+Enter' },
-  { name: 'тег', aliases: ['tag'], hint: '#тег из уже существующих', note: true },
-  { name: 'ссылка', aliases: ['link'], hint: '[[ссылка]] на другой пункт', note: true },
-  { name: 'зеркало', aliases: ['mirror', 'копия'], hint: '((зеркало)): этот же пункт ещё и здесь' },
-  { name: 'дата', aliases: ['date', 'день'], hint: 'день словом: @today, @monday…', note: true },
-  { name: 'time', aliases: ['время'], hint: 'текущее время, ЧЧ:ММ', note: true },
-  { name: 'жирный', aliases: ['bold'], hint: '**жирный**', key: 'Mod+B', note: true },
-  { name: 'курсив', aliases: ['italic'], hint: '*курсив*', key: 'Mod+I', note: true },
-  { name: 'переместить', aliases: ['move'], hint: 'в другое место по названию', key: 'Mod+Shift+M' },
-  { name: 'секрет', aliases: ['secret'], hint: '#secret: не искать со всем, что внутри' },
+  { name: 'time', aliases: ['время'], hint: 'текущее время, ЧЧ:ММ' },
 ];
 
-/** Commands with a name or alias that starts with the query (in a note, those that work there). */
-export function matchCommands(query: string, note = false): Command[] {
+/** Commands with a name or alias that starts with the query. */
+export function matchCommands(query: string): Command[] {
   const q = query.toLowerCase();
-  return COMMANDS.filter((c) => (!note || c.note) && [c.name, ...c.aliases].some((name) => name.startsWith(q)));
+  return COMMANDS.filter((c) => [c.name, ...c.aliases].some((name) => name.startsWith(q)));
 }
 
 /**

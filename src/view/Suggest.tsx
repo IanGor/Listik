@@ -1,7 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { matchCommands, matchTags, suggestLimit, tokenBefore, type Token } from '../model/complete';
-import { findInbox } from '../model/calendar';
-import { dateHint, dateText, matchDates } from '../model/dates';
 import { findTargets } from '../model/links';
 import { asksTemplate, findTemplates, matchTemplates } from '../model/templates';
 import { tagKey, type Sigil } from '../model/tags';
@@ -18,8 +16,6 @@ interface Item {
   link?: boolean;
   /** A `((mirror))`: the bullet to mirror; taking it changes the bullet, not the text. */
   mirror?: NodeId;
-  /** A `((mirror))` of a bullet not there yet: its title, for the original made in the Inbox. */
-  create?: string;
   /** A template (model/templates.ts): taking it puts a copy in. */
   template?: NodeId;
   /** Only says something (no templates yet): taking it does nothing. */
@@ -108,16 +104,13 @@ function caretRect(el: HTMLElement): DOMRect {
  * keyboard up. Taking one replaces the whole word: it need not be typed out.
  * Follows the caret through `selectionchange`, which also fires on typing.
  */
-export function Suggest(props: { o: Outliner; minimal?: boolean }) {
+export function Suggest(props: { o: Outliner }) {
   const o = props.o;
 
-  /** Commands, then templates by name (not in a note: a template is bullets; not the template being typed in). */
-  const commands = (id: RowKey, t: Token, limit: number, note: boolean): Item[] => {
-    const rawCommands = matchCommands(t.query, note);
-    const filtered = props.minimal ? rawCommands.filter((c) => c.name === 'time') : rawCommands;
-    const items: Item[] = filtered.slice(0, limit)
+  /** Commands, then templates by name. */
+  const commands = (id: RowKey, t: Token, limit: number): Item[] => {
+    const items: Item[] = matchCommands(t.query).slice(0, limit)
       .map((c) => ({ label: `/${c.name}`, hint: c.hint, key: c.key?.replace('Mod', MOD), command: c.name, text: () => '' }));
-    if (note) return items;
     const self = o.contentOf(id).id;
     const templates = matchTemplates(findTemplates(o.doc, o.tags).filter((tpl) => tpl.id !== self), t.query, limit - items.length);
     for (const tpl of templates) items.push({ label: tpl.title, hint: 'шаблон', template: tpl.id, text: () => '' });
@@ -127,18 +120,9 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
     return items;
   };
 
-  /**
-   * Tags of the token's own set (`#` or `@`), by name; after `@`, days by
-   * name first (model/dates.ts), worked out when taken, not when shown.
-   */
+  /** Tags of the token's own set (`#` or `@`), by name. */
   const tags = (id: RowKey, t: Token, text: string, limit: number): Item[] => {
     const sigil = t.kind as Sigil;
-    const days: Item[] =
-      !props.minimal && sigil === '@'
-        ? matchDates(t.query)
-            .slice(0, limit)
-            .map((word) => ({ label: `@${word}`, hint: dateHint(word), tag: true, text: () => dateText(word) ?? `@${word}` }))
-        : [];
     // The word being typed is already indexed as a tag, from this very
     // bullet: it counts only for the other bullets that carry it.
     const typed = tagKey(sigil, text.slice(t.start + 1, t.end));
@@ -148,15 +132,12 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
       if (key.startsWith('@') !== (sigil === '@')) continue;
       counts.set(sigil === '@' ? key.slice(1) : key, key === self ? n - 1 : n);
     }
-    return [
-      ...days,
-      ...matchTags(counts, t.query, limit - days.length).map((name) => ({
-        label: sigil + name,
-        hint: String(counts.get(name)),
-        tag: true,
-        text: () => sigil + name,
-      })),
-    ];
+    return matchTags(counts, t.query, limit).map((name) => ({
+      label: sigil + name,
+      hint: String(counts.get(name)),
+      tag: true,
+      text: () => sigil + name,
+    }));
   };
 
   /**
@@ -192,11 +173,6 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
           ...(mirror ? { mirror: target.id } : {}),
           text: () => (mirror ? `((${target.title}))` : `[[${target.title}]]`),
         }));
-      // No bullet of that very title: a mirror can still be made, of a new one in the Inbox (legacy only).
-      const title = t.query.trim();
-      if (!props.minimal && mirror && title && findInbox(o.doc) !== null && !items.some((item) => item.label.toLowerCase() === title.toLowerCase())) {
-        items.push({ label: `Создать «${title}» в Inbox`, link: true, create: title, text: () => `((${title}))` });
-      }
       found = { key, items };
     }
     return found.items;
@@ -210,40 +186,35 @@ export function Suggest(props: { o: Outliner; minimal?: boolean }) {
     const text = el.textContent ?? '';
     const token = sel && sel[0] === sel[1] ? tokenBefore(text, sel[0]) : null;
     if (token?.kind !== '[[' && token?.kind !== '((') found = null;
-    if (!token || (props.minimal && token.kind !== '#' && token.kind !== '@' && token.kind !== '[[' && token.kind !== '((' && token.kind !== '/')) {
+    if (!token) {
       dismissed = '';
       return setOpen(null);
     }
-    const note = el.classList.contains('note');
-    // A mirror is a bullet, not text: `((` in a note is just parentheses.
-    if (token.kind === '((' && note) return setOpen(null);
-    if (keyOf(f.id, note, token) === dismissed) return setOpen(null);
+    if (keyOf(f.id, false, token) === dismissed) return setOpen(null);
     const limit = suggestLimit(innerHeight, rowHeight());
     const items =
-      token.kind === '/' ? commands(f.id, token, limit, note) : token.kind === '[[' || token.kind === '((' ? links(f.id, token, limit, now) : tags(f.id, token, text, limit);
+      token.kind === '/' ? commands(f.id, token, limit) : token.kind === '[[' || token.kind === '((' ? links(f.id, token, limit, now) : tags(f.id, token, text, limit);
     if (!items) return;
     if (!items.length) return setOpen(null);
     const prev = open();
-    const same = prev?.id === f.id && prev.note === note && prev.token.start === token.start && prev.token.query === token.query;
+    const same = prev?.id === f.id && prev.token.start === token.start && prev.token.query === token.query;
     const r = caretRect(el);
-    setOpen({ id: f.id, note, token, items, active: same ? Math.min(prev.active, items.length - 1) : 0, x: r.left, top: r.top, bottom: r.bottom });
+    setOpen({ id: f.id, note: false, token, items, active: same ? Math.min(prev.active, items.length - 1) : 0, x: r.left, top: r.top, bottom: r.bottom });
   };
 
   accept = (i) => {
     const s = open();
     const item = s?.items[i];
     if (!s || !item) return;
-    const n = o.contentOf(s.id);
-    const text = s.note ? n.note : n.text;
+    const text = o.contentOf(s.id).text;
     // A tag is followed by a space, so typing goes on after it.
     const insert = item.text() + (item.tag && !/\s/.test(text[s.token.end] ?? '') ? ' ' : '');
     setOpen(null);
     if (item.mirror) return o.makeMirror(s.id, item.mirror, s.token.start, s.token.end);
-    if (item.create) return void o.mirrorTitled(s.id, item.create, s.token.start, s.token.end);
     if (item.info) return;
     if (item.template) return o.insertTemplate(s.id, item.template, s.token.start, s.token.end);
-    if (item.command) return o.slash(s.id, s.note, s.token.start, s.token.end, item.command);
-    o.insert(s.note ? { id: s.id, caret: s.token.end, note: true } : { id: s.id, caret: s.token.end }, insert, s.token.end - s.token.start);
+    if (item.command) return o.slash(s.id, s.token.start, s.token.end, item.command);
+    o.insert({ id: s.id, caret: s.token.end }, insert, s.token.end - s.token.start);
   };
 
   onMount(() => {

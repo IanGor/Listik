@@ -1,18 +1,13 @@
 /* @refresh reload */
-import { render } from 'solid-js/web'
-import App from './App.tsx'
-import { watchPointer, watchTablet } from './view/screen'
-import { followSystemSize } from './view/textsize'
-import { watchUsage } from './view/analytics'
+import { render } from 'solid-js/web';
+import App from './App.tsx';
+import { watchPointer, watchTablet } from './view/screen';
 
-const root = document.getElementById('root')
+const root = document.getElementById('root');
 
-followSystemSize()
-watchUsage()
-
-render(() => <App />, root!)
-watchPointer()
-watchTablet()
+render(() => <App />, root!);
+watchPointer();
+watchTablet();
 
 // Offline and installable: the built app caches itself (public/sw.js). Not in
 // development, where a cached build would shadow the dev server.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as cmd from '../src/model/commands';
 import {
-  SLOTS, STRUCTURE, addYear, calendarName, createStructure, dayOf, fillDay, findInbox, findPeriod, firstWord, findQuarter, findCalendar, hasStructure, isoWeek, periodAt,
+  STRUCTURE, addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, firstWord, findQuarter, findCalendar, hasStructure, isoWeek, periodAt,
   openPeriods, periodName, periodText, structureTrees, weeksOf, yearTags, yearTree, type Period,
 } from '../src/model/calendar';
 import { invert, type Doc } from '../src/model/doc';
@@ -9,7 +9,6 @@ import { applyMerged } from '../src/model/merge';
 import { VisibleRows } from '../src/model/rows';
 import type { Op } from '../src/model/types';
 import { deserialize, serialize } from '../src/persist/serialize';
-import { fillDayToday, findToday, todayMirrorOf } from '../src/model/kanban';
 import { checkInvariants } from '../src/model/invariants';
 import type { Tree } from '../src/model/outline-text';
 import { TagIndex, parseTags } from '../src/model/tags';
@@ -50,23 +49,19 @@ describe('structure', () => {
     expect(yearTree(2028, 1).children[1].children.at(-1)!.children.at(-1)!.text).toBe('@d29 @m02 @y28 @вторник');
   });
 
-  it('Inbox, PARA with its four, Kanban with Backlog, Calendar with a folded year; no notes', () => {
+  it('Inbox and Calendar with a folded year; no PARA, Kanban or notes', () => {
     const trees = structureTrees(2026);
-    expect(trees.map((t) => t.text)).toEqual(['📥 Inbox', 'PARA', 'Kanban', 'Calendar']);
+    expect(trees.map((t) => t.text)).toEqual(['📥 Inbox', 'Calendar']);
     expect(trees.map((t) => t.text)).toEqual([...STRUCTURE.map((s) => s.text), 'Calendar']);
-    expect(trees[1].children.map((t) => t.text)).toEqual(['Projects', 'Areas', 'Resources', 'Archive']);
-    expect(trees[1].collapsed).toBeFalsy();
     const all = (ts: Tree[]): Tree[] => ts.flatMap((t) => [t, ...all(t.children)]);
     expect(all(trees).some((t) => t.note)).toBe(false);
-    expect(trees[2].children.map((t) => t.text)).toEqual(['Backlog']);
-    expect(trees[2].collapsed).toBe(true);
-    expect(trees[3].collapsed).toBe(true);
-    expect(trees[3].children[0].text).toBe('@y26');
-    expect(trees[3].children[0].children).toHaveLength(12);
     expect(trees[0].children).toEqual([]);
+    expect(trees[1].collapsed).toBe(true);
+    expect(trees[1].children[0].text).toBe('@y26');
+    expect(trees[1].children[0].children).toHaveLength(12);
   });
 
-  it('goes in last at the top level, whatever is there, and twice if asked', () => {
+  it('goes in last at the top level and reuses existing Inbox and Calendar without duplicating', () => {
     const { doc, ctx, rows, run } = setup(['а']);
     const tags = new TagIndex(doc);
     expect(hasStructure(doc, tags)).toBe(false);
@@ -74,16 +69,14 @@ describe('structure', () => {
     expect(doc.get(doc.get(doc.root).children[1]).text).toBe('📥 Inbox');
     expect(doc.get(first).text).toBe('📥 Inbox');
     expect(findInbox(doc)).toBe(first);
-    expect(dumpRows(rows, doc)).toEqual(
-      ['а', '📥 Inbox', 'PARA', '  Projects', '  Areas', '  Resources', '  Archive', 'Kanban [+]', 'Calendar [+]'],
-    );
+    expect(dumpRows(rows, doc)).toEqual(['а', '📥 Inbox', 'Calendar [+]']);
     expect(hasStructure(doc, tags)).toBe(true);
     const calendarYear = findPeriod(doc, tags, { kind: 'year', y: 2026 })!;
     expect(findPeriod(doc, tags, day(2026, 2, 28))).not.toBeNull();
     expect(findPeriod(doc, tags, day(2026, 10, 19))).not.toBeNull();
+    // Calling again reuses both Inbox and Calendar.
     run(() => createStructure(ctx, 2026));
-    expect(doc.get(doc.root).children.length).toBe(1 + 7);
-    // The first one stays the calendar.
+    expect(doc.get(doc.root).children.length).toBe(3);
     expect(findPeriod(doc, tags, { kind: 'year', y: 2026 })).toBe(calendarYear);
     const oct19 = findPeriod(doc, tags, day(2026, 10, 19))!;
     expect(doc.within(oct19, calendarYear)).toBe(true);
@@ -192,7 +185,7 @@ describe('built on two devices at once', () => {
       const tags = new TagIndex(doc);
       return doc.transact(() => {
         addYear(ctx, tags, 2027);
-        fillDayToday(ctx, findPeriod(doc, tags, day(2026, 10, 21))!);
+        fillDay(ctx, findPeriod(doc, tags, day(2026, 10, 21))!);
       });
     };
     const a = copy();
@@ -211,8 +204,7 @@ describe('built on two devices at once', () => {
       const tags = new TagIndex(doc);
       expect(doc.get(findCalendar(doc)!).children.map((id) => doc.get(id).text)).toEqual(['@y27', '@y26']);
       const d = findPeriod(doc, tags, day(2026, 10, 21))!;
-      expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote', '', ...SLOTS]);
-      expect(doc.get(d).children.filter((k) => doc.get(k).mirrorOf)).toHaveLength(1);
+      expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote']);
       checkInvariants(doc);
     }
     expect(dump(b)).toEqual(dump(c));
@@ -226,7 +218,7 @@ describe('built on two devices at once', () => {
     run(() => fillDay(ctx, d));
     for (const k of [...doc.get(d).children]) run(() => cmd.deleteNode(ctx, k));
     expect(run(() => fillDay(ctx, d))).toBe(true);
-    expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote', ...SLOTS]);
+    expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote']);
     checkInvariants(doc);
   });
 });
@@ -302,20 +294,24 @@ describe('addYear', () => {
   });
 });
 
-describe('findInbox', () => {
-  it('is the first top-level bullet titled Inbox, whatever follows the word', () => {
+describe('findInbox and findCalendar', () => {
+  it('finds Inbox at top level with any emoji, formatting or extra words before/after', () => {
     expect(findInbox(setup(['а', '  Inbox']).doc)).toBeNull();
     expect(findInbox(setup(['Inboxes', '**inbox** входящие', 'Inbox']).doc)).toBe('**inbox** входящие');
     expect(findInbox(setup([]).doc)).toBeNull();
-  });
-
-  it('is found whatever emoji, formatting, brackets or tag marks are around the word', () => {
-    for (const title of ['📥 Inbox', '✅ *Inbox* — разобрать', '**INBOX**📥', '[[Inbox]] ⭐', '#inbox', '📥  inbox:']) {
+    for (const title of ['📥 Inbox', '✅ *Inbox* — разобрать', '**INBOX**📥', '[[Inbox]] ⭐', '#inbox', '📥  inbox:', 'мой Inbox', '🔥 Рабочий Inbox 2026']) {
       expect(findInbox(setup(['а', title]).doc), title).toBe(title);
     }
     expect(firstWord('📥 **Inbox** 2026')).toBe('inbox');
     expect(findInbox(setup(['📥 Inboxes']).doc)).toBeNull();
-    expect(findInbox(setup(['мой Inbox']).doc)).toBeNull();
+  });
+
+  it('finds Calendar at top level with any emoji or extra words before/after', () => {
+    expect(findCalendar(setup(['а', '  Calendar']).doc)).toBeNull();
+    for (const title of ['Calendar', '🗓 Calendar', '📅 Мой Calendar 2026', 'Рабочий **calendar**']) {
+      expect(findCalendar(setup(['а', title]).doc), title).toBe(title);
+    }
+    expect(findCalendar(setup(['Calendars']).doc)).toBeNull();
   });
 
   it('a copy of a mirror at the top level gives the bullet that holds its children', () => {
@@ -325,95 +321,17 @@ describe('findInbox', () => {
   });
 });
 
-describe('calendarName', () => {
-  it('reads a bullet of the calendar as a date in words, in the title and shorter in the path; anything else is null', () => {
-    const { doc, ctx, run } = setup([]);
-    run(() => createStructure(ctx, 2026));
-    const tags = new TagIndex(doc);
-    const day = findPeriod(doc, tags, { kind: 'day', y: 2026, m: 10, d: 29 })!;
-    expect(calendarName(doc, day, 'title')).toBe('Четверг, 29 октября 2026');
-    expect(calendarName(doc, day, 'crumb')).toBe('Чт 29');
-    const week = doc.get(day).parent!;
-    expect(calendarName(doc, week, 'crumb')).toBe('Неделя 44');
-    expect(calendarName(doc, week, 'title')).toBe('Неделя 44 · октябрь 2026');
-    const month = doc.get(week).parent!;
-    expect(calendarName(doc, month, 'crumb')).toBe('Октябрь');
-    const year = doc.get(month).parent!;
-    expect(calendarName(doc, year, 'title')).toBe('2026');
-    expect(doc.get(year).parent).toBe(findCalendar(doc));
-    // Text of its own beside the tags: as it is written.
-    run(() => cmd.setText(ctx, day, `${doc.get(day).text} созвон`));
-    expect(calendarName(doc, day, 'title')).toBeNull();
-    expect(calendarName(doc, findInbox(doc)!, 'title')).toBeNull();
-  });
-});
-
 describe('fillDay', () => {
-  it('gives an empty day a childless daynote and flat half-hour slots, once', () => {
+  it('gives an empty day a single #daynote child, once', () => {
     const { doc, ctx, run } = setup(['@d19 @m10 @понедельник']);
     const id = '@d19 @m10 @понедельник';
     expect(run(() => fillDay(ctx, id))).toBe(true);
-    expect(dump(doc)).toEqual([id, '  #daynote', ...SLOTS.map((s) => `  ${s}`)]);
+    expect(dump(doc)).toEqual([id, '  #daynote']);
     const [notes] = doc.get(id).children;
-    for (const child of doc.get(id).children) {
-      expect(doc.get(child).children).toEqual([]);
-      expect(doc.get(child).todo).toBe(false);
-    }
+    expect(doc.get(notes).children).toEqual([]);
+    expect(doc.get(notes).todo).toBe(false);
     expect(doc.get(notes).note).toBe('');
-    expect(SLOTS[0]).toBe('09:00');
-    expect(SLOTS.at(-1)).toBe('18:00');
-    expect(SLOTS.length).toBe(19);
     expect(run(() => fillDay(ctx, id))).toBe(false);
     checkInvariants(doc);
-  });
-});
-
-describe('fillDayToday', () => {
-  const id = '@d19 @m10 @понедельник';
-
-  it('puts a mirror of the Kanban\'s Today after the notes, making Kanban and Today if missing', () => {
-    const { doc, ctx, run } = setup([id]);
-    expect(run(() => fillDayToday(ctx, id))).toBe(true);
-    const kids = doc.get(id).children;
-    expect(kids.map((c) => doc.get(c).text)).toEqual(['#daynote', '', ...SLOTS]);
-    const today = findToday(doc)!;
-    expect(doc.get(today).text).toBe('Today');
-    expect(doc.get(today).note).toBe('@work @home');
-    expect(doc.get(doc.get(today).parent!).text).toBe('Kanban');
-    expect(doc.get(kids[1]).mirrorOf).toBe(today);
-    expect(doc.get(kids[1]).collapsed).toBe(false);
-    expect(todayMirrorOf(doc, id)).toBe(kids[1]);
-    expect(run(() => fillDayToday(ctx, id))).toBe(false);
-    checkInvariants(doc);
-  });
-
-  it('leaves a populated old day unchanged and fills an empty day from Create structure', () => {
-    const { doc, ctx, run } = setup([]);
-    run(() => createStructure(ctx, 2026));
-    const tags = new TagIndex(doc);
-    const oldDay = findPeriod(doc, tags, day(2026, 10, 19))!;
-    const newDay = findPeriod(doc, tags, day(2026, 10, 20))!;
-    run(() => cmd.placeTrees(ctx, oldDay, 0, [
-      { text: '#notes', children: [{ text: 'Старая запись', children: [] }] },
-      { text: 'Часы 09:00–18:00', collapsed: true, children: [{ text: '09:00', children: [] }] },
-    ]));
-    const before = serialize(doc);
-    expect(run(() => fillDayToday(ctx, oldDay))).toBe(false);
-    expect(serialize(doc)).toEqual(before);
-    expect(run(() => fillDayToday(ctx, newDay))).toBe(true);
-    const children = doc.get(newDay).children;
-    expect(children).toHaveLength(21);
-    expect(children.map((id) => doc.content(id).text)).toEqual(['#daynote', 'Today', ...SLOTS]);
-    expect(doc.get(children[1]).mirrorOf).toBe(findToday(doc));
-    checkInvariants(doc);
-  });
-
-  it('uses the Today there is, however it is dressed; a second day mirrors the same one', () => {
-    const { doc, ctx, run } = setup(['Kanban #board', '  🎯 TODAY', id, '@d20 @m10 @вторник']);
-    run(() => fillDayToday(ctx, id));
-    run(() => fillDayToday(ctx, '@d20 @m10 @вторник'));
-    expect(doc.get('Kanban #board').children).toEqual(['🎯 TODAY']);
-    expect(todayMirrorOf(doc, id)).not.toBeNull();
-    expect(doc.get(todayMirrorOf(doc, '@d20 @m10 @вторник')!).mirrorOf).toBe('🎯 TODAY');
   });
 });

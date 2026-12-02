@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as cmd from '../src/model/commands';
 import type { Doc } from '../src/model/doc';
 import { findTargets, resolveLink } from '../src/model/links';
-import { findPlaces } from '../src/model/places';
+import { searchOmnibox } from '../src/model/omnibox';
 import { keepSet } from '../src/model/rows';
 import { TextIndex, findMatches, parseQuery } from '../src/model/search';
 import { TagIndex, isSecret, searchable } from '../src/model/tags';
@@ -76,15 +76,15 @@ describe('#secret', () => {
     expect(find(e, 'остров')).toEqual(['Остров мечты']);
   });
 
-  it('is never linked to, mirrored or offered as a place', () => {
-    const { doc, text } = env();
+  it('is never linked to, mirrored or offered in omnibox', () => {
+    const { doc, tags, text } = env();
     expect(resolveLink(doc, text, 'Остров')).toBeNull();
     expect(resolveLink(doc, text, 'Дневник #secret')).toBeNull();
     expect(findTargets(doc, text, 'остров', '', 10).map((t) => t.id)).toEqual(['Остров мечты']);
     // Nothing typed: by recency, straight from the doc's nodes.
     expect(findTargets(doc, text, '', '', 10).map((t) => t.id).sort()).toEqual(['Остров мечты', 'Отчёт #план', 'Работа #план']);
-    expect(findPlaces(doc, text, 'мечт', 10).map((p) => p.id)).toEqual(['Остров мечты']);
-    expect(findPlaces(doc, text, 'днев', 10)).toEqual([]);
+    expect(searchOmnibox(doc, tags, text, 'мечт', null, 10).inScope.map((p) => p.id)).toEqual(['Остров мечты']);
+    expect(searchOmnibox(doc, tags, text, 'днев', null, 10).inScope).toEqual([]);
   });
 
   it('keeps a copy inside a secret bullet off the paths search shows', () => {

@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
-import { legacyStorage } from './e2e/legacy';
 
 // Prefer a system Chromium (no browser download); otherwise Playwright's own,
 // installed with `npx playwright install chromium`.
@@ -18,9 +17,7 @@ export default defineConfig({
     launchOptions: chromium ? { executablePath: chromium } : {},
   },
   projects: [
-    { name: 'app', testMatch: /split\.spec\.ts|responsive\.spec\.ts|outline\.spec\.ts|sync\.spec\.ts|textsize\.spec\.ts/, use: { baseURL: dev, storageState: legacyStorage(dev) } },
-    { name: 'pwa', testMatch: /pwa\.spec\.ts|textsize\.spec\.ts/, use: { baseURL: built, storageState: legacyStorage(built) } },
-    { name: 'minimal', testMatch: /minimal(?:-(?:editing|functional|opening|navigation))?\.spec\.ts$/, use: { baseURL: dev } },
+    { name: 'minimal', testMatch: /(?:minimal(?:-(?:editing|functional|opening|navigation))?|sync)\.spec\.ts$/, use: { baseURL: dev } },
     { name: 'minimal-pwa', testMatch: /minimal-pwa\.spec\.ts$/, use: { baseURL: built } },
   ],
   webServer: [

@@ -3,7 +3,7 @@ import { plainText } from '../model/format';
 import { pathBetween } from '../model/omnibox';
 import type { NodeId } from '../model/types';
 import type { Outliner } from './outliner';
-import { Star } from './SearchBar';
+import { Star } from './TopBar';
 import { MinimalCalendar } from './SidebarCalendar';
 
 export function MinimalSidebar(props: {
@@ -42,7 +42,7 @@ export function MinimalSidebar(props: {
   };
 
   const go = (id: NodeId) => {
-    o.editTitle(null);
+    o.settleTitle();
     o.setFocus(null);
     o.select(null);
     o.zoomTo(id, true);

@@ -6,7 +6,6 @@ import { History } from '../src/model/history';
 import { checkInvariants } from '../src/model/invariants';
 import { applyMerged } from '../src/model/merge';
 import { closesMirror, isMirror, mirrorBefore, opensMirror } from '../src/model/mirrors';
-import { toMarkdown } from '../src/model/outline-text';
 import { TextIndex } from '../src/model/search';
 import { TagIndex } from '../src/model/tags';
 import { deserialize, serialize } from '../src/persist/serialize';
@@ -396,7 +395,7 @@ describe('mirrors', () => {
     expect(doc.get(m).mirrorOf).toBeNull();
   });
 
-  it('the snapshot (v5) keeps mirrors; exports read a mirror as a copy of its original', () => {
+  it('the snapshot (v5) keeps mirrors', () => {
     const { doc, ctx, rows, run } = setup(['a', '  b', '']);
     const m = rows.ids[2];
     run(() => cmd.makeMirror(ctx, m, 'a', 0, 0));
@@ -406,7 +405,6 @@ describe('mirrors', () => {
     expect(copy.content(m).text).toBe('a');
     const v4 = JSON.stringify({ v: 4, root: 'root', rows: [['x', -1, 'a0', 'старый', 0, 1, 2, 0, '', 0]] });
     expect(deserialize(v4).get('x').mirrorOf).toBeNull();
-    expect(toMarkdown(doc)).toBe('- a\n  - b\n- a\n');
     expect(dump(doc)).toEqual(['a', '  b', '']);
   });
 });

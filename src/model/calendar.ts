@@ -9,11 +9,9 @@ import type { NodeId } from './types';
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** The top level the structure puts in, in this order, and the bullets inside each. */
+/** The top level the initial structure puts in before Calendar. */
 export const STRUCTURE: readonly { text: string; children: readonly string[] }[] = [
   { text: '📥 Inbox', children: [] },
-  { text: 'PARA', children: ['Projects', 'Areas', 'Resources', 'Archive'] },
-  { text: 'Kanban', children: ['Backlog'] },
 ];
 
 /** `@имя` of each weekday, from Sunday (Date.getDay). */
@@ -22,9 +20,6 @@ const yearTag = (y: number) => `@y${two(y % 100)}`;
 const SHORT_YEAR = /^@y\d\d$/;
 
 export const WEEKDAYS = ['@воскресенье', '@понедельник', '@вторник', '@среда', '@четверг', '@пятница', '@суббота'];
-
-/** The time slots of a day: 09:00 to 18:00 every half hour. */
-export const SLOTS = Array.from({ length: 19 }, (_, i) => `${two(9 + Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
 
 /**
  * A period of the calendar, with its year. `quarter` is a year's bullet in
@@ -218,65 +213,15 @@ export function openPeriods(doc: Doc): NodeId[] {
   return out;
 }
 
-/** The whole structure, with a Calendar container and a folded year. */
+/** The initial structure: Inbox and a Calendar container with a folded year. */
 export function structureTrees(y: number): Tree[] {
   return [
     ...STRUCTURE.map(({ text, children }) => ({
-      text, ...(text === 'Kanban' ? { collapsed: true } : {}),
+      text,
       children: children.map((c) => ({ text: c, children: [] })),
     })),
     { text: 'Calendar', collapsed: true, children: [yearTree(y)] },
   ];
-}
-
-/** The caption (note) of the Kanban's Today: its contexts, ready to filter the tasks by work or by home. */
-export const TODO_NOTE = '@work @home';
-
-/**
- * What an empty day gets when first entered: a note bullet and half-hour
- * slots as direct children. `fillDayToday` inserts the Kanban Today mirror
- * between the note and the slots. Populated days keep their existing layout.
- */
-export function dayTemplate(): Tree[] {
-  return [
-    { text: '#daynote', children: [] },
-    ...SLOTS.map((text) => ({ text, children: [] })),
-  ];
-}
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const monthName = (m: number) => utc(2000, m, 1).toLocaleString('ru', { month: 'long', timeZone: 'UTC' });
-const weekday = (p: { y: number; m: number; d: number }, style: 'long' | 'short') => utc(p.y, p.m, p.d).toLocaleString('ru', { weekday: style, timeZone: 'UTC' });
-
-/**
- * How a bullet of the calendar reads to people, when its text is its tags
- * only (as the app writes it): «Четверг, 29 октября 2026» for a day's
- * title, «Чт 29» in the path. The tags stay the bullet's text, for search
- * and the calendar's own finding (`periodAt`); this is how they show
- * (UX audit, 29 October 2026). Null for anything else.
- */
-export function calendarName(doc: Doc, id: NodeId, use: 'title' | 'crumb'): string | null {
-  const n = doc.get(id);
-  if (n.text.replace(/(^|\s)[@#]\S+/g, '').trim()) return null;
-  const label = labelOf(n.text);
-  if (!label) return null;
-  if (label.kind === 'quarter') return quarterAt(doc, id) === null ? null : use === 'crumb' ? `Q${label.q}` : `${label.q} квартал`;
-  const p = periodAt(doc, id);
-  if (!p) return null;
-  const short = use === 'crumb';
-  switch (p.kind) {
-    case 'year':
-    case 'quarter':
-      return String(p.y);
-    case 'month':
-      return short ? capital(monthName(p.m)) : `${capital(monthName(p.m))} ${p.y}`;
-    case 'week':
-      return short ? `Неделя ${p.w}` : `Неделя ${p.w} · ${monthName(p.m)} ${p.y}`;
-    case 'day':
-      return short
-        ? `${capital(weekday(p, 'short'))} ${p.d}`
-        : `${capital(weekday(p, 'long'))}, ${utc(p.y, p.m, p.d).toLocaleString('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' })} ${p.y}`;
-  }
 }
 
 /** What a bullet's own tags call it, without the periods around it. */
@@ -401,14 +346,18 @@ export function firstWord(text: string): string {
   return titleOf(text).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}_]+/u)?.[0] ?? '';
 }
 
+/** A root container with the whole word Inbox, allowing emoji and other words. */
+const inboxTitle = (text: string) => titleOf(text).normalize('NFKC').toLowerCase()
+  .match(/[\p{L}\p{N}_]+/gu)?.includes('inbox') ?? false;
+
 /**
  * The structure's Inbox, where new bullets go: the first top-level bullet
- * whose first word is "Inbox", whatever emoji or formatting is around it;
- * for a copy of a mirror, the bullet that holds its children. Null if there
- * is none.
+ * containing the whole word "Inbox", whatever emoji, formatting or extra words
+ * are around it; for a copy of a mirror, the bullet that holds its children.
+ * Null if there is none.
  */
 export function findInbox(doc: Doc): NodeId | null {
-  const id = doc.get(doc.root).children.find((c) => firstWord(doc.content(c).text) === 'inbox');
+  const id = doc.get(doc.root).children.find((c) => inboxTitle(doc.content(c).text));
   return id === undefined ? null : doc.host(id)?.id ?? null;
 }
 
@@ -448,26 +397,27 @@ export function quarterPeriod(p: Period): Period {
 }
 
 /**
- * "Создать структуру": the structure goes in as the last top-level bullets,
- * Calendar reused when present, adding a missing year first. Returns
- * its first bullet.
+ * Initial document structure: Inbox and Calendar with the current year.
+ * Existing Inbox or Calendar containers are reused rather than duplicated.
+ * Returns Inbox (or Calendar if Inbox was absent and could not be placed).
  */
 export function createStructure(ctx: Ctx, y: number): NodeId {
   const { doc } = ctx;
   if (packCalendar(ctx).error) return doc.root;
-  const trees = structureTrees(y);
-  const calendarTree = trees.pop()!;
-  const first = placeTrees(ctx, doc.root, doc.get(doc.root).children.length, trees)!.id;
+  let inbox = findInbox(doc);
+  if (inbox === null) {
+    inbox = placeTrees(ctx, doc.root, doc.get(doc.root).children.length, [{ text: '📥 Inbox', children: [] }])!.id;
+  }
   const calendar = findCalendar(doc);
   if (calendar === null) {
-    placeTrees(ctx, doc.root, doc.get(doc.root).children.length, [calendarTree]);
+    placeTrees(ctx, doc.root, doc.get(doc.root).children.length, [{ text: 'Calendar', collapsed: true, children: [yearTree(y)] }]);
   } else if (!doc.get(calendar).children.some((id) => {
     const label = labelOf(doc.content(id).text);
     return label?.kind === 'year' && label.y === y;
   })) {
     placeTrees(ctx, calendar, 0, [yearTree(y)]);
   }
-  return first;
+  return inbox;
 }
 
 /** Any year already present, including the old quarter layout. */
@@ -486,15 +436,8 @@ export function addYear(ctx: Ctx, tags: TagIndex, y: number): boolean {
   return true;
 }
 
-/** A day entered for the first time, with nothing in it: the template goes in. Returns whether it did. */
+/** A new day starts with a single `#daynote` child. */
 export function fillDay(ctx: Ctx, day: NodeId): boolean {
-  if (ctx.doc.get(day).children.length) return false;
-  placeTrees(ctx, day, 0, fixedIds(dayTemplate(), `${day}~`));
-  return true;
-}
-
-/** Minimal UI: a new day starts with a single `#daynote` child, no time slots or Today mirror. */
-export function fillDayMinimal(ctx: Ctx, day: NodeId): boolean {
   if (ctx.doc.get(day).children.length) return false;
   placeTrees(ctx, day, 0, fixedIds([{ text: '#daynote', children: [] }], `${day}~`));
   return true;

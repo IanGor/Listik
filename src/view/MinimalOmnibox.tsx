@@ -6,7 +6,7 @@ import { decorate, parseQuery } from '../model/search';
 import type { NodeId } from '../model/types';
 import { plural } from '../util/plural';
 import type { Outliner } from './outliner';
-import { Star } from './SearchBar';
+import { Star } from './TopBar';
 
 export interface OmniboxRequest {
   scope: NodeId | null;
@@ -173,7 +173,7 @@ export function MinimalOmnibox(props: {
   };
 
   const openFavorite = (id: NodeId) => {
-    o.editTitle(null);
+    o.settleTitle();
     o.setFocus(null);
     o.select(null);
     o.zoomTo(id, true);

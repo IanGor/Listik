@@ -1,4 +1,3 @@
-import { trackUsage } from './analytics';
 import { createSignal, type Accessor } from 'solid-js';
 import { moveManyTo } from '../model/commands';
 import type { RowKey } from '../model/rows';
@@ -22,10 +21,8 @@ interface Elements {
 
 /** Pointer travel that turns a press on a bullet into a drag; less is a click (zoom in). */
 const THRESHOLD = 4;
-/** A finger held this long on a bullet picks it up, ms. */
-const LONG_PRESS = 350;
-/** Snappier hold delay in the minimal interface, ms. */
-const MINIMAL_LONG_PRESS = 220;
+/** A finger held this long on a bullet or row picks it up, ms. */
+const LONG_PRESS = 220;
 /** A finger that travels this far before that scrolls or swipes instead, px. */
 const TOUCH_SLOP = 8;
 /** Distance from the scroller's edge where a drag scrolls the list, px. */
@@ -50,12 +47,11 @@ const EDGE = 48;
  * the press is left to the browser, so a tap still edits, a move still
  * scrolls or swipes (swipe.ts), and a tap is never a zoom.
  */
-export function createDrag(o: Outliner, el: () => Elements, minimal: () => boolean = () => false) {
+export function createDrag(o: Outliner, el: () => Elements) {
   const [target, setTarget] = createSignal<DropTarget | null>(null);
 
   function start(e: PointerEvent, id: RowKey, from: 'bullet' | 'row' = 'bullet'): void {
     if (e.button !== 0) return;
-    const isMinimal = minimal();
     const byRow = from === 'row';
     if (byRow && e.pointerType !== 'touch') return;
     const handle = e.currentTarget as HTMLElement;
@@ -85,7 +81,7 @@ export function createDrag(o: Outliner, el: () => Elements, minimal: () => boole
           begin();
           navigator.vibrate?.(10);
           setTarget(locate());
-        }, isMinimal ? MINIMAL_LONG_PRESS : LONG_PRESS)
+        }, LONG_PRESS)
       : 0;
 
     const begin = () => {
@@ -223,7 +219,7 @@ export function createDrag(o: Outliner, el: () => Elements, minimal: () => boole
       o.setDragged(new Set<RowKey>());
       document.body.classList.remove('is-dragging');
       if (!dragging) {
-        if (drop && isMinimal && finger) {
+        if (drop && finger) {
           const sel = o.selection();
           if (sel?.touch) {
             swallowClick();
@@ -232,22 +228,18 @@ export function createDrag(o: Outliner, el: () => Elements, minimal: () => boole
           }
         }
         if (drop && !byRow) {
-          if (isMinimal) swallowClick();
+          swallowClick();
           o.pressBullet(id);
         }
         return;
       }
-      // Picked up by a finger and let go where it was: minimal enters selection mode, legacy opens the row menu.
+      // Picked up by a finger and let go where it was: enters touch selection mode.
       if (drop && finger && !strayed) {
-        if (isMinimal) {
-          swallowClick();
-          return o.select({ anchor: id, head: id, touch: true });
-        }
-        return o.openRowMenu(id, pointer.x, pointer.y);
+        swallowClick();
+        return o.select({ anchor: id, head: id, touch: true });
       }
       if (drop && t) {
-        if (isMinimal) swallowClick();
-        trackUsage('action.dragMove');
+        swallowClick();
         o.run((ctx) => moveManyTo(ctx, ids, t.parent, t.after));
       }
     };

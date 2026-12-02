@@ -1,6 +1,5 @@
 import { Show, onMount } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { dateWordBefore } from '../model/dates';
 import { timeCommandBefore, timeOfDay, TIME_COMMAND } from '../model/time';
 import type { Outliner } from './outliner';
 import { touchCapable } from './screen';
@@ -16,16 +15,16 @@ import { touchCapable } from './screen';
  * In the application centre on a computer; on a phone, a sheet over the keyboard.
  * Opened by Ctrl+Shift+Space, the tray in the header, or the menu.
  */
-export function QuickCapture(props: { o: Outliner; minimal?: boolean }) {
+export function QuickCapture(props: { o: Outliner }) {
   const o = props.o;
   return (
     <Show when={o.captureOpen()}>
-      <Portal><Line o={o} minimal={props.minimal} /></Portal>
+      <Portal><Line o={o} /></Portal>
     </Show>
   );
 }
 
-function Line(props: { o: Outliner; minimal?: boolean }) {
+function Line(props: { o: Outliner }) {
   const o = props.o;
   let input!: HTMLInputElement;
 
@@ -45,7 +44,7 @@ function Line(props: { o: Outliner; minimal?: boolean }) {
     if (!text.trim()) return close();
     o.captureDraft = '';
     input.value = '';
-    o.capture(text, !!props.minimal);
+    o.capture(text);
     o.closeCapture();
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -60,15 +59,13 @@ function Line(props: { o: Outliner; minimal?: boolean }) {
     }
   };
 
-  /** `/time` becomes the time, and a day's word with a space after it (`@today `) the day's tags, as in a bullet (Row.tsx). */
+  /** `/time` becomes the current time. */
   const onInput = () => {
     const value = input.value;
     const caret = input.selectionStart ?? value.length;
-    const time = timeCommandBefore(value, caret);
-    const day = time ? null : dateWordBefore(value, caret);
-    if (!time && !day) return;
-    const start = day ? day.start : caret - TIME_COMMAND.length;
-    const text = day ? day.text + value[caret - 1] : timeOfDay();
+    if (!timeCommandBefore(value, caret)) return;
+    const start = caret - TIME_COMMAND.length;
+    const text = timeOfDay();
     input.value = value.slice(0, start) + text + value.slice(caret);
     input.setSelectionRange(start + text.length, start + text.length);
   };

@@ -5,7 +5,6 @@ import { applyMerged } from '../src/model/merge';
 import { deleteNode, setText } from '../src/model/commands';
 import { replay } from '../src/persist/compact';
 import { deserialize, serialize } from '../src/persist/serialize';
-import { toMarkdown } from '../src/model/outline-text';
 import { checkInvariants } from '../src/model/invariants';
 import { setup } from './helpers';
 
@@ -28,8 +27,7 @@ describe('node favorites', () => {
     expect(favorites.list()).toEqual(['B']);
     const copy = deserialize(serialize(doc));
     expect(new Favorites(copy).list()).toEqual(['B']);
-    expect(toMarkdown(doc)).not.toContain('★');
-    expect(toMarkdown(doc)).toContain('Renamed');
+    expect(copy.get('B').text).toBe('Renamed');
     checkInvariants(copy);
   });
 

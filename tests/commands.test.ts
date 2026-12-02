@@ -5,7 +5,7 @@ import {
 } from '../src/model/commands';
 import * as cmd from '../src/model/commands';
 import { checkInvariants } from '../src/model/invariants';
-import { markdownOf, parseIndented } from '../src/model/outline-text';
+import { parseIndented } from '../src/model/outline-text';
 import { VisibleRows } from '../src/model/rows';
 import { dump, dumpRows, setup } from './helpers';
 
@@ -264,11 +264,6 @@ describe('block commands (a selection)', () => {
     expect(dump(doc)).toEqual(['a', 'd']);
     expect(focus).toEqual({ id: 'a', caret: 1 });
   });
-
-  it('copies the bullets with their subtrees as Markdown', () => {
-    const { doc } = setup(['a', 'b', '  b1', 'c']);
-    expect(markdownOf(doc, ['b', 'c'])).toBe('- b\n  - b1\n- c\n');
-  });
 });
 
 describe('moveManyInto ("Переместить в…")', () => {
@@ -370,12 +365,8 @@ describe('tasks (checkbox bullets)', () => {
     expect(states()).toEqual([[false, false], [false, false]]);
   });
 
-  it('writes tasks as - [ ] / - [x] and reads them back', () => {
-    const { doc, ctx, run } = setup(['открытая', 'закрытая', 'текст']);
-    run(() => cmd.toggleTask(ctx, ['открытая', 'закрытая']));
-    run(() => cmd.toggleDone(ctx, ['закрытая']));
-    const md = markdownOf(doc, doc.get(doc.root).children);
-    expect(md).toBe('- [ ] открытая\n- [x] закрытая\n- текст\n');
+  it('reads tasks from - [ ] / - [x] lists', () => {
+    const md = '- [ ] открытая\n- [x] закрытая\n- текст\n';
     expect(parseIndented(md).map((t) => [t.text, !!t.todo, !!t.done])).toEqual([
       ['открытая', true, false], ['закрытая', true, true], ['текст', false, false],
     ]);

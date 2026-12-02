@@ -1,10 +1,9 @@
 import { Match, Switch, createResource, createSignal } from 'solid-js';
 import { demoDoc, sampleDoc } from './dev/sample';
-import { Backup } from './persist/backup';
 import { Persistence } from './persist/idb';
 import { acquireWriteLock } from './persist/lock';
 import { codecFor, openVault, requestRestore, restoreFromServer, startSync, takeRestore, type Opened } from './sync/setup';
-import { SplitWorkspace } from './view/SplitWorkspace';
+import { Outline } from './view/Outline';
 import { Outliner } from './view/outliner';
 import { Restore } from './view/Restore';
 import { Unlock } from './view/Unlock';
@@ -76,14 +75,11 @@ async function open(name: string, opened: Opened): Promise<Outliner | { damaged:
   outliner.opened = opened;
   // null: what failed is on disk now (idb.ts keeps it and tries again).
   persistence.onError = (e) => outliner.notify(e === null ? 'Правки сохранены' : `Не удалось сохранить: ${e instanceof Error ? e.message : String(e)}`);
-  outliner.backup = await Backup.open(name, doc);
   outliner.syncHandle = await startSync(doc, opened, persistence);
   outliner.watchSync();
   outliner.packCalendar();
   outliner.tagYears();
-  outliner.tagProjects(name);
   outliner.cleanOldTemplateTags(name, fresh);
-  outliner.sweepBacklog();
   if (restored) outliner.notify(restored);
   else if (merged) {
     const handle = outliner.syncHandle;
@@ -128,7 +124,7 @@ export default function App() {
       </Match>
       <Match when={damaged()}>{(opened) => <Restore opened={opened()} />}</Match>
       <Match when={locked()}>{(opened) => <Unlock opened={opened()} onUnlocked={() => setUnlocked(opened())} />}</Match>
-      <Match when={outliner()}>{(o) => <SplitWorkspace o={o()} />}</Match>
+      <Match when={outliner()}>{(o) => <Outline o={o()} />}</Match>
     </Switch>
   );
 }

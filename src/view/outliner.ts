@@ -1,27 +1,21 @@
 import { Favorites, toggleFavorite } from '../model/favorites';
-import { trackUsage } from './analytics';
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
-  addDays, addYear, createStructure, dayOf, fillDayMinimal, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
+  addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
-import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setDone, setNote, setText, sinkDone, toggleDone, toggleTask, untask, type Ctx, makeMirror } from '../model/commands';
-import { invert, newId, TRASH, type Doc } from '../model/doc';
+import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
+import { invert, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
-import { clock } from '../model/clock';
-import { LINK_RE, highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, type HighlightColor } from '../model/format';
+import { highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, type HighlightColor } from '../model/format';
 import { History, focusAfter, type HistoryEntry } from '../model/history';
 import { linkEnd, resolveLink, titleOf } from '../model/links';
 import { VisibleRows, contextOf, keepSet, nodeOf, type RowKey } from '../model/rows';
-import { TextIndex, findMatches, isEmptyQuery, normalize, parseQuery, type Query } from '../model/search';
-import { projectTags } from '../model/projects';
-import { backlogTargets, fillDayToday, findBacklog, findKanban, findToday, migrateProjectCards, moveTodayMirrors, openProjectTasks, toBacklog } from '../model/kanban';
-import { PendingTasks } from '../model/tasks';
-import { TagIndex, isSecret, searchable, tagText } from '../model/tags';
+import { TextIndex, findMatches, isEmptyQuery, parseQuery, type Query } from '../model/search';
+import { TagIndex, searchable, tagText } from '../model/tags';
 import { timeOfDay } from '../model/time';
 import { cleanTemplateTags, insertTemplate } from '../model/templates';
 import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
-import type { Backup } from '../persist/backup';
 import type { Persistence } from '../persist/idb';
 import type { SyncStatus } from '../sync/engine';
 import { plural } from '../util/plural';
@@ -32,14 +26,9 @@ import { narrow } from './screen';
 
 /** A task checked off stays struck through where it is this long, then goes last among its siblings, ms. */
 export const SINK_DELAY = 3000;
-/** How long «Удалено · Отменить» stays after more than one bullet went, ms: there is more to lose, and on a phone out of editing the toast is the quick way back. */
+/** How long «Удалено · Отменить» stays after more than one bullet went, ms. */
 export const DELETE_TOAST_MS = 8000;
 
-/**
- * Tasks just checked off (`Outliner.changeTasks`): the ops that checked them,
- * the bullets to go last and where each stood then, and, once they went, the
- * ops that moved them.
- */
 interface Sinking {
   ops: Op[];
   ids: NodeId[];
@@ -47,35 +36,10 @@ interface Sinking {
   moved: Op[];
 }
 
-/** While a bullet is being edited at midnight, the new day waits this long and is tried again, ms. */
-const MIDNIGHT_RETRY = 60_000;
-
-/** Till a moment past the next midnight on the device's clock, ms. */
-function untilMidnight(now = new Date()): number {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1).getTime() - now.getTime();
-}
-
-/**
- * The trash panel is open; per browser, like the theme. A phone starts with
- * it closed whatever was left: there it is a sheet over half the screen, and
- * left open once it covered the outline at every start.
- */
 const TRASH_OPEN = 'listik-trash-open';
-/** Saved searches (the star in the search box), newest first; per browser, like the theme. */
-const SAVED_SEARCHES = 'listik-saved-searches';
-/** Hide completed tasks globally in minimal mode; per browser. */
 const HIDE_COMPLETED = 'listik-hide-completed';
-/** Places gone to lately, kept at most (the search box shows fewer). */
+/** Places gone to lately, kept at most (the omnibox shows fewer). */
 const RECENT_MAX = 20;
-
-function readSaved(): string[] {
-  try {
-    const list: unknown = JSON.parse(readSetting(SAVED_SEARCHES) ?? '[]');
-    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string' && !!q.trim()) : [];
-  } catch {
-    return [];
-  }
-}
 
 function readSetting(key: string): string | null {
   try {
@@ -131,13 +95,6 @@ export class Outliner {
   readonly rows: VisibleRows;
   readonly tags: TagIndex;
   readonly text: TextIndex;
-  /** Open tasks, and the first one inside any bullet (model/tasks.ts). */
-  readonly tasks: PendingTasks;
-  /** Changes whenever open tasks, or where they lie, may have changed. */
-  readonly tasksVersion: Accessor<number>;
-  private setTasksVersion: Setter<number>;
-  /** `[[title]]` → its bullet, for the task under a row with a link; misses kept for one tasks version. */
-  private linkCache = new Map<string, { id: NodeId | null; version: number }>();
   readonly ctx: Ctx;
   readonly history: History;
   readonly nodes: NodeSignals;
@@ -152,24 +109,11 @@ export class Outliner {
   readonly query: Accessor<string>;
   /** The applied search; null shows the whole outline. */
   readonly filter: Accessor<SearchFilter | null>;
-  /** Bumped to move the caret into the search box (Ctrl+F). */
-  readonly searchRequests: Accessor<number>;
   /** The zoomed-in bullet, whose children are the top level; null for the whole outline. */
   readonly zoom: Accessor<NodeId | null>;
-  /** Bumped to move the caret into the zoomed-in bullet's title. */
-  readonly titleRequests: Accessor<number>;
-  /** The last link followed: into which bullet, from which (its backlinks lead with that place). */
-  readonly cameFrom: Accessor<{ to: NodeId; from: NodeId } | null>;
-  private setCameFrom: Setter<{ to: NodeId; from: NodeId } | null>;
-  /** The zoom title or its note being edited: the editing bar (EditBar.tsx) serves them too. */
-  readonly titleEdit: Accessor<TitleEdit>;
-  private setTitleEdit: Setter<TitleEdit>;
-  /** Bumped to open the keyboard shortcuts panel. */
-  readonly helpRequests: Accessor<number>;
-  private setHelpRequests: Setter<number>;
   /** Bumped by `goHome`: the view scrolls back to the top. */
   readonly homeRequests: Accessor<number>;
-  /** A short message at the bottom of the screen (import results, errors). */
+  /** A short message at the bottom of the screen. */
   readonly toast: Accessor<string | null>;
   /** A button in the toast ("Отменить"), while it shows. */
   readonly toastAction: Accessor<{ label: string; run: () => void } | null>;
@@ -177,15 +121,6 @@ export class Outliner {
   /** A word of the toast's own that leads somewhere (the "Inbox" of "Записано в Inbox"), after its text. */
   readonly toastLink: Accessor<{ label: string; run: () => void } | null>;
   private setToastLink: Setter<{ label: string; run: () => void } | null>;
-  /**
-   * A row's menu of actions (RowMenu.tsx), where it was asked for: a finger
-   * held on the row and lifted without moving it (drag.ts), or a right click.
-   */
-  readonly rowMenu: Accessor<{ key: RowKey; x: number; y: number } | null>;
-  private setRowMenu: Setter<{ key: RowKey; x: number; y: number } | null>;
-  /** Sketches shown or hidden by hand this session (the "Скетч" button), by bullet; the rest show when they have lines. */
-  private readonly sketchToggled: Accessor<ReadonlyMap<NodeId, boolean>>;
-  private setSketchToggled: Setter<ReadonlyMap<NodeId, boolean>>;
   /** The quick capture line (QuickCapture.tsx) is open: a thought to the Inbox from anywhere. */
   readonly captureOpen: Accessor<boolean>;
   private setCaptureOpen: Setter<boolean>;
@@ -197,40 +132,29 @@ export class Outliner {
   /** The trash panel (Trash.tsx) is open beside the outline. */
   readonly trashOpen: Accessor<boolean>;
   private setTrashOpen: Setter<boolean>;
-  /** Global Hide Completed toggle for minimal mode. */
+  /** Global Hide Completed toggle. */
   readonly hideCompleted: Accessor<boolean>;
   private setHideCompletedSignal: Setter<boolean>;
   private hideCompletedApplied = false;
-  /** Back/forward navigation history across zoomed branches (minimal UI). */
+  /** Back/forward navigation history across zoomed branches. */
   private navBack: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
   private navForward: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
   private navNavigating = false;
   private lastCaretByZoom = new Map<NodeId | null, { id: RowKey; caret: number }>();
-  /** Sparse, synchronized node bookmarks, independent from local saved queries. */
+  /** Sparse, synchronized node bookmarks. */
   private readonly favorites: Favorites;
   private readonly favoriteVersion: Accessor<number>;
   private readonly setFavoriteVersion: Setter<number>;
-  /** Saved searches, newest first (SearchBar.tsx), kept locally without a count cap. */
-  readonly savedSearches: Accessor<string[]>;
-  private setSavedSearches: Setter<string[]>;
-  /** Places zoomed into lately, newest first, calendar periods aside: the places line offers them before anything is typed. */
+  /** Places zoomed into lately, newest first, calendar periods aside. */
   readonly recentPlaces: Accessor<NodeId[]>;
   private setRecentPlaces: Setter<NodeId[]>;
-  /** Where bullets were moved to lately ("Переместить в…"), newest first: offered first next time. */
+  /** Where bullets were moved to lately, newest first. */
   readonly recentTargets: Accessor<NodeId[]>;
   private setRecentTargets: Setter<NodeId[]>;
-  /** The document's name for the keys `recentPlaces` and `recentTargets` last under on this device (`keepRecent`); null: for this page only. */
   private recentName: string | null = null;
-  /** The places line (GoTo.tsx): "Перейти к…", or "Переместить в…" with the rows to move and what the line says of them; null: closed. */
-  readonly placeLine: Accessor<PlaceLine | null>;
-  private setPlaceLine: Setter<PlaceLine | null>;
-  /** Where the caret was when the places line opened: it goes back there if the line closes with nothing done. */
-  private placeBack: FocusRequest | null = null;
   /** Rows being dragged (with their subtrees), shown dimmed. */
   readonly dragged: Accessor<ReadonlySet<RowKey>>;
   readonly setDragged: Setter<ReadonlySet<RowKey>>;
-  /** Automatic copies into a folder; null for in-memory documents. */
-  backup: Backup | null = null;
   /** The stored document's persistence; null for in-memory documents. */
   persistence: Persistence | null = null;
   /** The document's database, sync settings and keys; null for in-memory documents. */
@@ -241,34 +165,11 @@ export class Outliner {
   readonly syncStatus: Accessor<SyncStatus>;
   private setSyncStatus: Setter<SyncStatus>;
   private unwatchSync: (() => void) | null = null;
-  /**
-   * The server has been heard from since the start (or there is no sync):
-   * only then does a calendar year or a day's template go in, lest a device
-   * not yet up to date add a second one beside another device's.
-   */
   private synced = false;
-  /** A year or a day's template, waiting for `synced`. */
   private afterSync: (() => void)[] = [];
-  /**
-   * Bullets whose text is being erased, with the text they had before. One
-   * erased to nothing and then deleted (Backspace from the end of the line,
-   * then on the empty bullet) goes to the trash whole: `keepErased` gives
-   * it that text back there. Typing more forgets it.
-   */
   private erased = new Map<NodeId, string>();
-  /**
-   * The bullet whose text is being typed, with the text it had before:
-   * once editing moves on (`settleTitle`), links to its old title follow it
-   * to the new one.
-   */
   private retitled: { id: NodeId; before: string } | null = null;
-  /** The day `goToday` went into, and on what date: the next morning it leads on to the new day. */
-  private today: { day: NodeId; date: string } | null = null;
-  /** The document's name on this device (App.tsx): keys what is done once a day here. */
   docName = '';
-  /** Today's date (`toDateString`), moved on at midnight and on coming back (`resumed`): stars and the marks of days follow it. */
-  readonly date: Accessor<string>;
-  private setDate: Setter<string>;
   /** Bumped to open the sync dialog. */
   readonly syncRequests: Accessor<number>;
   private setSyncRequests: Setter<number>;
@@ -276,121 +177,70 @@ export class Outliner {
   readonly readOnly: boolean;
   /** `?empty`: a new document stays a lone empty bullet, without the structure (tests start from it). */
   bare = false;
-  /** Whether the minimal interface is active (controls minimal-only scaffolding like day templates). */
-  minimal = false;
   private setRowsVersion: Setter<number>;
   private setFocusSignal: Setter<FocusRequest | null>;
   private setQuerySignal: Setter<string>;
   private setFilterSignal: Setter<SearchFilter | null>;
-  /** When true, matched nodes automatically reveal their children under the filter (minimal UI). */
   private openMatchedChildren = false;
-  private setSearchRequests: Setter<number>;
   private setZoomSignal: Setter<NodeId | null>;
-  private setTitleRequests: Setter<number>;
   private setHomeRequests: Setter<number>;
   private setToast: Setter<string | null>;
   private setSelectionSignal: Setter<Selection | null>;
   private selectionCache: { selection: Selection; version: number; set: Set<RowKey>; roots: RowKey[] } | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The last check of each task (by its content), while it waits to go last: an earlier one, unchecked since, does not move it. */
   private lastCheck = new Map<NodeId, Sinking>();
   private pendingSearch: number | null = null;
-
-  /** A pane owns its view state, while its document resources belong to the writer. */
-  paneManaged = false;
-  paneScroll = 0;
-  private owner: Outliner | null = null;
   private stopDocument: (() => void) | null = null;
-  private paneTransactions = 0;
 
-  constructor(doc: Doc, options: { readOnly?: boolean; owner?: Outliner } = {}) {
+  constructor(doc: Doc, options: { readOnly?: boolean } = {}) {
     this.doc = doc;
-    this.owner = options.owner ?? null;
-    this.history = this.owner?.history ?? new History();
-    this.nodes = this.owner?.nodes ?? new NodeSignals();
+    this.history = new History();
+    this.nodes = new NodeSignals();
     this.readOnly = options.readOnly ?? false;
     this.rows = new VisibleRows(doc);
-    this.tags = this.owner?.tags ?? new TagIndex(doc);
-    this.text = this.owner?.text ?? new TextIndex(doc);
-    this.tasks = this.owner?.tasks ?? new PendingTasks(doc);
-    [this.tasksVersion, this.setTasksVersion] = createSignal(this.tasks.version);
+    this.tags = new TagIndex(doc);
+    this.text = new TextIndex(doc);
     this.ctx = { doc, rows: this.rows };
     [this.rowsVersion, this.setRowsVersion] = createSignal(this.rows.version);
     [this.focus, this.setFocusSignal] = createSignal<FocusRequest | null>(null, { equals: false });
     [this.query, this.setQuerySignal] = createSignal('');
     [this.filter, this.setFilterSignal] = createSignal<SearchFilter | null>(null);
-    [this.searchRequests, this.setSearchRequests] = createSignal(0);
     [this.zoom, this.setZoomSignal] = createSignal<NodeId | null>(null);
-    [this.titleRequests, this.setTitleRequests] = createSignal(0);
-    [this.titleEdit, this.setTitleEdit] = createSignal<TitleEdit>(null);
-    [this.cameFrom, this.setCameFrom] = createSignal<{ to: NodeId; from: NodeId } | null>(null);
     [this.homeRequests, this.setHomeRequests] = createSignal(0);
-    [this.helpRequests, this.setHelpRequests] = createSignal(0);
     [this.syncRequests, this.setSyncRequests] = createSignal(0);
     [this.syncStatus, this.setSyncStatus] = createSignal<SyncStatus>({ phase: 'stopped', pending: 0, head: 0 });
     [this.toast, this.setToast] = createSignal<string | null>(null);
     [this.toastAction, this.setToastAction] = createSignal<{ label: string; run: () => void } | null>(null);
     [this.toastLink, this.setToastLink] = createSignal<{ label: string; run: () => void } | null>(null);
     [this.captureOpen, this.setCaptureOpen] = createSignal(false);
-    [this.date, this.setDate] = createSignal(new Date().toDateString());
-    [this.sketchToggled, this.setSketchToggled] = createSignal<ReadonlyMap<NodeId, boolean>>(new Map());
-    [this.rowMenu, this.setRowMenu] = createSignal<{ key: RowKey; x: number; y: number } | null>(null);
     [this.selection, this.setSelectionSignal] = createSignal<Selection | null>(null);
     [this.dragged, this.setDragged] = createSignal<ReadonlySet<RowKey>>(new Set());
-    this.favorites = this.owner?.favorites ?? new Favorites(doc);
+    this.favorites = new Favorites(doc);
     [this.favoriteVersion, this.setFavoriteVersion] = createSignal(this.favorites.version);
-    [this.savedSearches, this.setSavedSearches] = createSignal(readSaved());
     [this.recentPlaces, this.setRecentPlaces] = createSignal<NodeId[]>([]);
     [this.recentTargets, this.setRecentTargets] = createSignal<NodeId[]>([]);
-    [this.placeLine, this.setPlaceLine] = createSignal<PlaceLine | null>(null);
     [this.trashOpen, this.setTrashOpen] = createSignal(readSetting(TRASH_OPEN) === '1' && !narrow());
     [this.hideCompleted, this.setHideCompletedSignal] = createSignal(readSetting(HIDE_COMPLETED) === '1');
     [this.docVersion, this.setDocVersion] = createSignal(0);
-    // Completed bullets are no longer hidden (that setting is gone): forget it.
     writeSetting('listik-hide-done', null);
-    if (!this.owner) doc.subscribe(this.nodes);
+    doc.subscribe(this.nodes);
     this.stopDocument = doc.subscribe({
-      op: (o) => void this.collected?.push(o),
+      op: () => {},
       rollback: () => {
         this.setFavoriteVersion(this.favorites.version);
         this.setDocVersion((v) => v + 1);
       },
-      commit: (ops) => {
+      commit: () => {
         this.setDocVersion((v) => v + 1);
         if (this.favorites.version !== this.favoriteVersion()) this.setFavoriteVersion(this.favorites.version);
-        if (this.tasks.version !== this.tasksVersion()) this.setTasksVersion(this.tasks.version);
-        // The zoomed-in bullet was deleted (or its creation undone): back to the whole outline.
         const z = this.zoom();
         if (z && (!doc.has(z) || !doc.inOutline(z))) this.zoomTo(null);
         this.syncRows();
-        // A change from another device may have hidden the edited row.
         const cur = this.focus();
         if (cur && this.rows.indexOf(cur.id) < 0) this.setFocus(null);
-        // Remote date edits do not pass through run/type. Wait until this commit is finished.
-        if (!this.owner && !this.paneTransactions && !this.readOnly && !this.collected && (!this.syncing() || this.synced)) {
-          const dated = ops.flatMap((op) => (op.t === 'setText' || op.t === 'setNote') && (op.from.includes('@') || op.to.includes('@')) ? [op.id] : []);
-          if (dated.length) queueMicrotask(() => {
-            this.scaffold(() => { this.backlogged = this.routeToday(dated).map((id) => this.doc.origin(id)); });
-            this.tellBacklog();
-          });
-        }
       },
     });
-    // Ready before the first search in practice, without blocking input meanwhile.
-    if (!this.owner) this.text.warmUpInIdle();
-    if (this.owner) {
-      const owner = this.owner;
-      for (const key of ['backup', 'persistence', 'opened', 'syncHandle', 'docName', 'bare', 'synced', 'afterSync', 'captureDraft', 'syncStatus', 'savedSearches', 'setSavedSearches', 'recentPlaces', 'setRecentPlaces', 'recentTargets', 'setRecentTargets', 'recentName'] as const) {
-        Object.defineProperty(this, key, { configurable: true, get: () => owner[key], set: value => { (owner as unknown as Record<string, unknown>)[key] = value; } });
-      }
-    }
-  }
-
-  /** Fork a view without reopening persistence, indices or synchronization. */
-  forkView(): Outliner {
-    const view = new Outliner(this.doc, { readOnly: this.readOnly, owner: this.owner ?? this });
-    view.paneManaged = true;
-    return view;
+    this.text.warmUpInIdle();
   }
 
   disposeView(): void {
@@ -401,10 +251,7 @@ export class Outliner {
   }
 
   private transact(fn: () => void): Op[] {
-    if (!this.owner) return this.doc.transact(fn);
-    this.owner.paneTransactions++;
-    try { return this.doc.transact(fn); }
-    finally { this.owner.paneTransactions--; }
+    return this.doc.transact(fn);
   }
 
   /** Moves the caret; editing a row ends a selection. */
@@ -509,22 +356,6 @@ export class Outliner {
     });
   }
 
-  /** Is this search (as typed, spaces at the ends aside) among the saved ones? */
-  isSaved(query: string): boolean {
-    return this.savedSearches().includes(query.trim());
-  }
-
-  /** Saved queries are local; no application-imposed count limit. */
-  toggleSaved(query: string): void {
-    trackUsage('action.toggleSaved');
-    const q = query.trim();
-    if (!q) return;
-    const list = this.savedSearches();
-    const next = list.includes(q) ? list.filter((s) => s !== q) : [q, ...list];
-    this.setSavedSearches(next);
-    writeSetting(SAVED_SEARCHES, next.length ? JSON.stringify(next) : null);
-  }
-
   favoriteNodes(): NodeId[] {
     this.favoriteVersion();
     return this.favorites.list();
@@ -535,15 +366,8 @@ export class Outliner {
     this.run(({ doc }) => toggleFavorite(doc, id));
   }
 
-  /** A click on a tag: search for it. */
-  filterByTag(tag: string): void {
-    trackUsage('action.filterByTag');
-    this.setQuery(tagText(tag), true, false);
-  }
-
-  /** Minimal UI: clicking a tag toggles filtering the current branch by it (showing matched nodes and their children). */
+  /** Clicking a tag toggles filtering the current branch by it (showing matched nodes and their children). */
   toggleTagFilter(tag: string): void {
-    trackUsage('action.filterByTag');
     const token = tagText(tag);
     if (this.query().trim().toLowerCase() === token.toLowerCase()) this.setQuery('', true, true);
     else this.setQuery(token, true, true);
@@ -582,7 +406,6 @@ export class Outliner {
 
   /** Minimal UI: physically move rows into `target` (one undo step, toast with Undo and link to destination). */
   moveRowsTo(keys: RowKey[], target: NodeId): void {
-    trackUsage('action.moveInto');
     if (this.readOnly || !keys.length || !this.doc.has(target) || !this.doc.inOutline(target)) return;
     const valid = keys.filter((k) => this.rows.indexOf(k) >= 0);
     if (!valid.length) return;
@@ -629,8 +452,7 @@ export class Outliner {
    * backlinks there (Backlinks.tsx), the way back. A link to nothing yet
    * can make its bullet in Inbox when the caller supports that action.
    */
-  followLink(title: string, from?: RowKey, createTarget = true): boolean {
-    trackUsage('action.followLink');
+  followLink(title: string, _from?: RowKey, createTarget = true): boolean {
     this.settleTitle();
     let id = resolveLink(this.doc, this.text, title);
     const inbox = !id && createTarget ? findInbox(this.doc) : null;
@@ -646,7 +468,6 @@ export class Outliner {
       this.setQuery('', true);
       this.setFocus(null);
       this.zoomTo(id);
-      this.setCameFrom(from !== undefined && this.doc.has(nodeOf(from)) ? { to: this.doc.origin(id), from: this.contentOf(from).id } : null);
     });
     return true;
   }
@@ -657,7 +478,6 @@ export class Outliner {
    * right after the link.
    */
   goToBacklink(id: NodeId, target: NodeId): void {
-    trackUsage('action.goToBacklink');
     if (!this.doc.has(id)) return;
     const n = this.doc.get(id);
     const end = linkEnd(n.text, this.doc.get(target).text);
@@ -723,7 +543,6 @@ export class Outliner {
    * preserves all fold states, including those under mirrors.
    */
   zoomTo(key: RowKey | null, keepSearch = false): void {
-    trackUsage('action.zoomTo');
     this.settleTitle();
     let id = key && nodeOf(key);
     // A mirror has no inside of its own: zooming into it leads to the original (model/mirrors.ts).
@@ -802,31 +621,6 @@ export class Outliner {
   }
 
   /**
-   * Once per document on this device: bullets signed `@work` or `@home` get
-   * `#project` (model/projects.ts `projectTags`), which now marks what the
-   * Backlog takes. Like `tagYears`, after the server has been heard from;
-   * adds only where the tag is missing, so a second device finds it done.
-   * No undo step.
-   */
-  tagProjects(name: string): void {
-    const key = `listik-projects-tagged:${name}`;
-    if (this.readOnly || readSetting(key)) return;
-    const run = () => {
-      const fixes = projectTags(this.doc);
-      if (fixes.length) {
-        this.scaffold((ctx) => {
-          for (const { id, field, to } of fixes) (field === 'text' ? setText : setNote)(ctx, id, to);
-        });
-        // Said once: the app changed text nobody typed.
-        this.notify(`#project добавлен к ${fixes.length} ${plural(fixes.length, 'пункту', 'пунктам', 'пунктам')} с @work или @home: так их видит Backlog`);
-      }
-      writeSetting(key, '1');
-    };
-    if (this.syncing() && !this.synced) this.afterSync.push(run);
-    else run();
-  }
-
-  /**
    * Once per existing document on this device: replaces legacy `#template`
    * tags with plain `template` so old notes are not treated as slash-templates.
    */
@@ -848,29 +642,6 @@ export class Outliner {
     };
     if (this.syncing() && !this.synced) this.afterSync.push(run);
     else run();
-  }
-
-  /**
-   * At start-up (and a reload): every open project task in PARA is
-   * on the board (model/kanban.ts `openProjectTasks`, `toBacklog`); what is not
-   * comes to Backlog or Today by date; existing dated mirrors move to Today.
-   * Also runs on a day change. One walk down PARA, ~60 ms at 200k bullets, run
-   * when the browser is idle and after the server has been heard from (as
-   * `tagYears`), after `tagProjects`. No undo step; said once.
-   */
-  sweepBacklog(): void {
-    if (this.readOnly) return;
-    const run = () => {
-      this.scaffold(() => {
-        migrateProjectCards(this.doc);
-        this.backlogged = toBacklog(this.doc, openProjectTasks(this.doc)).added;
-        this.backlogged.push(...this.routeToday().map((id) => this.doc.origin(id)));
-      });
-      this.tellBacklog(true);
-    };
-    const idle = () => (typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 1000));
-    if (this.syncing() && !this.synced) this.afterSync.push(idle);
-    else idle();
   }
 
   keepRecent(name: string): void {
@@ -899,143 +670,6 @@ export class Outliner {
     return f && offset !== undefined ? (el!.classList.contains('note') ? { id: f.id, caret: offset, note: true } : { id: f.id, caret: offset }) : f;
   }
 
-  /**
-   * Ctrl+K: the places line opens as "Перейти к…" (GoTo.tsx), a place to
-   * go to by its name; the search and the outline stay as they are. Works
-   * read-only too: it only goes.
-   */
-  openGoTo(): void {
-    trackUsage('action.openGoTo');
-    if (this.placeLine()) return;
-    this.settleTitle();
-    this.placeBack = this.caretNow();
-    this.setPlaceLine({ kind: 'go' });
-  }
-
-  /**
-   * Ctrl+Shift+M, "Куда…" on the editing bar: the places line opens as
-   * "Переместить в…" for these rows (GoTo.tsx). The outline stays as it is.
-   */
-  openMove(keys: RowKey[], mirror = false): void {
-    trackUsage('action.openMove');
-    if (this.readOnly || !keys.length) return;
-    this.settleTitle();
-    this.placeBack = this.caretNow();
-    const first = titleOf(this.contentOf(keys[0]).text) || 'пустой пункт';
-    this.setPlaceLine({ kind: 'move', keys, mirror, label: keys.length > 1 ? `${keys.length} ${plural(keys.length, 'пункт', 'пункта', 'пунктов')}` : `«${first}»` });
-  }
-
-  /** The rows "Переместить в…" is open for, and what the line says of them; null: it is not. */
-  moving(): { keys: RowKey[]; label: string; mirror?: boolean } | null {
-    const line = this.placeLine();
-    return line?.kind === 'move' ? line : null;
-  }
-
-  /** «Зеркало в…» (the row menu): the places line, the rows staying where they are and a copy of each going last into the place. */
-  openMirrorInto(keys: RowKey[]): void {
-    trackUsage('action.openMirrorInto');
-    this.openMove(keys, true);
-  }
-
-  /** The copies «Зеркало в…» asked for, last in `target` (its original's children, for a mirror), folded: one undo step. */
-  private mirrorInto(keys: RowKey[], target: NodeId): void {
-    this.setPlaceLine(null);
-    const back = this.placeBack;
-    this.placeBack = null;
-    const origins = [...new Set(keys.filter((k) => this.rows.indexOf(k) >= 0).map((k) => this.doc.origin(nodeOf(k))))];
-    const host = this.doc.host(target)?.id;
-    if (!origins.length || !host) return;
-    const keep = back && 'caret' in back ? back : undefined;
-    const ops = this.run((ctx) => {
-      const now = clock.now();
-      for (const origin of origins) {
-        const order = ctx.doc.orderAt(host, ctx.doc.get(host).children.length);
-        ctx.doc.apply({
-          t: 'insert', parent: host,
-          node: { id: newId(), order, text: '', note: '', collapsed: true, todo: false, done: false, created: now, updated: now, children: [], mirrorOf: origin },
-        });
-      }
-      return keep;
-    }, keep);
-    const place = this.doc.origin(target);
-    const name = plainText(this.doc.get(place).text).trim() || 'пункт без названия';
-    this.notify(origins.length > 1 ? `${origins.length} ${plural(origins.length, 'зеркало', 'зеркала', 'зеркал')} в` : 'Зеркало в', {
-      label: 'Отменить',
-      run: () => this.takeBack(ops, 'Зеркало убрано'),
-    }, {
-      label: name.length > 40 ? name.slice(0, 39) + '…' : name,
-      run: () => {
-        this.hideToast();
-        this.zoomTo(place);
-      },
-    });
-  }
-
-  /** The places line closes with nothing done (Esc, a press outside): the caret goes back where it was. */
-  closePlaceLine(): void {
-    if (!this.placeLine()) return;
-    this.setPlaceLine(null);
-    const back = this.placeBack;
-    this.placeBack = null;
-    if (back && this.rows.indexOf(back.id) >= 0) this.setFocus({ ...back });
-  }
-
-  /**
-   * Whether a bullet cannot take what is being moved: it is one of the
-   * moved bullets or inside one (its original, for a mirror). Places the
-   * line offers leave these out.
-   */
-  moveRefuses(id: NodeId): boolean {
-    const m = this.moving();
-    const host = this.doc.host(id)?.id;
-    return !m || host === undefined || m.keys.some((k) => this.doc.within(host, nodeOf(k)));
-  }
-
-  /**
-   * A place taken in "Переместить в…": the rows' bullets go last into it
-   * (model/commands.ts `moveManyInto`), one undo step. The caret stays here,
-   * on the row that now follows (or else precedes) where they were, so the
-   * next one can go too; the toast names the place and leads there.
-   */
-  moveInto(target: NodeId): void {
-    trackUsage('action.moveInto');
-    const m = this.moving();
-    if (!m || this.readOnly) return;
-    if (m.mirror) return this.mirrorInto(m.keys, target);
-    this.setPlaceLine(null);
-    const back = this.placeBack;
-    this.placeBack = null;
-    const keys = m.keys.filter((k) => this.rows.indexOf(k) >= 0);
-    if (!keys.length) return;
-    // The row after the moved block (a selection is one), or the one before it.
-    const at = keys.map((k) => this.rows.indexOf(k));
-    const end = Math.max(...at.map((i) => this.rows.subtreeEnd(i)));
-    const next = this.rows.ids[end] ?? this.rows.ids[Math.min(...at) - 1] ?? null;
-    const after: Focus | undefined = next ? { id: next, caret: this.contentOf(next).text.length } : undefined;
-    const moved = keys.map(nodeOf);
-    let count = 0;
-    const ops = this.run((ctx) => {
-      count = moveManyInto(ctx, keys, target);
-      return count ? after : undefined;
-    }, back && 'caret' in back ? back : undefined);
-    if (!count) return this.notify('Сюда переместить нельзя: это внутри перемещаемого');
-    if (this.selection()) this.select(null);
-    if (!after) this.setFocus(null);
-    const place = this.doc.origin(target);
-    this.remember(place, this.recentTargets, this.setRecentTargets, 'listik-recent-targets');
-    const name = plainText(this.doc.get(place).text).trim() || 'пункт без названия';
-    this.notify(count > 1 ? `${count} ${plural(count, 'пункт перемещён', 'пункта перемещены', 'пунктов перемещены')} в` : 'Перемещено в', {
-      label: 'Отменить',
-      run: () => this.takeBack(ops, 'Перемещение отменено'),
-    }, {
-      label: name.length > 40 ? name.slice(0, 39) + '…' : name,
-      run: () => {
-        this.hideToast();
-        if (this.doc.has(moved[0]) && this.doc.inOutline(moved[0])) this.goToTask(moved[0]);
-      },
-    });
-  }
-
   /** A toast's "Отменить": the ops undone, unless the document has changed under them; one undo step itself. */
   private takeBack(ops: Op[], message: string): void {
     try {
@@ -1048,41 +682,15 @@ export class Outliner {
   }
 
   /**
-   * A place taken in "Перейти к…": the line closes, a search goes, and the
-   * view zooms into it. With `edit` (the keyboard) the caret goes on into
-   * its first bullet, or its title, as Alt+→ does.
-   */
-  goToPlace(id: NodeId, edit: boolean): void {
-    trackUsage('action.goToPlace');
-    if (!this.doc.has(id) || !searchable(this.doc, id)) return;
-    this.setPlaceLine(null);
-    this.placeBack = null;
-    batch(() => {
-      this.setQuery('', true);
-      this.setFocus(null);
-      if (edit) this.zoomIn(id);
-      else this.zoomTo(id);
-    });
-  }
-
-  /** "Сегодня" taken in "Перейти к…": the line closes, and the view goes into today's day as «Сегодня» leads. */
-  goToTodayPlace(): void {
-    this.setPlaceLine(null);
-    this.placeBack = null;
-    this.goToday();
-  }
-
-  /**
-   * A day of the calendar entered for the first time, by any way: its
-   * template goes in (model/kanban.ts `fillDayToday`, no undo step: `scaffold`),
-   * the caret stays out. With sync, only once the server has been heard from, and
-   * only if the day is still where the user is.
+   * A day of the calendar entered for the first time: `#daynote` goes in
+   * (no undo step: `scaffold`). With sync, only once the server has been
+   * heard from, and only if the day is still where the user is.
    */
   private enterDay(id: NodeId): void {
     if (this.readOnly || this.doc.get(id).children.length || periodAt(this.doc, id)?.kind !== 'day') return;
     const fill = () => {
       if (this.zoom() !== id || !this.doc.has(id)) return;
-      this.scaffold((ctx) => (this.minimal ? fillDayMinimal(ctx, id) : fillDayToday(ctx, id)));
+      this.scaffold((ctx) => fillDay(ctx, id));
     };
     if (this.syncing() && !this.synced) this.afterSync.push(fill);
     else fill();
@@ -1128,13 +736,11 @@ export class Outliner {
    * no structure or no such day.
    */
   goToday(quiet = false): void {
-    trackUsage('action.goToday');
     const now = new Date();
     const today = dayOf(now);
-    if (!this.structure()) return quiet ? undefined : this.notify('Структуры ещё нет: меню «⋯» → «Создать структуру»');
+    if (!this.ensureCalendarStructure(today.y)) return;
     const day = this.periodBullet(today);
     if (!day) {
-      // A new year waits for the server: then here, if nothing else was done meanwhile.
       if (this.syncing() && !this.synced) {
         const zoom = this.zoom();
         this.afterSync.push(() => this.zoom() === zoom && !this.focus() && this.goToday(true));
@@ -1147,7 +753,6 @@ export class Outliner {
       this.setFocus(null);
       this.zoomTo(day);
     });
-    this.today = { day, date: now.toDateString() };
   }
 
   /**
@@ -1156,7 +761,6 @@ export class Outliner {
    * caret stays out, as after "Сегодня".
    */
   goInbox(): void {
-    trackUsage('action.goInbox');
     let inbox = findInbox(this.doc);
     if (inbox === null) {
       if (this.readOnly) return this.notify('Inbox ещё нет');
@@ -1213,7 +817,7 @@ export class Outliner {
       this.notify(waiting ? 'День ещё не пришёл с сервера: попробуйте через минуту' : `В календаре нет дня ${periodName(p)}`);
       return null;
     }
-    if (!this.doc.get(day).children.length) this.scaffold((ctx) => (this.minimal ? fillDayMinimal(ctx, day) : fillDayToday(ctx, day)));
+    if (!this.doc.get(day).children.length) this.scaffold((ctx) => fillDay(ctx, day));
     return day;
   }
 
@@ -1246,28 +850,14 @@ export class Outliner {
     return false;
   }
 
-  /** Ensures a calendar structure exists before navigating from the minimal sidebar calendar. */
+  /** Ensures a calendar structure exists before navigating from the sidebar calendar. */
   ensureCalendarStructure(year = new Date().getFullYear()): boolean {
     if (this.structure()) return true;
     if (this.readOnly) return false;
     const plan = calendarPackingPlan(this.doc);
     if (plan.error) return false;
-    this.run((ctx) => void createStructure(ctx, year));
+    this.run((ctx) => void addYear(ctx, this.tags, year));
     return this.structure();
-  }
-
-  /**
-   * ‹ › in a day: the day before (-1) or after (+1) by the calendar, across
-   * weeks, months and years. The day comes first if it is not there: its year
-   * and template as «Сегодня» makes them (`dayFor`, no undo step). Also
-   * Ctrl+Alt+←/→ (Outline.tsx). Returns whether the zoom is in a day.
-   */
-  stepDay(step: -1 | 1): boolean {
-    trackUsage('action.stepDay');
-    const date = this.zoomDay();
-    if (!date) return false;
-    this.goToDate(addDays(date, step));
-    return true;
   }
 
   /** The view into the day of a date, as «Сегодня» leads into today. */
@@ -1284,7 +874,7 @@ export class Outliner {
 
   /** Month-owned ISO week, including weeks shared by two months. */
   goToCalendarWeek(y: number, m: number, w: number): void {
-    if (!this.structure()) return this.notify('Структуры ещё нет: меню «⋯» → «Создать структуру»');
+    if (!this.ensureCalendarStructure(y)) return;
     const p: Period = { kind: 'week', y, m, w };
     const id = this.periodBullet(p);
     if (id === null) return this.notify(this.syncing() && !this.synced
@@ -1297,51 +887,6 @@ export class Outliner {
     });
   }
 
-  /** After a reload in today's day: the next morning still leads on to the new day (`resumed`), as after the logo. */
-  stayedToday(): void {
-    const z = this.zoom();
-    const p = z && this.doc.has(z) ? periodAt(this.doc, z) : null;
-    const now = new Date();
-    const t = dayOf(now);
-    if (p?.kind === 'day' && t.kind === 'day' && p.y === t.y && p.m === t.m && p.d === t.d) this.today = { day: z!, date: now.toDateString() };
-  }
-
-  /** The app comes back into view: still in yesterday's day, it goes on to today's. */
-  resumed(): void {
-    const now = new Date().toDateString();
-    if (this.date() !== now) {
-      this.setDate(now);
-      this.sweepBacklog();
-    }
-    const t = this.today;
-    if (t && t.date !== new Date().toDateString() && this.zoom() === t.day) this.goToday(true);
-  }
-
-  /**
-   * Midnight with the app left open in view (a computer's window all
-   * night): no coming back to it for `resumed` to catch, so a timer goes on
-   * to the new day. Not under the caret: a bullet being edited keeps its
-   * day, and the step is tried again a minute later. Returns the way to stop.
-   */
-  watchMidnight(active: () => boolean = () => true): () => void {
-    let timer: ReturnType<typeof setTimeout>;
-    const arm = (ms: number) => {
-      timer = setTimeout(() => {
-        if (!active()) return arm(MIDNIGHT_RETRY);
-        // Route dated tasks even if an editor keeps yesterday's calendar page open.
-        if (this.date() !== new Date().toDateString()) {
-          this.setDate(new Date().toDateString());
-          this.sweepBacklog();
-        }
-        if (this.focus()) return arm(MIDNIGHT_RETRY);
-        this.resumed();
-        arm(untilMidnight());
-      }, ms);
-    };
-    arm(untilMidnight());
-    return () => clearTimeout(timer);
-  }
-
   /**
    * "Главная" on the home page (and the palette's «Главная»): back to the
    * top of the whole outline, out of the search. Folding the top level is
@@ -1349,7 +894,6 @@ export class Outliner {
    * somewhere (UX audit, 29 October 2026).
    */
   goHome(): void {
-    trackUsage('action.goHome');
     batch(() => {
       this.setQuery('', true);
       this.zoomTo(null);
@@ -1377,7 +921,6 @@ export class Outliner {
    * undo step each.
    */
   toggleLevel(): void {
-    trackUsage('action.toggleLevel');
     const parent = this.zoom() ?? this.doc.root;
     const { kids, open } = this.levelState();
     if (open.length) {
@@ -1398,19 +941,6 @@ export class Outliner {
   structure(): boolean {
     this.rowsVersion();
     return hasStructure(this.doc, this.tags);
-  }
-
-  /**
-   * The menu: the structure goes in at the end of the top level, whatever
-   * is there already (one undo step), and the app goes to today in it.
-   */
-  createStructure(): void {
-    trackUsage('action.createStructure');
-    if (this.readOnly) return;
-    const plan = calendarPackingPlan(this.doc);
-    if (plan.error) return this.notify(plan.error);
-    this.run((ctx) => void createStructure(ctx, new Date().getFullYear()));
-    this.goToday();
   }
 
   /** Auto-pack root years after initial sync, without adding a user undo step. */
@@ -1441,14 +971,12 @@ export class Outliner {
     });
   }
 
-  /** Alt+→: zoom into a bullet and edit its first child, or its title if it has none. */
+  /** Alt+→: zoom into a bullet and edit its first child. */
   zoomIn(id: RowKey): void {
     batch(() => {
       this.zoomTo(id);
       const first = this.rows.ids[0];
       if (first) this.setFocus({ id: first, caret: 0 });
-      // The title mounts with the new zoom: ask once it exists.
-      else queueMicrotask(() => this.setTitleRequests((n) => n + 1));
     });
   }
 
@@ -1483,7 +1011,6 @@ export class Outliner {
 
   /** The menu: opens the trash panel beside the outline, or closes it; remembered per browser. */
   showTrash(open = !this.trashOpen()): void {
-    trackUsage('action.showTrash');
     this.setTrashOpen(open);
     writeSetting(TRASH_OPEN, open ? '1' : null);
   }
@@ -1513,7 +1040,6 @@ export class Outliner {
    * If that place is not on the screen, the view goes to it first.
    */
   restoreDeleted(id: NodeId): void {
-    trackUsage('action.restoreDeleted');
     if (this.readOnly) return;
     const landed: { home: boolean }[] = [];
     batch(() => {
@@ -1534,53 +1060,7 @@ export class Outliner {
     if (landed.length && !landed[0].home) this.notify('Прежнего места уже нет: пункт вернулся в конец списка');
   }
 
-  /**
-   * The open task to show under a row (Row.tsx): the first one, top first,
-   * inside its bullet (a mirror's: its original's) while they are out of
-   * sight (folded, or kept out by a search), else the first of those its
-   * `[[links]]` lead to (the linked bullet itself or inside it). `more` —
-   * how many other open tasks there are. Reactive.
-   */
-  pendingFor(key: RowKey): { task: NodeId; more: number } | null {
-    const version = this.tasksVersion();
-    this.rowsVersion();
-    const id = nodeOf(key);
-    if (!this.doc.has(id)) return null;
-    const host = this.doc.host(id);
-    if (host && this.rows.hasHiddenChildren(key)) {
-      const r = this.tasks.inside(host.id);
-      if (r) return { task: r.task, more: r.count - 1 };
-    }
-    for (const m of this.doc.content(id).text.matchAll(LINK_RE)) {
-      const target = this.linkTarget(m[1], version);
-      if (target === null || target === id) continue;
-      const own = this.tasks.isOpen(target);
-      const r = this.tasks.inside(this.doc.host(target)?.id ?? target);
-      if (own) return { task: target, more: r?.count ?? 0 };
-      if (r) return { task: r.task, more: r.count - 1 };
-    }
-    return null;
-  }
-
-  /** Where `[[title]]` leads (`resolveLink`, a pass over every bullet), remembered while it still holds. */
-  private linkTarget(title: string, version: number): NodeId | null {
-    const key = normalize(title.trim());
-    const hit = this.linkCache.get(key);
-    if (hit?.id && this.doc.has(hit.id) && searchable(this.doc, hit.id) && normalize(titleOf(this.doc.get(hit.id).text)) === key) return hit.id;
-    if (hit && hit.id === null && hit.version === version) return null;
-    const id = resolveLink(this.doc, this.text, title);
-    this.linkCache.set(key, { id, version });
-    return id;
-  }
-
-  /** The checkbox of the task shown under a row: checked (and on its way last, `changeTasks`); the next open one takes its place there. */
-  completeTask(task: NodeId): void {
-    const n = this.doc.nodes.get(task);
-    if (!n || !n.todo || n.done) return;
-    this.changeTasks(({ doc }) => setDone(doc, doc.get(task), true), [task], this.keepFocus());
-  }
-
-  /** The text of the task shown under a row (or the "Inbox" of a capture's toast): to where it is, the caret at its end. */
+  /** Navigates to a node and puts the caret at the end of its text. */
   goToTask(task: NodeId): void {
     if (!this.doc.has(task)) return;
     const n = this.doc.get(task);
@@ -1591,56 +1071,21 @@ export class Outliner {
     });
   }
 
-  /**
-   * "Задача": a plain bullet gets a checkbox, a task loses it (Ctrl+L, the
-   * editing bar's task button, the row menu, a swipe to the right). Checking
-   * is the other verb, the same everywhere too: the checkbox, Ctrl+Enter,
-   * "Отметить выполненной" in the row menu (`toggleDone`).
-   */
-  toggleTask(ids: RowKey[], keep?: Focus, sink = true): void {
-    trackUsage('action.toggleTask');
+  toggleTask(ids: RowKey[], keep?: Focus, sink = false): void {
     this.changeTasks((ctx) => toggleTask(ctx, ids), ids, keep, sink);
   }
 
-  /** Ctrl+Shift+L: tasks become plain bullets again. */
-  untask(ids: RowKey[], keep?: Focus, sink = true): void {
-    trackUsage('action.untask');
-    this.changeTasks((ctx) => untask(ctx, ids), ids, keep, sink);
-  }
-
   /** A swipe to the right (swipe.ts): `toggleTask`, the caret staying. */
-  swipeCheck(key: RowKey, sink = true): void {
-    trackUsage('action.swipeCheck');
+  swipeCheck(key: RowKey, sink = false): void {
     this.toggleTask([key], this.keepFocus(), sink);
   }
 
-  /** The checkbox, Ctrl+Enter, the row menu: tasks checked, or unchecked if all are. */
-  toggleDone(ids: RowKey[], keep?: Focus, sink = true): void {
-    trackUsage('action.toggleDone');
+  /** The checkbox or Ctrl+Enter: tasks checked, or unchecked if all are. */
+  toggleDone(ids: RowKey[], keep?: Focus, sink = false): void {
     this.changeTasks((ctx) => toggleDone(ctx, ids), ids, keep, sink);
   }
 
-  /**
-   * A row swiped to the left (swipe.ts): the bullet goes to the trash with
-   * all it holds, however much that is; one undo step, and the toast can take
-   * it back. A caret in another row stays there.
-   */
-  swipeDelete(key: RowKey): void {
-    trackUsage('action.swipeDelete');
-    this.deleteRows([key], true);
-  }
-
-  /**
-   * Deletes rows with all they hold, whichever way it was asked (a swipe,
-   * the row menu, Ctrl+Shift+Backspace, Delete or Backspace on a selection,
-   * the editing bar): one undo step and always the same toast, «Удалено ·
-   * Отменить», longer when more than one bullet went (`DELETE_TOAST_MS`).
-   * Before, only a swipe and the row menu told it, and the other ways took
-   * a subtree away without a word. `elsewhere`: the rows are not the one
-   * being edited (a swipe, the menu), so a caret outside them stays.
-   */
   deleteRows(keys: RowKey[], elsewhere = false): void {
-    trackUsage('action.deleteRows');
     const rows = keys.filter((k) => this.rows.indexOf(k) >= 0);
     if (this.readOnly || !rows.length) return;
     const sources = new Set<NodeId>();
@@ -1800,7 +1245,6 @@ export class Outliner {
    * typing has moved on since), to go back there when the line closes.
    */
   openCapture(): void {
-    trackUsage('action.openCapture');
     if (this.readOnly) return;
     if (this.captureOpen()) return;
     this.captureBack = this.caretNow();
@@ -1817,26 +1261,22 @@ export class Outliner {
   }
 
   /**
-   * The capture line's Enter: the thought goes last into the structure's
-   * Inbox (one made at the end of the top level if there is none), one undo
+   * The capture line's Enter: the thought goes first into the structure's
+   * Inbox (created at the end of the top level if there is none), one undo
    * step; the place in the outline stays as it was. The toast can take it
    * back.
    */
-  capture(text: string, prepend = false): void {
-    trackUsage('action.capture');
+  capture(text: string): void {
     const t = text.trim();
     if (!t || this.readOnly) return;
     let made: NodeId | null = null;
     const ops = this.transact(() => {
       let inbox = findInbox(this.doc);
       if (inbox === null) {
-        appendTrees(this.ctx, this.doc.root, [{ text: prepend ? '📥 Inbox' : 'Inbox', children: [] }]);
+        appendTrees(this.ctx, this.doc.root, [{ text: '📥 Inbox', children: [] }]);
         inbox = findInbox(this.doc)!;
       }
-      made = (prepend
-        ? placeTrees(this.ctx, inbox, 0, [{ text: t, children: [] }])
-        : appendTrees(this.ctx, inbox, [{ text: t, children: [] }])
-      )!.id;
+      made = placeTrees(this.ctx, inbox, 0, [{ text: t, children: [] }])!.id;
     });
     this.history.record({ ops, before: null, after: null });
     const id = made!;
@@ -1856,26 +1296,18 @@ export class Outliner {
     });
   }
 
-  /** `?` or Ctrl+/: shows the keyboard shortcuts. */
-  showHelp(): void {
-    trackUsage('action.showHelp');
-    this.setHelpRequests((n) => n + 1);
-  }
-
   /** Is sync set up (reactive)? */
   syncing(): boolean {
     return this.syncStatus().phase !== 'stopped';
   }
 
-  /** The menu or the cloud icon: opens the sync dialog. */
+  /** The menu: opens the sync dialog. */
   showSync(): void {
-    trackUsage('action.showSync');
     this.setSyncRequests((n) => n + 1);
   }
 
   /** Follows the current sync engine's status (call after `syncHandle` changes). */
   watchSync(): void {
-    if (this.owner) return this.owner.watchSync();
     this.unwatchSync?.();
     this.unwatchSync = null;
     const engine = this.syncHandle?.engine;
@@ -1897,12 +1329,6 @@ export class Outliner {
     const pending = this.afterSync;
     this.afterSync = [];
     for (const fn of pending) fn();
-  }
-
-  /** Ctrl+F: put the caret into the search box. */
-  requestSearch(): void {
-    trackUsage('action.requestSearch');
-    this.setSearchRequests((n) => n + 1);
   }
 
   /**
@@ -1929,7 +1355,6 @@ export class Outliner {
    * bullet in the document, as an undoable command.
    */
   fold(key: RowKey, folded?: boolean, keep?: Focus): void {
-    trackUsage('action.fold');
     const id = nodeOf(key);
     if (this.rows.onPath(id)) {
       batch(() => {
@@ -1960,21 +1385,14 @@ export class Outliner {
   run(cmd: (ctx: Ctx) => Focus | RowKey | void, keep?: Focus): Op[] {
     if (this.readOnly) return [];
     let ops: Op[] = [];
-    const seen: Op[] = [];
-    this.collected = seen;
     batch(() => {
       const current = this.focus();
       const before = keep ?? (current && 'caret' in current ? current : null);
       let result = undefined as Focus | RowKey | void;
-      try {
-        ops = this.transact(() => {
-          result = cmd(this.ctx);
-          this.keepErased();
-          this.fillBacklog(seen);
-        });
-      } finally {
-        this.collected = null;
-      }
+      ops = this.transact(() => {
+        result = cmd(this.ctx);
+        this.keepErased();
+      });
       // View-local folds intentionally produce no document ops/commit callback.
       this.syncRows();
       let target = typeof result === 'string' ? (before ? { ...before, id: result } : { id: result, caret: 0 }) : (result ?? keep);
@@ -1984,80 +1402,7 @@ export class Outliner {
       this.history.record({ ops, before, after: target ?? null });
       this.moveFocus(target ?? null);
     });
-    this.tellBacklog();
     return ops;
-  }
-
-  /** The ops a running command has applied so far (`run`), for `fillBacklog`; null outside one. */
-  private collected: Op[] | null = null;
-
-  /**
-   * The tasks the command made or brought into PARA come to the Kanban's
-   * Backlog or Today by date (model/kanban.ts), inside the same undo step. Not before the
-   * server has been heard from: two devices would each make a Kanban.
-   */
-  private fillBacklog(seen: Op[]): void {
-    if (this.syncing() && !this.synced) return;
-    const targets = backlogTargets(this.doc, seen);
-    const { added, known } = toBacklog(this.doc, targets);
-    const changed = seen.flatMap((op) => op.t === 'setText' || op.t === 'setNote' || op.t === 'setTodo' || op.t === 'setDone' ? [op.id] : []);
-    const moved = this.routeToday(changed);
-    this.backlogged = [...new Set([...added, ...moved.map((id) => this.doc.origin(id))])];
-    // Said only for a task that appeared (a checkbox set, a task inserted), not
-    // for one moved about inside its project: Tab or Alt+Shift+↑ would say it each time.
-    const appeared = known.length ? new Set(backlogTargets(this.doc, seen.filter((op) => op.t !== 'move')).map((t) => this.doc.origin(t))) : null;
-    this.onBoard = appeared ? known.filter((k) => appeared.has(k)) : [];
-  }
-
-  private routeToday(origins?: readonly NodeId[]): NodeId[] {
-    return moveTodayMirrors(this.doc, new Date(), origins, (id) => {
-      const f = this.focus();
-      if (f) {
-        const parts = f.id.split('/');
-        const at = parts.indexOf(id);
-        if (at >= 0) this.rows.retainEditor(parts.slice(0, at + 1).join('/'), f.id);
-      }
-    });
-  }
-
-  /** The last command's new tasks already held by the Kanban: told once the command is done. */
-  private onBoard: NodeId[] = [];
-
-  /** Tasks added to the board or moved to Today: told once the command is done. */
-  private backlogged: NodeId[] = [];
-
-  /**
-   * The Backlog took a task on its own (a task in PARA): said, with the
-   * way there. A change the user did not ask for is not made silently (UX
-   * audit, 29 October 2026); Ctrl+Z takes it back with the task, one step.
-   */
-  private tellBacklog(summary = false): void {
-    const added = this.backlogged;
-    const known = this.onBoard;
-    this.backlogged = [];
-    this.onBoard = [];
-    const short = (id: NodeId) => {
-      const name = plainText(this.doc.get(this.doc.origin(id)).text).trim() || 'пункт без названия';
-      return name.length > 40 ? `${name.slice(0, 39)}…` : name;
-    };
-    if (!added.length) {
-      if (!known.length) return;
-      const kanban = findKanban(this.doc);
-      this.notify(
-        known.length > 1 ? `${known.length} ${plural(known.length, 'задача', 'задачи', 'задач')} уже в Kanban` : `«${short(known[0])}» уже в Kanban`,
-        kanban ? { label: 'Показать', run: () => { this.hideToast(); this.zoomTo(kanban); } } : null,
-      );
-      return;
-    }
-    const today = findToday(this.doc);
-    const inToday = added.filter((id) => today !== null && this.doc.copies(id).some((c) => c !== id && this.doc.within(c, today)));
-    const inBacklog = added.filter((id) => !inToday.includes(id));
-    const groups = [{ name: 'Today', ids: inToday }, { name: 'Backlog', ids: inBacklog }].filter((g) => g.ids.length);
-    const destination = groups.length > 1 ? findKanban(this.doc) : inToday.length ? today : findBacklog(this.doc);
-    this.notify(
-      groups.map(({ name, ids }) => summary || ids.length > 1 ? `В ${name}: ${ids.length} ${plural(ids.length, 'задача', 'задачи', 'задач')}` : `«${short(ids[0])}» — в ${name}`).join('; '),
-      destination ? { label: 'Показать', run: () => { this.hideToast(); this.zoomTo(destination); } } : null,
-    );
   }
 
   /** Bullets erased to nothing that the command just deleted take their text along into the trash (`erased`). */
@@ -2070,18 +1415,12 @@ export class Outliner {
     }
   }
 
-  /**
-   * Backspace at a bullet's start (model/commands.ts `mergeUp`). The first
-   * row under the zoom's title, once gone, leaves the caret at the end of
-   * the title.
-   */
+  /** Backspace at a bullet's start (model/commands.ts `mergeUp`). */
   mergeUp(key: RowKey, keep: Focus): void {
-    trackUsage('action.mergeUp');
     const first = this.zoom() !== null && this.rows.indexOf(key) === 0;
     this.run((ctx) => mergeUp(ctx, key), keep);
     if (first && !this.doc.inOutline(nodeOf(key))) {
       this.setFocus(null);
-      this.setTitleRequests((n) => n + 1);
     }
   }
 
@@ -2109,7 +1448,6 @@ export class Outliner {
    * selection goes, inside the markers, for the editor to select again.
    */
   format(at: Omit<Focus, 'caret'>, start: number, end: number, marker: '**' | '*'): { start: number; end: number } | null {
-    trackUsage('action.format');
     if (this.readOnly) return null;
     const n = this.contentOf(at.id);
     const next = toggleFormat(at.note ? n.note : n.text, start, end, marker);
@@ -2156,41 +1494,17 @@ export class Outliner {
    * `target`, or a mirror goes in below it when the bullet holds other text.
    */
   makeMirror(id: RowKey, target: NodeId, start: number, end: number): void {
-    trackUsage('action.makeMirror');
     this.run((ctx) => makeMirror(ctx, id, target, start, end), { id, caret: start });
   }
 
-  /**
-   * A `/command` taken from the suggestions (model/complete.ts `COMMANDS`),
-   * typed at [start, end) of the row's text (or note): one undo step. Some
-   * leave a start in its place for the next suggestions to take over (`((`,
-   * `[[`, `#`, `@`), the rest take the token out and act on the bullet.
-   */
-  slash(id: RowKey, note: boolean, start: number, end: number, name: string): void {
-    trackUsage('action.slash');
+  /** Runs a built-in `/command` (currently `/time`). */
+  slash(id: RowKey, start: number, end: number, name: string): void {
     if (this.readOnly) return;
-    const at = (caret: number): Focus => (note ? { id, caret, note: true } : { id, caret });
-    const starts: Record<string, [string, number]> = {
-      ссылка: ['[[]]', 2], зеркало: ['(())', 2], тег: ['#', 1], дата: ['@', 1], жирный: ['****', 2], курсив: ['**', 1],
-    };
-    if (name === 'time') return this.insert(at(end), timeOfDay(), end - start);
-    if (starts[name]) return this.insert(at(end), starts[name][0], end - start, starts[name][1]);
-    this.run((ctx) => {
-      const n = ctx.doc.content(nodeOf(id));
-      const without = (note ? n.note : n.text).slice(0, start) + (note ? n.note : n.text).slice(end);
-      if (note) setNote(ctx, id, without);
-      else setText(ctx, id, without);
-      if (name === 'задача') toggleTask(ctx, [id]);
-      if (name === 'секрет' && !isSecret(n)) setText(ctx, id, `${n.text.replace(/\s+$/, '')}${n.text.trim() ? ' ' : ''}#secret`);
-      if (name === 'заметка') return { id, caret: n.note.length, note: true };
-      return at(start);
-    }, at(start));
-    if (name === 'переместить') this.openMove([id]);
+    if (name === 'time') this.insert({ id, caret: end }, timeOfDay(), end - start);
   }
 
   /** A template taken from the `/` suggestions (model/templates.ts): what is inside it comes in, one undo step. */
   insertTemplate(id: RowKey, template: NodeId, start: number, end: number): void {
-    trackUsage('action.insertTemplate');
     let empty = false;
     this.run((ctx) => {
       const f = insertTemplate(ctx, id, template, start, end);
@@ -2201,30 +1515,6 @@ export class Outliner {
   }
 
   /**
-   * A mirror of the bullet titled `title` in place of [start, end): the
-   * first one so titled (model/links.ts `resolveLink`), or, when there is
-   * none, its original made last in the structure's Inbox — one undo step,
-   * the caret staying with the mirror. Returns whether a mirror was made:
-   * not without such a bullet and an Inbox, nor of the bullet itself.
-   */
-  mirrorTitled(id: RowKey, title: string, start: number, end: number): boolean {
-    trackUsage('action.mirrorTitled');
-    const name = title.trim();
-    if (!name || this.readOnly) return false;
-    const target = resolveLink(this.doc, this.text, name);
-    const inbox = target === null ? findInbox(this.doc) : null;
-    if (target === null ? inbox === null : this.doc.origin(target) === this.doc.origin(nodeOf(id))) return false;
-    this.run((ctx) => makeMirror(ctx, id, target ?? (appendTrees(ctx, inbox!, [{ text: name, children: [] }]) as Focus).id, start, end), { id, caret: start });
-    return true;
-  }
-
-  /** The zoom title or its note starts or stops being edited (ZoomHeader.tsx, EditBar.tsx); leaving it settles a new title. */
-  readonly editTitle = (edit: TitleEdit): void => {
-    if (!edit) this.settleTitle();
-    this.setTitleEdit(edit);
-  };
-
-  /**
    * Editing has moved on from a bullet whose text was typed: if its title
    * changed, links that led to it under the old one are rewritten to the new
    * one (model/commands.ts `relink`), one undo step, and a toast tells how
@@ -2233,7 +1523,6 @@ export class Outliner {
   settleTitle(): void {
     const r = this.retitled;
     this.retitled = null;
-    // A `#secret` bullet is not linked to (model/tags.ts `searchable`): links naming its old title led elsewhere.
     if (!r || this.readOnly || !this.doc.has(r.id) || !searchable(this.doc, r.id)) return;
     let result = 0 as number | 'taken';
     const before = r.before;
@@ -2248,7 +1537,6 @@ export class Outliner {
   /** A keystroke's worth of text: grouped with neighbouring keystrokes into one undo step. */
   type(id: RowKey, text: string): void {
     if (this.readOnly) return;
-    // Erasing: the text it had before goes with the bullet, if it is then deleted (`keepErased`).
     const n = this.doc.content(nodeOf(id));
     if (this.retitled?.id !== n.id) {
       this.settleTitle();
@@ -2258,89 +1546,18 @@ export class Outliner {
       if (!this.erased.has(n.id)) this.erased.set(n.id, n.text);
     } else if (text.length > n.text.length) this.erased.delete(n.id);
     batch(() => {
-      const from = n.text;
       const ops = this.transact(() => {
         setText(this.ctx, id, text);
-        this.fillBacklog([{ t: 'setText', id: n.id, from, to: text }]);
       });
       this.history.record({ ops, before: null, after: null }, { typing: true });
-    });
-    this.tellBacklog();
-  }
-
-  /** Typing in a bullet's note: grouped into undo steps like `type`. */
-  typeNote(id: RowKey, note: string): void {
-    if (this.readOnly) return;
-    batch(() => {
-      const n = this.doc.content(nodeOf(id));
-      const from = n.note;
-      const ops = this.transact(() => {
-        setNote(this.ctx, id, note);
-        this.fillBacklog([{ t: 'setNote', id: n.id, from, to: note }]);
-      });
-      this.history.record({ ops, before: null, after: null }, { typing: true });
-    });
-    this.tellBacklog();
-  }
-
-  /**
-   * The zoomed-in bullet whose sketch shows beside its list (view/Sketch.tsx):
-   * one with lines does, unless hidden by hand; one without, once opened.
-   * Reactive to the bullet's lines for whoever holds it (`nodes.acquire`).
-   */
-  sketchShown(): NodeId | null {
-    const z = this.zoom();
-    if (!z || !this.doc.has(z)) return null;
-    return (this.sketchToggled().get(z) ?? this.hasSketch()) ? z : null;
-  }
-
-  /** Has the zoomed-in bullet a sketch (lines drawn), shown or not? The "Скетч" button says so. */
-  hasSketch(): boolean {
-    const z = this.zoom();
-    if (!z || !this.doc.has(z)) return false;
-    this.nodes.track(z);
-    return !!this.doc.content(z).strokes?.length;
-  }
-
-  /** Opens the row's menu of actions at (x, y), px in the window. */
-  openRowMenu(key: RowKey, x: number, y: number): void {
-    trackUsage('action.openRowMenu');
-    if (this.rows.indexOf(key) >= 0) this.setRowMenu({ key, x, y });
-  }
-
-  closeRowMenu(): void {
-    this.setRowMenu(null);
-  }
-
-  /** Shows or hides the zoomed-in bullet's sketch (the "Скетч" button). */
-  toggleSketch(): void {
-    trackUsage('action.toggleSketch');
-    const z = this.zoom();
-    if (!z) return;
-    const next = new Map(this.sketchToggled());
-    next.set(z, !this.sketchShown());
-    this.setSketchToggled(next);
-  }
-
-  /**
-   * A change to a sketch (model/sketch.ts): one undo step that leaves the
-   * caret where it is, so drawing beside a bullet being typed keeps it.
-   */
-  sketch(cmd: (ctx: Ctx) => void): void {
-    if (this.readOnly) return;
-    batch(() => {
-      const ops = this.transact(() => cmd(this.ctx));
-      this.history.record({ ops, before: null, after: null });
     });
   }
 
   undo(): void {
-    trackUsage('action.undo');
     this.replay((doc) => this.history.undo(doc), false);
   }
 
   redo(): void {
-    trackUsage('action.redo');
     this.replay((doc) => this.history.redo(doc), true);
   }
 
