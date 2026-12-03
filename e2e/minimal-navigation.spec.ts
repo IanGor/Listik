@@ -145,6 +145,26 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(nav).toBeHidden();
   });
 
+  test('calendar month heading fits iPad and follows the year boundary', async ({ page }) => {
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await page.clock.install({ time: new Date(2026, 11, 3, 10) });
+    await page.goto('/?db=calendar-short-heading&empty');
+    const cal = page.locator('.minimal-cal');
+    const title = cal.locator('.minimal-cal-title');
+    await expect(title).toHaveText('Декабрь’26');
+    const fits = () => title.evaluate(el => el.scrollWidth <= el.clientWidth);
+    expect(await fits()).toBe(true);
+    await cal.getByRole('button', { name: 'Следующий месяц' }).click();
+    await expect(title).toHaveText('Январь’27');
+    expect(await fits()).toBe(true);
+    await cal.getByRole('button', { name: 'Предыдущий месяц' }).click();
+    await expect(title).toHaveText('Декабрь’26');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await cal.screenshot({ path: `test-results/calendar-short-${colorScheme}.png` });
+    }
+  });
+
   test('sidebar calendar creates structure on demand, tracks active day/week, marks days with entries, and collapses', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?db=minimal-calendar-nav&empty');

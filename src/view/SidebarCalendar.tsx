@@ -82,7 +82,7 @@ export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate:
   const monthLabel = () => {
     const m = month();
     const name = capital(m.toLocaleDateString('ru', { month: 'long' }));
-    return `${name} ${m.getFullYear()}`;
+    return `${name}’${String(m.getFullYear() % 100).padStart(2, '0')}`;
   };
 
   const openToday = () => {
