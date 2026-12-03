@@ -2479,23 +2479,6 @@ body.is-dragging * {
   letter-spacing: -0.01em;
 }
 
-/* The menu button carries the sync dot (Menu.tsx). */
-.menu-button {
-  position: relative;
-}
-
-/* The menu button's dot: changes wait for the server, or no connection. */
-.sync-dot {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 7px;
-  height: 7px;
-  background: var(--primary);
-  border: 2px solid var(--canvas);
-  border-radius: 50%;
-}
-
 /* --- Trash panel (view/Trash.tsx) ---------------------------------------- */
 
 /* Beside the outline, a quiet column of the chrome's size: it lists, the

@@ -2,7 +2,7 @@ import { Show, createSignal, onCleanup, type JSX } from 'solid-js';
 import { version } from '../../package.json';
 import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
-import { describeSync, syncState } from './SyncDialog';
+import { describeSync } from './SyncDialog';
 
 /**
  * A menu item's symbol, at the end of its line as in Apple's menus: thin
@@ -25,8 +25,7 @@ const CLOUD = () => <Symbol><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.78A6 6 0 0 0 4
 
 /**
  * The document menu: quick capture, Google Drive attachments, completed tasks
- * visibility, trash, and sync settings. Its button carries a dot while changes
- * wait for the server or the connection is lost.
+ * visibility, trash, and sync settings. Sync status appears inside the menu.
  */
 export function DocumentMenu(props: {
   o: Outliner;
@@ -69,13 +68,6 @@ export function DocumentMenu(props: {
     document.removeEventListener('keydown', onKeyDown);
   });
 
-  /** The sync state worth a dot on the button; none when in step or off. */
-  const syncAlert = () => {
-    if (!o.syncing()) return null;
-    const state = syncState(o.syncStatus());
-    return state === 'synced' ? null : state;
-  };
-
   return (
     <div class="menu-anchor" ref={root}>
       <button ref={trigger} data-action="Menu.1"
@@ -93,7 +85,6 @@ export function DocumentMenu(props: {
           <circle cx="12" cy="12" r="1.7" />
           <circle cx="19" cy="12" r="1.7" />
         </svg>
-        <Show when={syncAlert()}>{(state) => <span class={`sync-dot sync-${state()}`} />}</Show>
       </button>
       <Show when={open()}>
         <div class="menu" role="menu">

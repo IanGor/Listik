@@ -153,7 +153,7 @@ test('a local copy that does not open with the key is restored from the server',
   await expect(syncOn(a)).toBeVisible();
 });
 
-test('the sync state lives in the menu: a dot on its button while changes wait', async ({ browser }) => {
+test('sync status stays in the menu without a dot on its button, including offline', async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
   const a = await context.newPage();
@@ -176,7 +176,8 @@ test('the sync state lives in the menu: a dot on its button while changes wait',
   await context.setOffline(true);
   await a.locator('.row .text').click();
   await a.keyboard.type('без сети');
-  await expect(dot).toBeVisible({ timeout: 15_000 });
+  await expect(a.locator('.menu-button')).toHaveAttribute('title', /без связи|Нет связи|Ожидание|Отправка|соединение|сети/i, { timeout: 15_000 });
+  await expect(dot).toHaveCount(0);
   await context.setOffline(false);
   await expect(dot).toHaveCount(0, { timeout: 30_000 });
   await context.close();
