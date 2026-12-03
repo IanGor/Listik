@@ -901,6 +901,7 @@ export class Outliner {
     const { kids, open } = this.levelState();
     if (open.length) {
       this.run((ctx) => collapseChildren(ctx, parent));
+      this.rememberFolds(open);
       this.levelFolded = { parent, ids: open };
       return;
     }
@@ -911,6 +912,7 @@ export class Outliner {
       if (ids.length > 1) ctx.rows.expectMany();
       for (const id of ids) setCollapsed(ctx, id, false);
     });
+    this.rememberFolds(ids);
   }
 
   /** Is a calendar present (Calendar or legacy layout, model/calendar.ts)? Reactive. */
@@ -966,12 +968,26 @@ export class Outliner {
     });
   }
 
+  /** Nodes explicitly folded by the user; search must respect their saved state too. */
+  private manualFolds = new Set<NodeId>();
+  private manualFoldsSetting: string | null = null;
+
+  private rememberFolds(keys: readonly RowKey[]): void {
+    for (const key of keys) if (!contextOf(key)) this.manualFolds.add(nodeOf(key));
+    if (this.manualFoldsSetting) writeSetting(this.manualFoldsSetting, JSON.stringify([...this.manualFolds].filter(id => this.doc.has(id))));
+  }
+
   /**
    * How bullets fold under each mirror (model/rows.ts `folds`) lasts on this
    * device for the document `name`, as the theme does: read now, written
    * whenever it changes.
    */
   keepFolds(name: string): void {
+    this.manualFoldsSetting = `listik-manual-folds:${name}`;
+    try {
+      const saved: unknown = JSON.parse(readSetting(this.manualFoldsSetting) ?? '[]');
+      if (Array.isArray(saved)) this.manualFolds = new Set(saved.filter((id): id is string => typeof id === 'string' && this.doc.has(id)));
+    } catch { /* Invalid preferences do not prevent opening the document. */ }
     const key = `listik-folds:${name}`;
     try {
       const entries: unknown = JSON.parse(readSetting(key) ?? '[]');
@@ -1326,15 +1342,17 @@ export class Outliner {
   }
 
   /**
-   * Folds or unfolds a bullet (toggles if `folded` is omitted). On a filter's
-   * path this only changes what the filter shows; otherwise it collapses the
-   * bullet in the document, as an undoable command.
+   * Folds or unfolds a bullet (toggles if `folded` is omitted). Manual folds
+   * persist in the document, including on a search path. Search remembers
+   * which nodes were folded by hand instead of reopening them on navigation.
    */
   fold(key: RowKey, folded?: boolean, keep?: Focus): void {
     const id = nodeOf(key);
     if (this.rows.onPath(id)) {
       batch(() => {
-        this.rows.foldOnPath(id, folded ?? this.rows.unfolded(key));
+        const shut = folded ?? this.rows.unfolded(key);
+        this.run((ctx) => setCollapsed(ctx, key, shut), keep);
+        this.rows.foldOnPath(id, shut);
         this.syncRows();
         this.moveFocus(keep ?? null);
       });
@@ -1349,6 +1367,7 @@ export class Outliner {
       const n = this.doc.get(id);
       this.run((ctx) => setCollapsed(ctx, id, folded ?? !n.collapsed), keep);
     }
+    this.rememberFolds([key]);
   }
 
   /**
@@ -1564,9 +1583,15 @@ export class Outliner {
         else if (this.openMatchedChildren) {
           for (const id of matches) if (id !== this.rows.top) open.add(id);
         }
+        const shut = new Set<NodeId>();
+        for (const id of this.manualFolds) {
+          if (id === zoom || !this.doc.has(id)) continue;
+          if (this.rows.folded(id)) { shut.add(id); open.delete(id); }
+          else open.add(id);
+        }
         this.rows.setFilter(self
-          ? { keep: new Set([zoom]), open, shut: new Set() }
-          : { keep: keepSet(this.doc, matches, this.rows.top), open, shut: new Set() });
+          ? { keep: new Set([zoom]), open, shut }
+          : { keep: keepSet(this.doc, matches, this.rows.top), open, shut });
         this.setFilterSignal({ query, matches, count: matches.size });
         this.setFocus(null);
       }

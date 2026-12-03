@@ -712,6 +712,69 @@ test('existing tasks can be checked and unchecked by pointer and keyboard', asyn
   await expect(box).toBeChecked();
 });
 
+test('folding in a filter survives navigation, clearing search and reload', async ({ page }) => {
+  await openStoredOutline(page, 'remember-filter-folds', {
+    lines: ['Проект', '  Раздел #память', '    Запись', 'Другая ветка'],
+  });
+  const row = (name: string) => page.locator('.row').filter({ has: page.locator('.text', { hasText: new RegExp(`^${name}$`) }) });
+  const enter = (name: string) => row(name).getByRole('button', { name: 'Открыть пункт', exact: true }).click();
+  await enter('Проект');
+  await page.locator('.row .tag').click();
+  await expect(page.locator('.row .text')).toHaveText(['Раздел #память', 'Запись']);
+  await row('Раздел #память').locator('.toggle').click();
+  await expect(page.locator('.row .text')).toHaveText(['Раздел #память']);
+  await page.locator('.crumbs .crumb').first().click();
+  // Reapplying the same filter while navigating up must not reopen the node.
+  await expect(page.locator('.row .text')).toHaveText(['Проект', 'Раздел #память']);
+  await page.keyboard.press('Escape');
+  await enter('Другая ветка');
+  await page.locator('.crumbs .crumb').first().click();
+  await enter('Проект');
+  await expect(page.locator('.row .text')).toHaveText(['Раздел #память']);
+  await page.reload();
+  await page.locator('.row .tag').click();
+  await expect(page.locator('.row .text')).toHaveText(['Раздел #память']);
+  await row('Раздел #память').locator('.toggle').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.row .text')).toHaveText(['Раздел #память', 'Запись']);
+});
+
+test('returning to a branch preserves mixed folding at every depth', async ({ page }) => {
+  await openStoredOutline(page, 'remember-branch-folds', {
+    lines: ['Проект', '  Раздел A', '    Подраздел', '      Запись A', '  Раздел B', '    Запись B', 'Другая ветка', '  Запись C'],
+  });
+  const row = (name: string) => page.locator('.row').filter({ has: page.locator('.text', { hasText: new RegExp(`^${name}$`) }) });
+  const enter = (name: string) => row(name).getByRole('button', { name: 'Открыть пункт', exact: true }).click();
+  const texts = () => page.locator('.row .text').allTextContents();
+  await enter('Проект');
+  await page.getByRole('button', { name: 'Добавить в избранное', exact: true }).click();
+  await row('Подраздел').locator('.toggle').click();
+  await row('Раздел B').locator('.toggle').click();
+  const folded = ['Раздел A', 'Подраздел', 'Раздел B'];
+  await expect.poll(texts).toEqual(folded);
+  await page.locator('.crumbs .crumb').first().click();
+  await enter('Другая ветка');
+  await page.keyboard.press('Alt+[');
+  await page.keyboard.press('Alt+[');
+  await expect(page.locator('.crumb.current')).toHaveText('Проект');
+  await expect.poll(texts).toEqual(folded);
+  await page.reload();
+  await expect.poll(texts).toEqual(folded);
+  await page.locator('.minimal-cal').getByRole('button', { name: 'Сегодня', exact: true }).click();
+  await page.locator('.minimal-fav-link', { hasText: 'Проект' }).click();
+  await expect.poll(texts).toEqual(folded);
+  await page.locator('.minimal-cal').getByRole('button', { name: 'Сегодня', exact: true }).click();
+  await page.getByRole('button', { name: 'Поиск и переход', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Поиск и переход' });
+  await dialog.getByRole('textbox').fill('Проект');
+  await dialog.locator('.omnibox-item').filter({ has: page.locator('.omnibox-title', { hasText: /^Проект$/ }) }).click();
+  await expect.poll(texts).toEqual(folded);
+  await row('Раздел B').locator('.toggle').click();
+  await page.locator('.crumbs .crumb').first().click();
+  await enter('Проект');
+  await expect.poll(texts).toEqual(['Раздел A', 'Подраздел', 'Раздел B', 'Запись B']);
+});
+
 test('reload restores the open branch and its scroll position', async ({ page }) => {
   await openStoredOutline(page, 'minimal-reload-position', {
     lines: ['Длинная ветка [+]', ...Array.from({ length: 150 }, (_, index) => `  Пункт ${index + 1}`)],
