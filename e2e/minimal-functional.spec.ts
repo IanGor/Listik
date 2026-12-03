@@ -723,8 +723,9 @@ test('reload restores the open branch and its scroll position', async ({ page })
   await expect(scroller).toBeVisible();
   await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1200);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await scroller.hover();
-  await page.mouse.wheel(0, 1200);
+  // Set up the saved position without depending on headless wheel delivery.
+  // The assertions below still require the app to persist and restore it.
+  await scroller.evaluate(el => { el.scrollTop = 1200; });
   const scrollTop = () => scroller.evaluate((element) => element.scrollTop);
   await expect.poll(scrollTop).toBeGreaterThan(1000);
   const offset = await scrollTop();
