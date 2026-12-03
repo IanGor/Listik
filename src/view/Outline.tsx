@@ -15,7 +15,7 @@ import { EditBar } from './EditBar';
 import { keepSpot, reloaded, takeSpot } from './reload';
 import { onHistoryKeys, onSelectionKeys } from './keymap';
 import type { Outliner } from './outliner';
-import { copyBullets, cutBullets } from './outline-clipboard';
+import { copyBullets, copySelectedBullets, cutBullets } from './outline-clipboard';
 import { caretBoxAt, focusIn, lineHeight, offsetFromPoint } from './caret';
 import { Row, type HighlightMenuRequest } from './Row';
 import type { HighlightColor } from '../model/format';
@@ -325,6 +325,14 @@ export function Outline(props: { o: Outliner }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const target = e.target as HTMLElement;
+      if (o.selection() && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyC' &&
+          !target.closest('input, textarea, .menu') &&
+          !(target.closest('[contenteditable]') && !getSelection()?.isCollapsed)) {
+        e.preventDefault();
+        copySelectedBullets(o);
+        return;
+      }
+
       if (e.code === 'Space' && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
         e.preventDefault();
         o.openCapture();

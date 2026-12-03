@@ -716,6 +716,34 @@ test('copied lines paste into the same bullet without splitting it', async ({ pa
   await expect.poll(() => editor.textContent()).toBe(original + '\n' + original);
 });
 
+test('Cmd+C copies one or multiple selected nodes without a native copy event', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/?db=selected-nodes-copy&empty');
+  const rows = page.locator('.row');
+  await rows.locator('.text').tap();
+  await pasteText(rows.locator('.text[contenteditable]'), 'parent\n  child\nsecond\ndestination');
+  await rows.locator('.text').first().tap();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(page.locator('.row.selected')).toHaveCount(2);
+  // Suppress the keyboard default, as on iPad when no native text is selected.
+  await page.evaluate(() => window.addEventListener('keydown', e => {
+    if (e.code === 'KeyC' && e.metaKey) e.preventDefault();
+  }));
+  await page.keyboard.press('Meta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('- parent\n  - child');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(page.locator('.row.selected')).toHaveCount(3);
+  await page.keyboard.press('Meta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('- parent\n  - child\n- second');
+  await page.keyboard.press('Escape');
+  await rows.locator('.text').last().tap();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(rows.locator('.text')).toHaveText(['parent', 'child', 'second', 'destination', 'parent', 'child', 'second']);
+  await expect(rows.nth(5)).toHaveAttribute('data-depth', '1');
+});
+
 test('copied bullets paste as distinct nodes with their original lines and full subtree', async ({ page }) => {
   await page.goto('/?db=minimal-copy-bullets&empty');
   const rows = page.locator('.row');
