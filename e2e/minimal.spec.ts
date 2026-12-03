@@ -151,7 +151,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(trigger).toBeFocused();
 });
 
-test('iPad window controls leave Home accessible after resizing', async ({ page }) => {
+test('iPad window controls leave sidebar and Home accessible at every window size', async ({ page }) => {
   await page.setViewportSize({ width: 1376, height: 1032 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 18, right: 24 } });
@@ -168,11 +168,11 @@ test('iPad window controls leave Home accessible after resizing', async ({ page 
   const trigger = page.getByRole('button', { name: menu });
   const fullScreenToggle = (await navToggle.boundingBox())!;
   const fullScreen = (await home.boundingBox())!;
-  expect(fullScreenToggle.x).toBeGreaterThanOrEqual(18 + 4);
-  expect(fullScreenToggle.x).toBeLessThanOrEqual(18 + 16);
+  expect(fullScreenToggle.x).toBeGreaterThanOrEqual(18 + 76 + 4);
+  expect(fullScreenToggle.x).toBeLessThanOrEqual(18 + 76 + 16);
 
   await page.setViewportSize({ width: 600, height: 800 });
-  await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x + 76, 0);
+  await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x, 0);
   const windowed = (await home.boundingBox())!;
   expect(windowed.y + windowed.height).toBeLessThanOrEqual(52);
   const menuBox = (await trigger.boundingBox())!;
@@ -183,8 +183,23 @@ test('iPad window controls leave Home accessible after resizing', async ({ page 
   await home.click();
   await expect(home).toHaveAttribute('aria-current', 'page');
 
-  await page.setViewportSize({ width: 1376, height: 1032 });
+  for (const viewport of [{ width: 1376, height: 972 }, { width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
+    await page.setViewportSize(viewport);
+    expect((await navToggle.boundingBox())!.x).toBeGreaterThanOrEqual(18 + 76 + 4);
+  }
   await expect.poll(() => home.boundingBox()).toEqual(fullScreen);
+  // Simulated OS exclusion zone: the sidebar button must remain clickable beside it.
+  await page.evaluate(() => {
+    const pill = document.createElement('div');
+    pill.style.cssText = 'position:fixed;left:18px;top:12px;width:64px;height:28px;border-radius:20px;background:#888;z-index:99999';
+    pill.setAttribute('aria-label', 'Simulated iPad window controls');
+    document.body.append(pill);
+  });
+  await navToggle.click();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.locator('.minimal-topbar').screenshot({ path: `test-results/ipad-controls-${colorScheme}.png` });
+  }
 });
 
 test('the current crumb uses the space available beside Home', async ({ page }) => {
