@@ -3,6 +3,7 @@ import { version } from '../../package.json';
 import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
 import { describeSync } from './SyncDialog';
+import { downloadBranchHtml } from './export-html';
 
 /**
  * A menu item's symbol, at the end of its line as in Apple's menus: thin
@@ -131,6 +132,19 @@ export function DocumentMenu(props: {
               <CLOUD />
             </button>
           </Show>
+          <button
+            type="button"
+            role="menuitem"
+            data-action="minimal.export-html"
+            onClick={() => {
+              close();
+              try { downloadBranchHtml(o); }
+              catch { o.notify('Не удалось экспортировать ветку'); }
+            }}
+          >
+            Экспорт ветки в HTML
+            <OPEN />
+          </button>
           <button
             type="button"
             role="menuitemcheckbox"

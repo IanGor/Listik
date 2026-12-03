@@ -1,5 +1,23 @@
 import { expect, test } from '@playwright/test';
 import pkg from '../package.json' with { type: 'json' };
+import { readFile } from 'node:fs/promises';
+
+test('the production app downloads a standalone HTML snapshot offline', async ({ page, context }) => {
+  await page.goto('/?db=production-export&empty');
+  await page.locator('.row .text').click();
+  await page.locator('.row .text[contenteditable]').fill('Экспорт без сети');
+  await page.keyboard.press('Escape');
+  await context.setOffline(true);
+  await page.getByRole('button', { name:'Меню документа' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name:'Экспорт ветки в HTML', exact:true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('Главная.html');
+  const html = await readFile((await download.path())!, 'utf8');
+  expect(html).toContain('Экспорт без сети');
+  expect(html).toContain('<title>Главная</title>');
+  expect(html).not.toContain('contenteditable');
+});
 
 test('the new interface preserves edits offline and follows the system appearance', async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: 'light' });

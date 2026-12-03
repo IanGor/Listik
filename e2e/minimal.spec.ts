@@ -49,7 +49,7 @@ test('default view, empty branch, keyboard and menu items', async ({ page }) => 
   await expect(page.locator('.row-menu')).toHaveCount(0);
 
   await openMenu();
-  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Прикрепить файл…', 'Google Диск…', 'Корзина', 'Синхронизация…']);
+  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Прикрепить файл…', 'Google Диск…', 'Экспорт ветки в HTML', 'Корзина', 'Синхронизация…']);
   await expect(page.getByRole('menuitemcheckbox', { name: /Скрыть выполненные/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /прежнем/i })).toHaveCount(0);
   await page.keyboard.press('Escape');

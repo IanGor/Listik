@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 interface StoredOutline {
@@ -934,4 +935,78 @@ test('arrows enter a long bullet at a visible line without moving the viewport',
     expect(await scroller.evaluate((el) => el.scrollTop)).toBe(before);
     await page.keyboard.press('Escape');
   }
+});
+
+
+test('exported HTML is a standalone read-only branch with folding, local links and full printing', async ({ page, context }) => {
+  await openStoredOutline(page, 'html-export', {
+    lines: ['Ancestor', '  Project', '    Branch [+]', '      **Deep** ==g:Note==', '        Bottom', '    Destination #export [[Bottom]] [[Outside]]', '    Completed', 'Outside'],
+    task:'Completed',
+  });
+  const row = (name: string) => page.locator('.row').filter({ has: page.locator('.text', { hasText:new RegExp(`^${name}$`) }) });
+  await row('Project').getByRole('button', { name:'Открыть пункт', exact:true }).click();
+  await row('Branch').locator('.toggle').click();
+  await page.locator('.row .text', { hasText:'Deep' }).click();
+  await page.locator('.row .text[contenteditable]').fill('**Deep** ==g:Note== [Website](https://example.com)');
+  await page.keyboard.press('Escape');
+  await row('Branch').locator('.toggle').click();
+  await row('Completed').locator('.check').click();
+  await page.getByRole('button', { name:'Меню документа', exact:true }).click();
+  await page.getByRole('menuitemcheckbox', { name:/Скрыть выполненные/ }).click();
+  await page.locator('.row .tag', { hasText:'#export' }).click();
+  await expect(page.locator('.row .text')).toHaveCount(1);
+  await page.getByRole('button', { name:'Меню документа', exact:true }).click();
+  const downloadWait = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name:'Экспорт ветки в HTML', exact:true }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe('Project.html');
+  const path = (await download.path())!;
+  const html = await readFile(path, 'utf8');
+  expect(html).not.toContain('Ancestor');
+  expect(html).toContain('Completed');
+  expect(html).toContain('Bottom');
+  const exported = await context.newPage();
+  const errors: string[] = [];
+  const remote: string[] = [];
+  exported.on('pageerror', e => errors.push(e.message));
+  exported.on('request', r => { if (/^https?:/.test(r.url())) remote.push(r.url()); });
+  await context.setOffline(true);
+  try {
+    // Managed Chromium blocks file:// navigation; render the exact downloaded bytes offline.
+    await exported.setContent(html);
+    await expect(exported.locator('h1')).toHaveText('Project');
+    await expect(exported.locator('[contenteditable], [role="menu"], button')).toHaveCount(0);
+    const branch = exported.locator('details').filter({ has:exported.locator('summary', { hasText:/^Branch$/ }) }).first();
+    await expect(branch).not.toHaveAttribute('open', '');
+    await expect(exported.locator('.leaf .label').filter({ hasText:/^Bottom$/ })).toBeHidden();
+    const completed = exported.locator('.leaf').filter({ hasText:'Completed' }).locator('input');
+    await expect(completed).toBeDisabled();
+    await expect(completed).toBeChecked();
+    await exported.locator('h1').click();
+    await exported.keyboard.type('Changed');
+    await expect(exported.locator('h1')).toHaveText('Project');
+    // The local link must open all collapsed ancestors before scrolling to its target.
+    await exported.getByRole('link', { name:'Bottom', exact:true }).click();
+    await expect(branch).toHaveAttribute('open', '');
+    await expect(exported.locator('strong')).toHaveText('Deep');
+    await expect(exported.locator('mark.g')).toHaveText('Note');
+    await expect(exported.getByRole('link', { name:'Website' })).toHaveAttribute('href','https://example.com');
+    await expect(exported.getByRole('link', { name:'Outside' })).toHaveCount(0);
+    await branch.locator(':scope > summary').click();
+    for (const colorScheme of ['light','dark'] as const) {
+      await exported.emulateMedia({ colorScheme });
+      await exported.screenshot({ path:`test-results/export-${colorScheme}.png`, fullPage:true });
+    }
+    await exported.setViewportSize({ width:390, height:844 });
+    expect(await exported.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await exported.screenshot({ path:'test-results/export-mobile.png', fullPage:true });
+    await exported.evaluate(() => dispatchEvent(new Event('beforeprint')));
+    expect(await exported.locator('details:not([open])').count()).toBe(0);
+    const pdf = await exported.pdf({ path:'test-results/export.pdf', format:'A4' });
+    expect(pdf.subarray(0,4).toString()).toBe('%PDF');
+    await exported.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await expect(branch).not.toHaveAttribute('open','');
+    expect(remote).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await context.setOffline(false); await exported.close(); }
 });
