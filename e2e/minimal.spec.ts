@@ -151,7 +151,7 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(trigger).toBeFocused();
 });
 
-test('iPad window controls leave sidebar and Home accessible at every window size', async ({ page }) => {
+test('iPad fullscreen restores the leading button while windows keep the controls slot', async ({ page }) => {
   await page.setViewportSize({ width: 1376, height: 1032 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 18, right: 24 } });
@@ -168,11 +168,11 @@ test('iPad window controls leave sidebar and Home accessible at every window siz
   const trigger = page.getByRole('button', { name: menu });
   const fullScreenToggle = (await navToggle.boundingBox())!;
   const fullScreen = (await home.boundingBox())!;
-  expect(fullScreenToggle.x).toBeGreaterThanOrEqual(18 + 76 + 4);
-  expect(fullScreenToggle.x).toBeLessThanOrEqual(18 + 76 + 16);
+  expect(fullScreenToggle.x).toBeGreaterThanOrEqual(18 + 4);
+  expect(fullScreenToggle.x).toBeLessThanOrEqual(18 + 16);
 
   await page.setViewportSize({ width: 600, height: 800 });
-  await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x, 0);
+  await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x + 76, 0);
   const windowed = (await home.boundingBox())!;
   expect(windowed.y + windowed.height).toBeLessThanOrEqual(52);
   const menuBox = (await trigger.boundingBox())!;
@@ -185,9 +185,23 @@ test('iPad window controls leave sidebar and Home accessible at every window siz
 
   for (const viewport of [{ width: 1376, height: 972 }, { width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
     await page.setViewportSize(viewport);
-    expect((await navToggle.boundingBox())!.x).toBeGreaterThanOrEqual(18 + 76 + 4);
+    expect((await navToggle.boundingBox())!.x).toBeLessThanOrEqual(18 + 16);
   }
   await expect.poll(() => home.boundingBox()).toEqual(fullScreen);
+  // A nearly full-size window is still a window; do not use a 100px width tolerance.
+  await page.setViewportSize({ width: 1330, height: 972 });
+  await expect.poll(async () => (await navToggle.boundingBox())!.x).toBeGreaterThanOrEqual(18 + 76 + 4);
+  // Explicit fullscreen signals also work when reported dimensions are smaller.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.documentElement });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  await expect.poll(async () => (await navToggle.boundingBox())!.x).toBeLessThanOrEqual(18 + 16);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  await expect.poll(async () => (await navToggle.boundingBox())!.x).toBeGreaterThanOrEqual(18 + 76 + 4);
   // Simulated OS exclusion zone: the sidebar button must remain clickable beside it.
   await page.evaluate(() => {
     const pill = document.createElement('div');
@@ -199,6 +213,18 @@ test('iPad window controls leave sidebar and Home accessible at every window siz
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.locator('.minimal-topbar').screenshot({ path: `test-results/ipad-controls-${colorScheme}.png` });
+  }
+  await page.evaluate(() => document.querySelector('[aria-label="Simulated iPad window controls"]')?.remove());
+  await page.setViewportSize({ width: 1376, height: 1032 });
+  await expect.poll(async () => (await navToggle.boundingBox())!.x).toBeLessThanOrEqual(18 + 16);
+  await page.locator('.row .text').first().click();
+  await page.setViewportSize({ width: 1376, height: 700 });
+  expect((await navToggle.boundingBox())!.x).toBeLessThanOrEqual(18 + 16);
+  await page.setViewportSize({ width: 1376, height: 1032 });
+  await page.keyboard.press('Escape');
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.locator('.minimal-topbar').screenshot({ path: `test-results/ipad-fullscreen-${colorScheme}.png` });
   }
 });
 
