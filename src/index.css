@@ -5263,7 +5263,7 @@ body.is-dragging * {
 .notebook-toolbar button:disabled { opacity: .4; cursor: default; }
 
 @media (max-width: 600px) {
-  .minimal-outline .crumbbar .notebook-header-toggle { display: none; }
+  .minimal-outline .crumbbar button.notebook-header-toggle[data-action="minimal.notebook.current"] { display: none; }
 }
 
 .notebook-icon-cutout { stroke: var(--canvas); }
