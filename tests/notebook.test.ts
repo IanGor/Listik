@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isoWeek } from '../src/model/calendar';
-import { erases, inkPoint, makeStroke, NotebookInk, tilesFor, type NotebookSheet, type WeekPeriod } from '../src/model/notebook';
+import { erases, inkPoint, insertPortal, normalizePortals, makeStroke, NotebookInk, tilesFor, type NotebookSheet, type WeekPeriod } from '../src/model/notebook';
 import { openDb, putMeta, getMeta, request } from '../src/persist/db';
 import { NotebookStorage } from '../src/persist/notebook';
 import { Persistence } from '../src/persist/idb';
@@ -15,6 +15,7 @@ const emptySheet: NotebookSheet = { week: 'original-week', period, portals: [] }
 describe('notebook ink', () => {
   it('uses pressure and speed to shape the pen, while a marker keeps its width', () => {
     const start = inkPoint({ x: 0, y: 0, time: 0, pressure: 0.3 }, 'pen');
+    expect(start[2]).toBeCloseTo(1.352);
     const light = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.2 }, 'pen', start, 0);
     const heavy = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.8 }, 'pen', start, 0);
     const fast = inkPoint({ x: 10, y: 0, time: 2, pressure: 0.8 }, 'pen', start, 0);
@@ -52,6 +53,17 @@ describe('notebook ink', () => {
     expect(ink.canRedo).toBe(false);
     expect(ink.end).toBe(3030);
   });
+});
+
+it('lays out older overlapping portals and inserts at the nearest free position below the tap', () => {
+  const portal = (id: string, y: number) => ({ id, y, target: id });
+  const old = [portal('c', 170), portal('a', 100), portal('b', 100), portal('d', 300)];
+  const layout = normalizePortals(old);
+  expect(layout.map(({ id, y }) => [id, y])).toEqual([['a', 100], ['b', 140], ['c', 180], ['d', 300]]);
+  expect(normalizePortals(layout)).toEqual(layout);
+  expect(insertPortal(layout, portal('new', 80)).map((p) => p.y)).toEqual([100, 140, 180, 220, 300]);
+  expect(insertPortal(layout, portal('new', 60))[0].y).toBe(60);
+  expect(insertPortal(layout, portal('new', 0))[0].y).toBe(16);
 });
 
 describe('notebook storage', () => {

@@ -21,6 +21,30 @@ export interface NotebookPortal {
   y: number;
 }
 
+const PORTAL_STEP = 40;
+const PORTAL_TOP = 16;
+
+export function normalizePortals(portals: NotebookPortal[]): NotebookPortal[] {
+  let next = PORTAL_TOP;
+  return [...portals].sort((a, b) => a.y - b.y).map((portal) => {
+    const y = Math.max(next, portal.y);
+    next = y + PORTAL_STEP;
+    return y === portal.y ? portal : { ...portal, y };
+  });
+}
+
+// The sheet keeps its portals ordered by their displayed height.
+export function insertPortal(portals: NotebookPortal[], portal: NotebookPortal): NotebookPortal[] {
+  let y = Math.max(PORTAL_TOP, portal.y);
+  let index = 0;
+  for (; index < portals.length; index++) {
+    const occupied = portals[index].y;
+    if (y + PORTAL_STEP <= occupied) break;
+    y = Math.max(y, occupied + PORTAL_STEP);
+  }
+  return [...portals.slice(0, index), { ...portal, y }, ...portals.slice(index)];
+}
+
 export interface NotebookSheet {
   week: NodeId;
   period: WeekPeriod;
@@ -43,7 +67,7 @@ export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, previous
   const dx = sample.x - (previous?.[0] ?? sample.x);
   const dy = sample.y - (previous?.[1] ?? sample.y);
   const speed = Math.hypot(dx, dy) / Math.max(1, sample.time - previousTime);
-  const radius = ink === 'pen' ? (0.85 + 2.8 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  const radius = ink === 'pen' ? (0.68 + 2.24 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
   return [
     (previous?.[0] ?? sample.x) + dx * 0.68,
     (previous?.[1] ?? sample.y) + dy * 0.68,

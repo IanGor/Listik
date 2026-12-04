@@ -250,7 +250,9 @@ test('weekly notebook keeps 75/25 navigation, ink and a bidirectional portal acr
   const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
   await page.getByRole('button', { name: 'Открыть боковую панель' }).click();
   await expect(sidebar).toBeVisible();
-  await expect(sidebar.getByRole('button', { name: /Неделя.*Есть лист/ })).toHaveCount(1);
+  const markedWeek = sidebar.getByRole('button', { name: /Неделя.*Есть лист/ });
+  await expect(markedWeek).toHaveCount(1);
+  expect(await markedWeek.evaluate(el => getComputedStyle(el, '::after').width)).toBe('3.5px');
   expect((await notebook.boundingBox())!.width).toBe(left.width);
   await page.keyboard.press('Escape');
   await expect(sidebar).toBeHidden();
@@ -304,6 +306,22 @@ test('weekly notebook keeps 75/25 navigation, ink and a bidirectional portal acr
   await picker.getByRole('textbox').press('Enter');
   const portal = notebook.getByRole('button', { name: 'Замысел проекта' });
   await expect(portal).toBeVisible();
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await page.mouse.click(margin.x + 18, margin.y + 145);
+  await picker.getByRole('textbox').fill('Ветка звонка');
+  await picker.getByRole('textbox').press('Enter');
+  const secondPortal = notebook.getByRole('button', { name: 'Ветка звонка' });
+  await expect(secondPortal).toBeVisible();
+  const firstBox = (await portal.boundingBox())!;
+  const secondBox = (await secondPortal.boundingBox())!;
+  expect(secondBox.y - firstBox.y).toBeCloseTo(40, 0);
+  await page.mouse.move(0, 0);
+  const remove = notebook.locator('.notebook-portal').filter({ hasText: 'Ветка звонка' }).getByRole('button', { name: 'Удалить портал' });
+  await expect(remove).toBeVisible();
+  const removeBox = (await remove.boundingBox())!;
+  expect(removeBox.x).toBeCloseTo(secondBox.x + secondBox.width, 0);
+  await remove.click();
+  await expect(secondPortal).toHaveCount(0);
   await expect(branch).toHaveText('Ветка звонка');
   await portal.click();
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toBeVisible();
@@ -422,4 +440,40 @@ test('weekly notebook separates Pencil input from finger scrolling in a portrait
   } finally {
     await context.close();
   }
+});
+
+test('weekly notebook rejects palm contact, short drags and touches around Pencil strokes', async ({ page }) => {
+  await page.goto('/?db=notebook-palm&empty');
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  const paper = page.locator('.notebook-active');
+  await expect(paper).toBeVisible();
+  expect(await paper.evaluate((canvas) => ({
+    selection: getComputedStyle(canvas).userSelect,
+    contextMenu: canvas.dispatchEvent(new Event('contextmenu', { cancelable: true, bubbles: true })),
+    selectStart: canvas.dispatchEvent(new Event('selectstart', { cancelable: true, bubbles: true })),
+  }))).toEqual({ selection: 'none', contextMenu: false, selectStart: false });
+
+  const cdp = await page.context().newCDPSession(page);
+  const box = (await paper.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  const drag = async (radius: number, distance: number) => {
+    const contact = { x, y, radiusX: radius, radiusY: radius };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [contact] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...contact, y: y - distance }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const top = () => page.locator('.notebook-scroll').evaluate((el) => el.scrollTop);
+  const initial = await top();
+  await drag(24, 80);
+  await drag(3, 10);
+  expect(await top()).toBe(initial);
+
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen' });
+  await drag(3, 80);
+  expect(await top()).toBe(initial);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, pointerType: 'pen' });
+  await drag(3, 80);
+  expect(await top()).toBe(initial);
+  await expect.poll(async () => { await drag(3, 80); return top(); }).toBeGreaterThan(initial);
 });

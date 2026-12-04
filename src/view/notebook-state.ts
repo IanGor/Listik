@@ -2,11 +2,14 @@ import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } fro
 import { nanoid } from 'nanoid';
 import { findPeriod, isoWeek, periodAt, periodText } from '../model/calendar';
 import { plainText } from '../model/format';
+import { normalizePortals, insertPortal } from '../model/notebook';
 import type { NotebookBacklink, NotebookPortal, NotebookSheet, Stroke, StrokeChange, WeekPeriod } from '../model/notebook';
 import { searchable } from '../model/tags';
 import type { NodeId } from '../model/types';
 import { NotebookStorage } from '../persist/notebook';
 import type { Outliner } from './outliner';
+
+const layoutSheet = (sheet: NotebookSheet): NotebookSheet => ({ ...sheet, portals: normalizePortals(sheet.portals) });
 
 interface OpenSheet { week: NodeId; strokes: Stroke[] }
 
@@ -29,7 +32,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     const tick = setInterval(() => setToday(new Date()), 60_000);
     void storage.sheets().then((items) => {
       if (!alive) return;
-      setSheets(new Map(items.map((sheet) => [sheet.week, sheet])));
+      setSheets(new Map(items.map((sheet) => [sheet.week, layoutSheet(sheet)])));
       setReady(true);
     }, () => { if (alive) o.notify('Не удалось загрузить список листов'); });
     onCleanup(() => {
@@ -91,7 +94,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
       if (!sheet) {
         if (o.readOnly || !live(id) || token !== opening || !alive) return;
         sheet = await storage.ensureSheet({ week: id, period: at, portals: [] });
-        if (alive) updateSheet(sheet);
+        if (alive) updateSheet(layoutSheet(sheet));
       }
       const strokes = await storage.strokes(id);
       if (!alive || token !== opening || !live(id)) return;
@@ -171,7 +174,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     followPortal: ({ target }: NotebookPortal) => { if (visible(target)) o.jumpToNode(target); },
     addPortal: (week: NodeId, y: number, target: NodeId) => {
       if (target !== o.doc.root && visible(target)) {
-        changePortals(week, (portals) => [...portals, { id: nanoid(), y, target }]);
+        changePortals(week, (portals) => insertPortal(portals, { id: nanoid(), y, target }));
       }
     },
     removePortal: (week: NodeId, portal: NotebookPortal) => changePortals(week, (all) => all.filter((p) => p.id !== portal.id)),

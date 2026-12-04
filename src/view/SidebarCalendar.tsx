@@ -1,4 +1,3 @@
-import { NotebookIcon } from './WeeklyNotebook';
 import type { NotebookState } from './notebook-state';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import { isoWeek } from '../model/calendar';
@@ -193,16 +192,13 @@ export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate:
                       <button
                         type="button"
                         class="minimal-cal-week"
-                        classList={{ 'is-active': isActiveWeek(w) }}
+                        classList={{ 'is-active': isActiveWeek(w), 'has-sheet': hasSheet() }}
                         aria-current={isActiveWeek(w) ? 'page' : undefined}
                         aria-label={`Неделя ${w}, ${monthLabel()}${hasSheet() ? ' · Есть лист' : ''}`}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => openWeek(w)}
                       >
                         {w}
-                        <Show when={hasSheet()}>
-                          <span class="notebook-calendar-mark" title="Есть лист"><NotebookIcon size={9} filled /></span>
-                        </Show>
                       </button>
                     </th>
                     <For each={week}>
