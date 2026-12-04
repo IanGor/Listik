@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { nanoid } from 'nanoid';
 import { erases, inkPoint, makeStroke, NotebookInk, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Stroke, type StrokeChange } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
+import { NotebookTouch } from './notebook-touch';
 
 type Tool = Ink | 'eraser' | 'portal';
 type Gesture = {
@@ -12,6 +13,9 @@ type Gesture = {
   time: number;
   erased: Set<Stroke>;
 };
+
+const MIN_COAST_SPEED = 0.06;
+const COAST_DECAY_MS = 140;
 
 const tools: { id: Tool; title: string; path: string }[] = [
   { id: 'pen', title: 'Перо', path: 'm4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3' },
@@ -64,7 +68,10 @@ export function WeeklyNotebook(props: NotebookProps) {
   let drawingFrame = 0;
   let penId: number | undefined;
   let ignoreTouchUntil = 0;
-  let finger: { id: number; y: number; startX: number; startY: number; dragging: boolean; tap: boolean } | undefined;
+  const touch = new NotebookTouch();
+  let touchButton: HTMLButtonElement | null = null;
+  let touchTop = 0;
+  let momentumFrame = 0;
 
   const end = createMemo(() => {
     revision();
@@ -86,6 +93,28 @@ export function WeeklyNotebook(props: NotebookProps) {
   const scrollTo = (y: number) => {
     scroller.scrollTop = y;
     refreshScroll();
+  };
+  const stopMomentum = () => {
+    cancelAnimationFrame(momentumFrame);
+    momentumFrame = 0;
+  };
+  const scrollWithMomentum = (velocity: number) => {
+    let position = scroller.scrollTop;
+    let previous = performance.now();
+    const tick = (time: number) => {
+      momentumFrame = 0;
+      const elapsed = Math.min(32, Math.max(0, time - previous));
+      previous = time;
+      position += velocity * elapsed;
+      const limit = scroller.scrollHeight - scroller.clientHeight;
+      scrollTo(Math.max(0, Math.min(limit, position)));
+      velocity *= Math.exp(-elapsed / COAST_DECAY_MS);
+      const hasRoom = velocity > 0 ? position < limit : position > 0;
+      if (hasRoom && Math.abs(velocity) >= MIN_COAST_SPEED) {
+        momentumFrame = requestAnimationFrame(tick);
+      }
+    };
+    if (Math.abs(velocity) >= MIN_COAST_SPEED) momentumFrame = requestAnimationFrame(tick);
   };
   const measure = () => {
     const height = scroller.clientHeight;
@@ -112,6 +141,7 @@ export function WeeklyNotebook(props: NotebookProps) {
       theme.removeEventListener('change', readPalette);
       window.removeEventListener('resize', measure);
       cancelAnimationFrame(drawingFrame);
+      stopMomentum();
     });
   });
 
@@ -119,6 +149,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     const position = props.position;
     queueMicrotask(() => {
       if (!scroller.isConnected || position !== props.position) return;
+      stopMomentum();
       scrollTo(position.y === undefined ? Math.max(0, end() - 52) : Math.max(0, position.y - scroller.clientHeight * 0.3));
     });
   });
@@ -211,22 +242,46 @@ export function WeeklyNotebook(props: NotebookProps) {
     props.onInk(change);
   };
 
-  const isPalm = (event: PointerEvent) => Math.max(event.width, event.height) > 26;
+  const contact = (event: PointerEvent) => ({
+    id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
+  });
 
-  const pointerDown = (event: PointerEvent) => {
+  const surfaceDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
-    if (event.pointerType === 'touch') {
-      if (!event.isPrimary) {
-        finger = undefined;
-        return;
-      }
-      if (penId !== undefined || gesture || event.timeStamp < ignoreTouchUntil || isPalm(event)) return;
-      overlay.setPointerCapture(event.pointerId);
-      finger = { id: event.pointerId, y: event.clientY, startX: event.clientX, startY: event.clientY, dragging: false, tap: true };
+    stopMomentum();
+    if (event.pointerType !== 'touch') {
+      touch.block();
       return;
     }
+    event.preventDefault();
+    // Capture on the scroller so a drag across a portal cannot become a native button click.
+    scroller.setPointerCapture(event.pointerId);
+    touchButton = (event.target as Element).closest('button');
+    touchTop = scroller.scrollTop;
+    touch.start(contact(event), penId !== undefined || !!gesture || event.timeStamp < ignoreTouchUntil);
+  };
+  const touchMove = (event: PointerEvent) => {
+    if (event.pointerType !== 'touch') return;
+    const delta = touch.move(contact(event));
+    if (!delta) return;
+    touchTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, touchTop + delta));
+    scrollTo(touchTop);
+  };
+  const finishTouch = (event: PointerEvent, cancelled: boolean) => {
+    if (event.pointerType !== 'touch') return;
+    const result = touch.finish(contact(event), cancelled);
+    if (!result) return;
+    if (cancelled) stopMomentum();
+    if (result.velocity) scrollWithMomentum(result.velocity);
+    if (!result.tap) return;
+    if (touchButton) {
+      if (touchButton.contains(document.elementFromPoint(event.clientX, event.clientY))) touchButton.click();
+    } else if (tool() === 'portal' && !props.readOnly) placed(event);
+  };
+
+  const pointerDown = (event: PointerEvent) => {
+    if (event.button !== 0 || event.pointerType === 'touch') return;
     if (gesture) return;
-    finger = undefined;
     if (event.pointerType === 'pen') {
       penId = event.pointerId;
       overlay.setPointerCapture(event.pointerId);
@@ -243,19 +298,6 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const pointerMove = (event: PointerEvent) => {
-    if (finger?.id === event.pointerId) {
-      if (isPalm(event)) {
-        finger = undefined;
-        return;
-      }
-      const dx = Math.abs(event.clientX - finger.startX);
-      const dy = Math.abs(event.clientY - finger.startY);
-      if (Math.max(dx, dy) > 12) finger.tap = false;
-      if (dy > 12 && dy > dx) finger.dragging = true;
-      if (finger.dragging) scrollTo(scroller.scrollTop + finger.y - event.clientY);
-      finger.y = event.clientY;
-      return;
-    }
     const current = gesture;
     if (current?.id !== event.pointerId) return;
     const events = event.getCoalescedEvents?.();
@@ -279,12 +321,6 @@ export function WeeklyNotebook(props: NotebookProps) {
       penId = undefined;
       ignoreTouchUntil = event.timeStamp + 400;
     }
-    if (finger?.id === event.pointerId) {
-      const touch = finger;
-      finger = undefined;
-      if (!cancelled && touch.tap && !isPalm(event) && tool() === 'portal' && !props.readOnly) placed(event);
-      return;
-    }
     const current = gesture;
     if (current?.id !== event.pointerId) return;
     if (!cancelled) append(current, event, true);
@@ -302,6 +338,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     if (!props.readOnly && !gesture) save(redo ? ink.redo() : ink.undo());
   };
   const onKey = (event: KeyboardEvent) => {
+    stopMomentum();
     if (!(event.metaKey || event.ctrlKey) || event.altKey || !['KeyZ', 'KeyY'].includes(event.code)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -316,7 +353,7 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   return (
     <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
-      <div class="notebook-toolbar" role="group" aria-label="Инструменты листа">
+      <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
         <span class="notebook-title" title={props.title}>{props.title}</span>
         <Show when={!props.readOnly}>
           <div class="notebook-tools">
@@ -334,7 +371,10 @@ export function WeeklyNotebook(props: NotebookProps) {
         {action('Закрыть лист', 'm6 6 12 12M18 6 6 18', props.onClose)}
       </div>
       <div ref={probe} class="notebook-colors" aria-hidden="true"><i /><i /><i /><i /></div>
-      <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа" onScroll={refreshScroll}
+      <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа" onScroll={refreshScroll} onWheel={stopMomentum}
+        on:pointerdown={surfaceDown} on:pointermove={touchMove}
+        on:pointerup={(e) => finishTouch(e, false)} onPointerCancel={(e) => finishTouch(e, true)}
+        onLostPointerCapture={(e) => { if (e.target === scroller) finishTouch(e, true); }}
         onContextMenu={(event) => event.preventDefault()} on:selectstart={(event) => event.preventDefault()}>
         <div class="notebook-paper" style={{ height: `${extent()}px` }}>
           <For each={visibleTiles()}>{(tile) => <Tile tile={tile} />}</For>

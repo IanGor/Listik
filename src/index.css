@@ -5246,8 +5246,9 @@ body.is-dragging * {
 }
 
 .with-notebook .desk .main .scroller { padding-inline: 3px; }
+/* The top-level fold target extends 21px to the left of the row. */
 .with-notebook .desk .main .window,
-.with-notebook .desk .main .minimal-zoomhead { left: 10px; right: 4px; }
+.with-notebook .desk .main .minimal-zoomhead { left: 21px; right: 4px; }
 .with-notebook .desk .main .minimal-zoomhead { padding-block: 10px; }
 .with-notebook .desk .main .minimal-branch-head { gap: 2px; }
 .with-notebook .desk .main .minimal-branch-title { font-size: calc(20px * var(--text-scale)); }

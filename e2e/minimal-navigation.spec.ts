@@ -412,26 +412,98 @@ test('weekly notebook follows its week through rename, trash and restore', async
   }
 });
 
-test('weekly notebook separates Pencil input from finger scrolling in a portrait viewport', async ({ browser, baseURL }) => {
+test('weekly notebook keeps tree fold controls inside its right column on iPad', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 820, height: 1050 }, hasTouch: true, isMobile: true });
   try {
     const page = await context.newPage();
-    await page.goto('/?db=notebook-portrait&empty');
+    await page.goto('/?db=notebook-tree-gutter');
+    await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+    const notebook = page.getByRole('region', { name: 'Лист недели' });
+    const tree = page.locator('.desk > .main');
+    const fold = tree.locator('.row[data-depth="0"] .toggle').first();
+    await expect(fold).toBeVisible();
+
+    for (const viewport of [{ width: 820, height: 1050 }, { width: 1050, height: 820 }]) {
+      await page.setViewportSize(viewport);
+      const sheetBox = (await notebook.boundingBox())!;
+      const treeBox = (await tree.boundingBox())!;
+      const foldBox = (await fold.boundingBox())!;
+      expect(sheetBox.width / (sheetBox.width + treeBox.width)).toBeCloseTo(0.75, 2);
+      expect(foldBox.x).toBeGreaterThanOrEqual(treeBox.x);
+      const expanded = await fold.getAttribute('aria-expanded');
+      await fold.tap({ position: { x: 2, y: foldBox.height / 2 } });
+      await expect(fold).toHaveAttribute('aria-expanded', expanded === 'true' ? 'false' : 'true');
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil draw', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 820, height: 1050 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    await page.goto('/?db=notebook-portrait');
     await page.getByRole('button', { name: 'Лист текущей недели' }).click();
     const notebook = page.getByRole('region', { name: 'Лист недели' });
     const undo = notebook.getByRole('button', { name: 'Отменить штрих' });
     const paper = notebook.locator('.notebook-active');
     await expect(paper).toBeVisible();
+    const scroll = notebook.locator('.notebook-scroll');
+    await expect(scroll).toHaveCSS('touch-action', 'none');
 
     const cdp = await context.newCDPSession(page);
     const box = (await paper.boundingBox())!;
     const x = Math.round(box.x + 200);
     const y = Math.round(box.y + 180);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y + 100 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    const top = () => scroll.evaluate((el) => el.scrollTop);
+    const first = { id: 1, x, y };
+    const second = { id: 2, x: x + 70, y };
+    const initial = await top();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [first] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...first, y: y - 100 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(() => notebook.locator('.notebook-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await top()).toBe(initial);
     await expect(undo).toBeDisabled();
+
+    // Keep input times deterministic even when Playwright assertions take more than one frame.
+    const time = Date.now() / 1000 - 0.1;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: time, touchPoints: [first, second] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', timestamp: time + 0.02, touchPoints: [{ ...first, y: y - 60 }, { ...second, y: y - 20 }] });
+    await expect.poll(top).toBe(initial + 40);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', timestamp: time + 0.04, touchPoints: [{ ...first, y: y - 140 }, { ...second, y: y - 100 }] });
+    await expect.poll(top).toBe(initial + 120);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: time + 0.06, touchPoints: [] });
+    await expect.poll(top).toBeGreaterThan(initial + 120);
+    await expect(undo).toBeDisabled();
+
+    const placePortal = notebook.getByRole('button', { name: 'Поставить портал на полях' });
+    await placePortal.click();
+    await expect(placePortal).toHaveAttribute('aria-pressed', 'true');
+    const marginFinger = { ...first, x: Math.round(box.x + 18) };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [marginFinger] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const picker = page.getByRole('dialog', { name: 'Выбрать узел для портала' });
+    await expect(picker).toBeVisible();
+    await picker.getByRole('textbox').fill('Calendar');
+    await picker.getByRole('textbox').press('Enter');
+    const portal = notebook.getByRole('button', { name: 'Calendar' });
+    await expect(portal).toBeInViewport();
+    const portalBox = (await portal.boundingBox())!;
+    const portalFinger = { ...first, x: Math.round(portalBox.x + portalBox.width / 2), y: Math.round(portalBox.y + portalBox.height / 2) };
+    const portalTop = await top();
+    const portalPair = [portalFinger, { ...second, y: portalFinger.y }];
+    const held = Date.now() / 1000 - 0.2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: held, touchPoints: portalPair });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', timestamp: held + 0.02, touchPoints: portalPair.map((finger) => ({ ...finger, y: finger.y - 60 })) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: held + 0.14, touchPoints: [] });
+    await expect(page.locator('.minimal-branch-title')).toHaveCount(0);
+    await expect.poll(top).toBe(portalTop + 60);
+    const followedBox = (await portal.boundingBox())!;
+    const followFinger = { ...portalFinger, y: Math.round(followedBox.y + followedBox.height / 2) };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [followFinger] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('.minimal-branch-title')).toHaveText('Calendar');
 
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.3 });
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 120, y: y + 10, button: 'left', buttons: 1, pointerType: 'pen', force: 0.8 });
@@ -442,7 +514,7 @@ test('weekly notebook separates Pencil input from finger scrolling in a portrait
   }
 });
 
-test('weekly notebook rejects palm contact, short drags and touches around Pencil strokes', async ({ page }) => {
+test('weekly notebook rejects palm contact and pairs of touches around Pencil strokes', async ({ page }) => {
   await page.goto('/?db=notebook-palm&empty');
   await page.getByRole('button', { name: 'Лист текущей недели' }).click();
   const paper = page.locator('.notebook-active');
@@ -457,23 +529,23 @@ test('weekly notebook rejects palm contact, short drags and touches around Penci
   const box = (await paper.boundingBox())!;
   const x = Math.round(box.x + box.width / 2);
   const y = Math.round(box.y + box.height / 2);
-  const drag = async (radius: number, distance: number) => {
-    const contact = { x, y, radiusX: radius, radiusY: radius };
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [contact] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...contact, y: y - distance }] });
+  const drag = async (radius: number, paired = true) => {
+    const contacts = [{ id: 1, x, y, radiusX: radius, radiusY: radius }];
+    if (paired) contacts.push({ id: 2, x: x + 65, y, radiusX: 3, radiusY: 3 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: contacts });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: contacts.map((contact) => ({ ...contact, y: y - 80 })) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
   const top = () => page.locator('.notebook-scroll').evaluate((el) => el.scrollTop);
   const initial = await top();
-  await drag(24, 80);
-  await drag(3, 10);
+  await drag(24, false);
   expect(await top()).toBe(initial);
 
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen' });
-  await drag(3, 80);
+  await drag(24);
   expect(await top()).toBe(initial);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, pointerType: 'pen' });
-  await drag(3, 80);
+  await drag(3);
   expect(await top()).toBe(initial);
-  await expect.poll(async () => { await drag(3, 80); return top(); }).toBeGreaterThan(initial);
+  await expect.poll(async () => { await drag(3); return top(); }).toBeGreaterThan(initial);
 });
