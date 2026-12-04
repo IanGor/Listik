@@ -5262,6 +5262,10 @@ body.is-dragging * {
 .notebook-branch-toggle:disabled,
 .notebook-toolbar button:disabled { opacity: .4; cursor: default; }
 
+@media (max-width: 600px) {
+  .minimal-outline .crumbbar .notebook-header-toggle { display: none; }
+}
+
 .notebook-icon-cutout { stroke: var(--canvas); }
 .notebook-branch-toggle {
   display: grid;
