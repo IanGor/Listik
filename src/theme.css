@@ -1,0 +1,104 @@
+/* The app and its standalone HTML export share this palette. */
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#f2efe8, #1f1e1c);
+  --surface: light-dark(#e9e5dc, #272523);
+  --surface-2: light-dark(#dfdad0, #302e2b);
+  --popover: light-dark(#f7f5f0, #2a2826);
+  --material-border: light-dark(rgb(40 37 32 / .10), rgb(216 211 200 / .10));
+  --text: light-dark(#2b2924, #d8d3c8);
+  --muted: light-dark(#5f5a51, #a39d91);
+  --faint: light-dark(#6b665c, #8f897e);
+  --hairline: light-dark(rgb(40 37 32 / .10), rgb(216 211 200 / .09));
+  --guide: light-dark(#ddd8cd, #34322e);
+  --primary: light-dark(#2f6b5e, #7fb5a5);
+  --link: light-dark(#2a6356, #8cbfaf);
+  --on-primary: light-dark(#f7f5f0, #1f1e1c);
+  --halo: light-dark(rgb(47 107 94 / .14), rgb(127 181 165 / .18));
+  --chip: light-dark(rgb(47 107 94 / .10), rgb(127 181 165 / .13));
+  --ring: light-dark(rgb(47 107 94 / .26), rgb(127 181 165 / .30));
+  --selection: light-dark(rgb(47 107 94 / .16), rgb(127 181 165 / .22));
+  --bold: light-dark(#2f5687, #9dbbe0);
+  --italic: light-dark(#7d4660, #d6a9bd);
+  --bold-italic: light-dark(#5b4785, #b9a8de);
+  --tag: light-dark(#2f6b5e, #86bfae);
+  --tag-chip: light-dark(rgb(47 107 94 / .10), rgb(127 181 165 / .13));
+  --tag-chip-strong: light-dark(rgb(47 107 94 / .17), rgb(127 181 165 / .21));
+  --tag-at: light-dark(#8a5226, #d6aa80);
+  --tag-at-chip: light-dark(rgb(138 82 38 / .10), rgb(214 170 128 / .13));
+  --tag-at-chip-strong: light-dark(rgb(138 82 38 / .18), rgb(214 170 128 / .22));
+  --hl-y: light-dark(rgb(232 200 90 / .38), rgb(214 186 92 / .24));
+  --hl-g: light-dark(rgb(150 196 110 / .32), rgb(140 186 104 / .20));
+  --hl-r: light-dark(rgb(226 140 130 / .30), rgb(214 128 118 / .22));
+  --hl-c: light-dark(rgb(110 182 196 / .30), rgb(104 176 190 / .21));
+  --hl-y-swatch: light-dark(#dcbc4e, #c9ab52);
+  --hl-g-swatch: light-dark(#8fb86a, #8aae68);
+  --hl-r-swatch: light-dark(#d6877c, #c98378);
+  --hl-c-swatch: light-dark(#68aebc, #68a6b3);
+  --danger: light-dark(#a8382b, #e0958a);
+  --scrim: light-dark(rgb(40 37 32 / .22), rgb(0 0 0 / .45));
+  --shadow-pop: 0 10px 28px light-dark(rgb(40 37 32 / .08), rgb(0 0 0 / .40));
+
+  --window: var(--canvas);
+  --material-solid: var(--surface);
+  --material: color-mix(in srgb, var(--material-solid) 96%, transparent);
+  --popover-solid: var(--popover);
+  --control-border: light-dark(#80796e, #827b70);
+  --swatch-border: light-dark(rgb(40 37 32 / .16), rgb(31 30 28 / .22));
+  --tag-on-strong: var(--text);
+  --marker-swatch: var(--hl-y-swatch);
+  --marker: var(--hl-y);
+  --hit: light-dark(rgb(232 200 90 / .30), rgb(214 186 92 / .19));
+  --sketch-margin: var(--surface);
+  --shadow: 0 1px 2px light-dark(rgb(40 37 32 / .06), rgb(23 22 20 / .30));
+  --link-underline: color-mix(in srgb, var(--link) 45%, transparent);
+  --link-underline-subtle: color-mix(in srgb, var(--link) 40%, transparent);
+  --task-border: color-mix(in srgb, var(--primary) 65%, var(--muted));
+  --task-strike: color-mix(in srgb, var(--muted) 60%, transparent);
+  --active-row: color-mix(in srgb, var(--primary) 5%, var(--canvas));
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root { --material: var(--material-solid); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root { --material: var(--material-solid); }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --material: var(--material-solid);
+    --text: light-dark(#211f1a, #f7f5f0);
+    --muted: light-dark(#403c35, #d8d3c8);
+    --faint: var(--muted);
+    --control-border: light-dark(#676055, #a39d91);
+    --material-border: var(--control-border);
+    --hairline: var(--control-border);
+    --primary: light-dark(#205449, #a9d2c4);
+    --link: var(--primary);
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --canvas: Canvas;
+    --surface: Canvas;
+    --surface-2: ButtonFace;
+    --material: Canvas;
+    --popover: Canvas;
+    --text: CanvasText;
+    --muted: CanvasText;
+    --faint: CanvasText;
+    --primary: LinkText;
+    --link: LinkText;
+    --on-primary: Canvas;
+    --hairline: ButtonText;
+    --control-border: ButtonText;
+    --material-border: ButtonText;
+    --shadow: none;
+    --shadow-pop: none;
+    --system-highlight: Highlight;
+    --system-highlight-text: HighlightText;
+  }
+}

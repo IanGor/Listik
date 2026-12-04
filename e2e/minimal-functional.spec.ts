@@ -694,14 +694,14 @@ test('existing tasks can be checked and unchecked by pointer and keyboard', asyn
   await openStoredOutline(page, 'minimal-existing-task', { lines: ['Дело', 'Следующее'], task: 'Дело' });
 
   const box = page.getByRole('checkbox');
-  const opacity = () => box.evaluate((el) => getComputedStyle(el, '::after').opacity);
+  const opacity = () => box.locator('.check-face').evaluate((el) => getComputedStyle(el).opacity);
   await expect(box).not.toBeChecked();
   await expect.poll(opacity).toBe('1');
-  const radius = await box.evaluate((el) => getComputedStyle(el, '::after').borderRadius);
+  const radius = await box.locator('.check-face').evaluate((el) => getComputedStyle(el).borderRadius);
   expect(radius).toBe('4px');
   await box.click();
   await expect(box).toBeChecked();
-  await expect.poll(opacity).toBe('0.55');
+  await expect.poll(opacity).toBe('0.8');
   await expect(box).toHaveAccessibleName('Снять отметку');
   // Completed task stays in place in minimal mode.
   await page.waitForTimeout(350);
@@ -940,7 +940,7 @@ test('arrows enter a long bullet at a visible line without moving the viewport',
 
 test('exported HTML is a standalone read-only branch with folding, local links and full printing', async ({ page, context }) => {
   await openStoredOutline(page, 'html-export', {
-    lines: ['Ancestor', '  Project', '    Branch [+]', '      **Deep** ==g:Note==', '        Bottom', '    Destination #export [[Bottom]] [[Outside]]', '    Completed', 'Outside'],
+    lines: ['Ancestor', '  Project', '    Branch [+]', '      **Deep** ==g:Note==', '        Bottom', '    Destination #export @person [[Bottom]] [[Outside]]', '    Completed', 'Outside'],
     task:'Completed',
   });
   const row = (name: string) => page.locator('.row').filter({ has: page.locator('.text', { hasText:new RegExp(`^${name}$`) }) });
@@ -995,15 +995,22 @@ test('exported HTML is a standalone read-only branch with folding, local links a
     await branch.locator(':scope > summary').click();
     for (const colorScheme of ['light','dark'] as const) {
       await exported.emulateMedia({ colorScheme });
+      const light = colorScheme === 'light';
+      await expect(exported.locator('body')).toHaveCSS('background-color', light ? 'rgb(242, 239, 232)' : 'rgb(31, 30, 28)');
+      await expect(exported.locator('mark.g')).toHaveCSS('background-color', light ? 'rgba(150, 196, 110, 0.32)' : 'rgba(140, 186, 104, 0.2)');
+      await expect(exported.locator('.tag-at')).toHaveCSS('color', light ? 'rgb(138, 82, 38)' : 'rgb(214, 170, 128)');
       await exported.screenshot({ path:`test-results/export-${colorScheme}.png`, fullPage:true });
     }
     await exported.setViewportSize({ width:390, height:844 });
     expect(await exported.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await exported.screenshot({ path:'test-results/export-mobile.png', fullPage:true });
-    await exported.evaluate(() => dispatchEvent(new Event('beforeprint')));
-    expect(await exported.locator('details:not([open])').count()).toBe(0);
+    await exported.emulateMedia({ media:'print', colorScheme:'dark' });
+    await expect(exported.locator('body')).toHaveCSS('background-color', 'rgb(242, 239, 232)');
+    await expect(exported.locator('mark.g')).toHaveCSS('background-color', 'rgba(150, 196, 110, 0.32)');
+    await expect(exported.locator('details:not([open])')).toHaveCount(0);
     const pdf = await exported.pdf({ path:'test-results/export.pdf', format:'A4' });
     expect(pdf.subarray(0,4).toString()).toBe('%PDF');
+    await exported.emulateMedia({ media:'screen' });
     await exported.evaluate(() => dispatchEvent(new Event('afterprint')));
     await expect(branch).not.toHaveAttribute('open','');
     expect(remote).toEqual([]);

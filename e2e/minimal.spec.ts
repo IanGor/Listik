@@ -114,9 +114,9 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(trigger).toHaveCSS('border-style', 'none');
 
   await home.hover();
-  await expect(home).toHaveCSS('background-color', 'rgb(241, 237, 228)');
+  await expect(home).toHaveCSS('background-color', 'rgb(233, 229, 220)');
   await trigger.hover();
-  await expect(trigger).toHaveCSS('background-color', 'rgb(241, 237, 228)');
+  await expect(trigger).toHaveCSS('background-color', 'rgb(233, 229, 220)');
   const radius = await home.evaluate((el) => getComputedStyle(el).borderRadius);
   await expect(trigger).toHaveCSS('border-radius', radius);
   const [homeBox, triggerBox] = await Promise.all([home.boundingBox(), trigger.boundingBox()]);
@@ -366,9 +366,9 @@ test('fresh document starts with Inbox and Calendar only (no PARA)', async ({ pa
   await expect(texts).toHaveText(['📥 Inbox', 'Calendar']);
 });
 
-test('Swiss Editorial keeps quiet editing focus and theme tokens', async ({ page }) => {
+test('the calm palette follows system appearance and preserves quiet editing focus', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/?db=minimal-swiss-theme&empty');
+  await page.goto('/?db=minimal-calm-theme&empty');
   const viewport = page.locator('meta[name="viewport"]');
   await expect(viewport).toHaveAttribute('content', /viewport-fit=cover/);
   const row = page.locator('.row').first();
@@ -379,9 +379,17 @@ test('Swiss Editorial keeps quiet editing focus and theme tokens', async ({ page
   await expect(editor).toHaveCSS('box-shadow', 'none');
   await expect(editor).toHaveCSS('border-bottom-style', 'none');
   const bulletColor = await row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
-  expect(bulletColor).toBe('rgb(29, 92, 76)');
+  expect(bulletColor).toBe('rgb(47, 107, 94)');
+
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(242, 239, 232)');
+  await editor.press('Control+l');
+  const checkbox = row.getByRole('checkbox');
+  await checkbox.click();
+  const tick = checkbox.locator('svg');
+  await expect(tick).toHaveCSS('stroke', 'rgb(247, 245, 240)');
 
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(25, 24, 22)');
-  await expect.poll(() => row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor)).toBe('rgb(88, 179, 152)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(31, 30, 28)');
+  await expect(tick).toHaveCSS('stroke', 'rgb(31, 30, 28)');
+  await expect.poll(() => row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor)).toBe('rgb(127, 181, 165)');
 });

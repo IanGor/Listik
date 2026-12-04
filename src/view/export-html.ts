@@ -1,3 +1,4 @@
+import theme from '../theme.css?raw';
 import { plainText } from '../model/format';
 import { resolveLink } from '../model/links';
 import { nodeOf, type RowKey } from '../model/rows';
@@ -9,24 +10,27 @@ const escape = (text: string) => text.replace(/[&<>"']/g, ch => ({ '&': '&amp;',
 interface Entry { key: RowKey; depth: number; anchor: string; branch: boolean; open: boolean }
 
 const style = `
-:root { color-scheme: light dark; --paper:#faf9f6; --ink:#292824; --muted:#807c73; --line:#ddd9d0; --accent:#367e70; --wash:#e7eee9 }
-* { box-sizing:border-box } body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
-main { max-width:900px; margin:auto; padding:56px 36px 80px } header { padding-bottom:25px; margin-bottom:22px; border-bottom:1px solid var(--line) }
+${theme}
+* { box-sizing:border-box } body { margin:0; background:var(--canvas); color:var(--text); font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+main { max-width:900px; margin:auto; padding:56px 36px 80px } header { padding-bottom:25px; margin-bottom:22px; border-bottom:1px solid var(--hairline) }
 h1 { margin:0; font-size:clamp(26px,4vw,38px); line-height:1.25; letter-spacing:-.025em; overflow-wrap:anywhere; white-space:pre-wrap }
 ul { list-style:none; margin:0; padding:0 } li { margin:3px 0; scroll-margin-top:24px }
-.children { margin:3px 0 9px 8px; padding-left:var(--step); border-left:1px solid var(--line) } .children.deep { margin-left:0; border:0 }
-summary,.leaf { padding:5px 0; border-radius:4px; overflow-wrap:anywhere } summary { cursor:pointer; font-weight:550 } summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.children { margin:3px 0 9px 8px; padding-left:var(--step); border-left:1px solid var(--hairline) } .children.deep { margin-left:0; border:0 }
+summary,.leaf { padding:5px 0; border-radius:4px; overflow-wrap:anywhere } summary { cursor:pointer; font-weight:550 } summary:focus-visible { outline:2px solid var(--primary); outline-offset:3px }
 summary::marker { color:var(--muted); font-size:.8em } .leaf { display:flex; align-items:baseline; gap:9px } .leaf::before { content:'•'; color:var(--muted); flex:none }
 .label { white-space:pre-wrap; overflow-wrap:anywhere; min-width:0 } .done > .label { text-decoration:line-through; color:var(--muted) }
-input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; margin:0 8px 0 0; vertical-align:baseline; opacity:1 }
-a { color:var(--accent); text-underline-offset:3px } .tag { color:var(--accent); background:var(--wash); border-radius:4px; padding:0 3px }
-mark { color:#292824; background:#f5e49a; border-radius:3px } mark.g { background:#c5e1b4 } mark.r { background:#f3c3bd } mark.c { background:#bde1e7 }
-@media (prefers-color-scheme:dark) { :root { --paper:#22221f; --ink:#e7e5df; --muted:#aaa69b; --line:#42413a; --accent:#84c6b5; --wash:#2e4039 } }
+input[type=checkbox] { accent-color:var(--primary); width:15px; height:15px; margin:0 8px 0 0; vertical-align:baseline; opacity:1 }
+a { color:var(--link); text-underline-offset:3px }
+.tag { color:var(--tag); background:var(--tag-chip); border-radius:4px; padding:0 3px }
+.tag-at { color:var(--tag-at); background:var(--tag-at-chip) }
+strong { color:var(--bold) } em { color:var(--italic) } strong em, em strong { color:var(--bold-italic) }
+mark { color:inherit; background:var(--hl-y); border-radius:3px }
+mark.g { background:var(--hl-g) } mark.r { background:var(--hl-r) } mark.c { background:var(--hl-c) }
 @media (max-width:600px) { body { font-size:16px } main { padding:28px 20px 48px } }
 @page { size:A4; margin:18mm }
 @media print {
-:root { color-scheme:light; --paper:white; --ink:#222; --muted:#666; --line:#ddd; --accent:#245f55; --wash:#edf3f0 }
-body { background:white; font-size:11pt } main { max-width:none; padding:0 } h1 { font-size:25pt } header { break-after:avoid }
+:root { color-scheme:light }
+body { font-size:11pt } main { max-width:none; padding:0 } h1 { font-size:25pt } header { break-after:avoid }
 summary { list-style:none; cursor:default; break-after:avoid } summary::-webkit-details-marker { display:none }
 details::details-content { display:block!important; content-visibility:visible!important }
 a { color:inherit } .label { orphans:3; widows:3 } * { print-color-adjust:exact; -webkit-print-color-adjust:exact }
@@ -95,7 +99,7 @@ export function exportBranchHtml(o: Pick<Outliner, 'doc' | 'rows' | 'text' | 'zo
       if (anchor) html = `<a href="#${anchor}">${html}</a>`;
     } else if (p.url && /^(https?:|mailto:)/i.test(p.url)) {
       html = `<a href="${escape(p.url)}" target="_blank" rel="noopener noreferrer">${html}</a>`;
-    } else if (p.tag) html = `<span class="tag">${html}</span>`;
+    } else if (p.tag) html = `<span class="tag${p.tag.startsWith('@') ? ' tag-at' : ''}">${html}</span>`;
     if (p.bold) html = `<strong>${html}</strong>`;
     if (p.italic) html = `<em>${html}</em>`;
     if (p.highlight) html = `<mark class="${p.highlight.color}">${html}</mark>`;

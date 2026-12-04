@@ -1,63 +1,8 @@
-/*
- * The browser resolves the semantic surfaces and accent colours against the
- * system's appearance, including before the application script starts.
- */
 :root {
-  color-scheme: light dark;
-  /* Semantic web materials: the document stays opaque; only chrome blurs. */
-  --window: light-dark(#f3f0e8, #1e1e1c);
-  --material-solid: light-dark(#f1eee6, #2d2c29);
-  --material: light-dark(rgb(241 238 230 / .94), rgb(45 44 41 / .96));
-  --popover-solid: light-dark(#fffefa, #322f2b);
-  --popover: light-dark(rgb(255 254 250 / .96), rgb(50 47 43 / .96));
-  --material-border: light-dark(rgb(20 20 19 / .12), rgb(250 249 245 / .16));
-  --control-border: light-dark(#817a70, #9a958b);
   --material-blur: 20px;
   --popover-blur: 24px;
   --control-radius: 10px;
   --panel-radius: 18px;
-
-  --canvas: light-dark(#faf9f5, #262624);
-  /* Raised surfaces, one step up: inputs, the edited row, chips. */
-  --surface: light-dark(#f1eee7, #302f2c);
-  /* Pressed / hovered surfaces, one more step. */
-  --surface-2: light-dark(#ebe6dc, #373632);
-  --text: light-dark(#141413, #faf9f5);
-  --muted: light-dark(#625d54, #bdb8ad);
-  --faint: light-dark(#696359, #b7b1a6);
-  --hairline: light-dark(rgb(20 20 19 / .14), rgb(250 249 245 / .18));
-  --guide: light-dark(#e2ddd2, #413f39);
-  --halo: light-dark(#e3dbcf, #4d463c);
-  /* Coral marks controls; links and accent text also need contrast on raised surfaces. */
-  --primary: light-dark(#9d3e25, #d97757);
-  --link: light-dark(#9d3e25, #ef967c);
-  --chip: light-dark(rgb(157 62 37 / .10), rgb(217 119 87 / .14));
-  /* Neutral tag chips separate tags from links and colored formatting. */
-  --tag: light-dark(#565046, #cbc5b8);
-  --tag-chip: light-dark(rgb(20 20 19 / .06), rgb(250 249 245 / .08));
-  --tag-chip-strong: light-dark(rgb(20 20 19 / .12), rgb(250 249 245 / .14));
-  /* A separate foreground for the active tag filter. */
-  --tag-on-strong: light-dark(#3c372e, #eae4d8);
-  /* Text on the accent (a primary button). */
-  --on-primary: light-dark(#faf9f5, #141413);
-  /* The marker's own colour, opaque, for its swatch among the sketch tools. */
-  --marker-swatch: light-dark(rgb(240 178 80), rgb(232 165 90));
-  --hit: light-dark(rgb(232 165 90 / 0.34), rgb(232 165 90 / 0.22));
-  /* The marker of a sketch (Sketch.tsx): amber, like a found word, drawn under the lines. */
-  --marker: light-dark(rgb(240 178 80 / 0.5), rgb(232 165 90 / 0.32));
-  /* Cornell cue column: visible against the sheet, with contrasting pen ink. */
-  --sketch-margin: light-dark(#f1eee7, #302f2c);
-  /* A destructive action in a menu (RowMenu.tsx), red as Apple sets it apart. */
-  --danger: light-dark(#b42318, #ffb4ab);
-  /* Colored formatting is distinct from document actions. */
-  --bold: light-dark(#244b78, #abc9ed);
-  --italic: light-dark(#70528a, #cfb4e8);
-  --ring: light-dark(rgb(157 62 37 / .24), rgb(217 119 87 / .32));
-  --selection: light-dark(rgb(157 62 37 / .18), rgb(217 119 87 / .24));
-  --shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3));
-  --shadow-pop: 0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
-  /* What dims the page under a dialog or the places line. */
-  --scrim: light-dark(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.55));
 
   /* System monospace only, no web fonts: SF Mono on macOS (ui-monospace),
      otherwise whatever the OS/browser maps `monospace` to. */
@@ -698,8 +643,10 @@ kbd {
   -webkit-tap-highlight-color: transparent;
 }
 
-.check::after {
-  content: '';
+.check > .check-face {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
   position: absolute;
   top: 50%;
   left: 50%;
@@ -712,18 +659,23 @@ kbd {
   transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
 
-:where(:root.mouse) .check:hover::after {
+:where(:root.mouse) .check:hover > .check-face {
   transform: translate(-50%, -50%) scale(1.1);
 }
 
-.check.checked::after {
-  background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
+.check.checked > .check-face {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
-@media (prefers-color-scheme: dark) {
-  .check.checked::after {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='%23141413' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  }
+.check-face svg {
+  display: block;
+  width: 11px;
+  height: 11px;
+}
+
+@media (forced-colors: active) {
+  .check.checked > .check-face { forced-color-adjust: none; }
 }
 
 /* A mirror (model/mirrors.ts): a diamond of the dot's size, same blue (a task mirror has its checkbox beside it, as any task). */
@@ -905,7 +857,7 @@ kbd {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
-  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  text-decoration-color: var(--link-underline);
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -966,7 +918,7 @@ mark,
 .link {
   color: var(--link);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  text-decoration-color: var(--link-underline-subtle);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -2331,7 +2283,7 @@ body.is-dragging * {
   font: inherit;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid transparent;
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   outline: none;
 }
@@ -2383,7 +2335,7 @@ body.is-dragging * {
   font-size: 14px;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid transparent;
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   cursor: pointer;
 }
@@ -2400,6 +2352,7 @@ body.is-dragging * {
 
 .button.primary {
   align-self: flex-start;
+  border-color: var(--primary);
   color: var(--on-primary);
   background: var(--primary);
 }
@@ -2413,7 +2366,7 @@ body.is-dragging * {
 }
 
 .button.danger {
-  color: var(--link);
+  color: var(--danger);
 }
 
 .button.small {
@@ -2546,7 +2499,7 @@ body.is-dragging * {
   margin: 0 12px 6px 16px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
@@ -2631,7 +2584,7 @@ body.is-dragging * {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--control-border);
   border-radius: 7px;
   background: var(--canvas);
   color: var(--text);
@@ -2692,7 +2645,7 @@ body.is-dragging * {
 }
 
 .trash-empty-btn.confirm {
-  color: light-dark(#b42318, #f97066);
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -3585,7 +3538,7 @@ body.is-dragging * {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  :root { --material: var(--material-solid); --popover: var(--popover-solid); --material-blur: 0px; --popover-blur: 0px; }
+  :root { --material-blur: 0px; --popover-blur: 0px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .navigation-sidebar * { transition: none !important; animation: none !important; }
@@ -3639,27 +3592,11 @@ body.is-dragging * {
 .capture-save { color: var(--on-primary); background: var(--primary); }
 .capture { background: var(--popover-solid); background: var(--popover); backdrop-filter: blur(var(--popover-blur)); -webkit-backdrop-filter: blur(var(--popover-blur)); }
 .searchbar { border-color: var(--control-border); }
-@supports not (backdrop-filter: blur(1px)) {
-  :root { --material: var(--material-solid); --popover: var(--popover-solid); }
-}
-@media (prefers-contrast: more) {
-  :root {
-    --material: var(--material-solid); --popover: var(--popover-solid);
-    --material-blur: 0px; --popover-blur: 0px;
-    --text: light-dark(#000, #fff); --muted: light-dark(#303036, #dddde3); --faint: var(--muted);
-    --control-border: light-dark(#74747c, #a0a0a8); --material-border: var(--control-border); --hairline: var(--control-border);
-    --primary: light-dark(#7f2d18, #ffb49e); --link: var(--primary);
-  }
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root { --material-blur: 0px; --popover-blur: 0px; }
 }
 @media (forced-colors: active) {
-  :root {
-    --canvas: Canvas; --window: Canvas; --surface: Canvas; --surface-2: ButtonFace;
-    --material: Canvas; --material-solid: Canvas; --popover: Canvas; --popover-solid: Canvas;
-    --text: CanvasText; --muted: CanvasText; --faint: CanvasText; --primary: LinkText; --link: LinkText;
-    --hairline: ButtonText; --control-border: ButtonText; --material-border: ButtonText;
-    --material-blur: 0px; --popover-blur: 0px; --shadow: none; --shadow-pop: none;
-  }
-  .navigation-row[aria-selected="true"], .favorite-link[aria-current="page"], .navigation-actions .place[aria-current="page"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .navigation-row[aria-selected="true"], .favorite-link[aria-current="page"], .navigation-actions .place[aria-current="page"] { background: var(--system-highlight); color: var(--system-highlight-text); forced-color-adjust: none; }
   .navigation-surface, .crumbbar, .menu, .capture { box-shadow: none; }
 }
 
@@ -3771,7 +3708,7 @@ body.is-dragging * {
   .sidebar-calendar-head > button { height: 36px; }
 }
 @media (forced-colors: active) {
-  .sidebar-calendar .is-today { outline: 2px solid Highlight; }
+  .sidebar-calendar .is-today { outline: 2px solid var(--system-highlight); }
 }
 
 .outline.has-navigation { background: var(--window); }
@@ -3846,51 +3783,11 @@ body.is-dragging * {
   grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
 }
 
-/* ========================================================================
- * Minimal interface — Swiss Editorial theme & isolated design tokens.
- * Legacy interface keeps the :root tokens above untouched.
- * ======================================================================== */
+/* Minimal interface */
 :root:has(.minimal-outline) #root { height: var(--keyboard-document-height, 100dvh); }
 
 :root:has(.minimal-outline),
 .minimal-outline {
-  --canvas: light-dark(#faf8f4, #191816);
-  --surface: light-dark(#f1ede4, #23211e);
-  --surface-2: light-dark(#e7e1d5, #2d2a26);
-  --material-solid: light-dark(#f1ede4, #23211e);
-  --material: light-dark(rgb(241 237 228 / .94), rgb(35 33 30 / .96));
-  --popover-solid: light-dark(#fdfcf9, #24221f);
-  --popover: light-dark(rgb(253 252 249 / .97), rgb(36 34 31 / .97));
-  --material-border: light-dark(rgb(25 24 21 / .10), rgb(242 239 233 / .12));
-  --text: light-dark(#191815, #f2efe9);
-  --muted: light-dark(#625c53, #a69f93);
-  --faint: light-dark(#6c665c, #8c8579);
-  --hairline: light-dark(rgb(25 24 21 / .09), rgb(242 239 233 / .10));
-  --guide: light-dark(#e4ded2, #302d28);
-  --halo: light-dark(rgb(29 92 76 / .15), rgb(88 179 152 / .22));
-  --primary: light-dark(#1d5c4c, #58b398);
-  --link: light-dark(#185143, #73c7ae);
-  --on-primary: light-dark(#faf8f4, #191816);
-  --bold: light-dark(#1a4d8f, #8cc0ff);
-  --italic: light-dark(#84375a, #e4a3c2);
-  --bold-italic: light-dark(#563882, #c4a7f5);
-  --hl-y: light-dark(rgb(250 220 70 / .42), rgb(245 210 66 / .28));
-  --hl-g: light-dark(rgb(154 217 82 / .36), rgb(156 214 90 / .24));
-  --hl-r: light-dark(rgb(245 128 128 / .32), rgb(242 126 126 / .26));
-  --hl-c: light-dark(rgb(76 201 224 / .32), rgb(84 205 228 / .25));
-  --hl-y-swatch: light-dark(#f2cd3b, #e8c448);
-  --hl-g-swatch: light-dark(#8ec94e, #9ad65a);
-  --hl-r-swatch: light-dark(#eb7878, #f08686);
-  --hl-c-swatch: light-dark(#3fb8cf, #54cde4);
-  --tag: light-dark(#155748, #6bd1b4);
-  --tag-chip: light-dark(rgb(21 87 72 / .11), rgb(107 209 180 / .16));
-  --tag-chip-strong: light-dark(rgb(21 87 72 / .18), rgb(107 209 180 / .24));
-  --tag-at: light-dark(#964616, #ebb078);
-  --tag-at-chip: light-dark(rgb(150 70 22 / .11), rgb(235 176 120 / .16));
-  --chip: light-dark(rgb(29 92 76 / .10), rgb(88 179 152 / .15));
-  --ring: light-dark(rgb(29 92 76 / .24), rgb(88 179 152 / .32));
-  --selection: light-dark(rgb(29 92 76 / .18), rgb(88 179 152 / .24));
-  --shadow-pop: 0 10px 28px light-dark(rgb(25 24 21 / .09), rgb(0 0 0 / .45));
   --line-height: 1.62;
 }
 
@@ -4014,42 +3911,32 @@ body.is-dragging * {
   width: 18px;
 }
 
-.minimal-outline .check::after {
+.minimal-outline .check > .check-face {
   width: 15px;
   height: 15px;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 65%, var(--muted));
+  border: 1.5px solid var(--task-border);
   border-radius: 4px;
   background-color: var(--canvas);
   transition: transform 180ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
 
-:where(:root.mouse) .minimal-outline .check:hover::after {
+:where(:root.mouse) .minimal-outline .check:hover > .check-face {
   border-color: var(--primary);
   background-color: var(--chip);
   transform: translate(-50%, -50%) scale(1.06);
 }
 
-.minimal-outline .check.checked::after {
+.minimal-outline .check.checked > .check-face {
   border-color: var(--primary);
   background-color: var(--primary);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.3 5 8.7l4.5-5.2' fill='none' stroke='%23faf8f4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-position: center;
-  background-size: 11px;
-  background-repeat: no-repeat;
 }
 
-@media (prefers-color-scheme: dark) {
-  .minimal-outline .check.checked::after {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.3 5 8.7l4.5-5.2' fill='none' stroke='%23191816' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  }
-}
-
-.minimal-outline .row.done .check.checked::after { opacity: 0.55; }
+.minimal-outline .row.done .check.checked > .check-face { opacity: 0.8; }
 
 .minimal-outline .row.done .text {
   color: var(--muted);
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+  text-decoration-color: var(--task-strike);
 }
 
 /* Quiet paper editing: caret marks focus without a background box or underline. */
@@ -4081,7 +3968,7 @@ body.is-dragging * {
 }
 
 .minimal-outline .tag.tag-at.active {
-  background: light-dark(rgb(150 70 22 / .20), rgb(235 176 120 / .26));
+  background: var(--tag-at-chip-strong);
   color: var(--tag-at);
 }
 
@@ -4131,7 +4018,7 @@ body.is-dragging * {
 .minimal-outline ::highlight(edit-tag) { color: var(--tag); background-color: var(--tag-chip); }
 .minimal-outline ::highlight(edit-tag-active) { color: var(--tag); background-color: var(--tag-chip-strong); }
 .minimal-outline ::highlight(edit-tag-at) { color: var(--tag-at); background-color: var(--tag-at-chip); }
-.minimal-outline ::highlight(edit-tag-at-active) { color: var(--tag-at); background-color: light-dark(rgb(150 70 22 / .20), rgb(235 176 120 / .26)); }
+.minimal-outline ::highlight(edit-tag-at-active) { color: var(--tag-at); background-color: var(--tag-at-chip-strong); }
 .minimal-outline ::highlight(edit-link) { color: var(--link); text-decoration: underline; }
 .minimal-outline ::highlight(edit-hit) { background-color: var(--hit); }
 .minimal-outline ::highlight(edit-marker) { color: var(--faint); }
@@ -4141,7 +4028,7 @@ body.is-dragging * {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 1px solid rgb(0 0 0 / .12);
+  border: 1px solid var(--swatch-border);
   box-sizing: border-box;
 }
 
@@ -4227,7 +4114,7 @@ body.is-dragging * {
 
 .minimal-outline .scroller.file-drop {
   box-shadow: inset 0 0 0 2px var(--primary);
-  background: color-mix(in srgb, var(--primary) 5%, var(--canvas));
+  background: var(--active-row);
 }
 
 .minimal-outline .scroller[role="button"] { cursor: text; }
@@ -4322,7 +4209,7 @@ body.is-dragging * {
   width: var(--bullet);
   height: var(--bullet);
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--faint) 42%, transparent);
+  border: 1px solid var(--control-border);
   border-radius: 50%;
   background: transparent;
   color: var(--faint);
@@ -4338,7 +4225,7 @@ body.is-dragging * {
 
 :where(:root.mouse) .minimal-outline .minimal-empty-add:hover {
   background: var(--chip);
-  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  border-color: var(--primary);
   color: var(--primary);
 }
 
@@ -4420,7 +4307,7 @@ body.is-dragging * {
   position: fixed;
   inset: calc(env(safe-area-inset-top) + 52px) 0 0 0;
   z-index: 35;
-  background: light-dark(rgb(25 24 21 / .22), rgb(0 0 0 / .48));
+  background: var(--scrim);
 }
 
 .minimal-outline .minimal-favs {
@@ -4438,7 +4325,7 @@ body.is-dragging * {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted);
   user-select: none;
 }
 
@@ -4446,7 +4333,7 @@ body.is-dragging * {
   margin: 2px 8px 0;
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .minimal-outline .minimal-favs-list {
@@ -4662,7 +4549,7 @@ body.is-dragging * {
 
 .minimal-outline .minimal-cal-grid thead th {
   height: 22px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 10.5px;
   font-weight: 500;
 }
@@ -4683,15 +4570,14 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-cal-week {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 10.5px;
   border-right: 1px solid var(--hairline);
   border-radius: 0;
 }
 
 .minimal-outline .minimal-cal-day.other-month {
-  color: var(--faint);
-  opacity: 0.55;
+  color: var(--muted);
 }
 
 .minimal-outline .minimal-cal-day.is-today {
@@ -4895,7 +4781,7 @@ body.is-dragging * {
 }
 
 .minimal-outline .omnibox-input::placeholder {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .minimal-outline .omnibox-list {
@@ -5136,7 +5022,7 @@ body.is-dragging * {
   width: 100%;
   box-sizing: border-box;
   padding: 9px 11px;
-  border: 1px solid var(--material-border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--canvas);
   color: var(--text);
@@ -5158,7 +5044,7 @@ body.is-dragging * {
 
 .minimal-outline .minimal-drive-btn {
   padding: 7px 14px;
-  border: 1px solid var(--material-border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: transparent;
   color: var(--text);

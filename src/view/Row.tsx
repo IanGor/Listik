@@ -305,7 +305,15 @@ export function Row(props: RowProps) {
             e.preventDefault();
             if (!e.repeat) o.pressCheck(id, false);
           }}
-        />
+        >
+          <span class="check-face" aria-hidden="true">
+            <Show when={content()?.done}>
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor">
+                <path d="M2.5 6.3 5 8.7l4.5-5.2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Show>
+          </span>
+        </span>
       </Show>
       <div class="body">
         <Show
