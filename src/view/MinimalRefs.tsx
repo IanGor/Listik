@@ -1,3 +1,4 @@
+import type { NotebookState } from './notebook-state';
 import { For, Show, createEffect, createMemo, onCleanup } from 'solid-js';
 import { plainText } from '../model/format';
 import { backlinks } from '../model/links';
@@ -31,13 +32,14 @@ export function RefBadge(props: {
   o: Outliner;
   id: NodeId;
   inTitle?: boolean;
+  notebook?: NotebookState;
   onOpen: (req: RefPopoverRequest) => void;
 }) {
   const total = createMemo(() => {
     props.o.docVersion();
     props.o.rowsVersion();
     const { copies, links } = nodeRefs(props.o, props.id);
-    return copies.length + links.length;
+    return copies.length + links.length + (props.notebook?.backlinks(props.id).length ?? 0);
   });
 
   return (
@@ -48,7 +50,7 @@ export function RefBadge(props: {
         classList={{ 'in-title': !!props.inTitle }}
         data-action="minimal.refs"
         aria-label={`Связи: ${total()}`}
-        title={`${total()} ${plural(total(), 'связь', 'связи', 'связей')} (зеркала и упоминания)`}
+        title={`${total()} ${plural(total(), 'связь', 'связи', 'связей')}`}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
@@ -67,6 +69,7 @@ export function RefBadge(props: {
 export function RefPopover(props: {
   o: Outliner;
   request: RefPopoverRequest | null;
+  notebook?: NotebookState;
   onClose: () => void;
 }) {
   const o = props.o;
@@ -98,9 +101,11 @@ export function RefPopover(props: {
     o.docVersion();
     o.rowsVersion();
     const { origin, copies, links } = nodeRefs(o, req.id);
-    if (!copies.length && !links.length) return null;
+    const portals = props.notebook?.backlinks(req.id) ?? [];
+    if (!copies.length && !links.length && !portals.length) return null;
     return {
       origin,
+      portals,
       copies: copies.map((cid) => ({
         id: cid,
         where: reversePathOf(o, cid),
@@ -177,6 +182,22 @@ export function RefPopover(props: {
                   <span class="minimal-ref-main">
                     <span class="minimal-ref-title">{link.title}</span>
                     <span class="minimal-ref-path">{link.where}</span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </Show>
+          <Show when={d().portals.length}>
+            <Show when={d().copies.length || d().links.length}><div class="omnibox-divider" role="separator" /></Show>
+            <For each={d().portals}>
+              {(portal) => (
+                <button type="button" class="minimal-ref-item" onClick={() => {
+                  props.notebook?.openBacklink(portal);
+                  props.onClose();
+                }}>
+                  <span class="minimal-ref-arrow" aria-hidden="true">↗</span>
+                  <span class="minimal-ref-main">
+                    <span class="minimal-ref-title">Лист · {props.notebook?.title(portal.week)}</span>
                   </span>
                 </button>
               )}

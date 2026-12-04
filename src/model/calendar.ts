@@ -436,6 +436,37 @@ export function addYear(ctx: Ctx, tags: TagIndex, y: number): boolean {
   return true;
 }
 
+/** Restore missing calendar scaffolding without replacing any live period. */
+export function addCalendarWeek(ctx: Ctx, tags: TagIndex, p: Extract<Period, { kind: 'week' }>): NodeId | null {
+  const { doc } = ctx;
+  const monthPeriod = { kind: 'month', y: p.y, m: p.m } as const;
+  const month = findPeriod(doc, tags, monthPeriod);
+  const template = yearTree(p.y).children[p.m - 1];
+  if (month) {
+    const existing = doc.get(month).children.find((id) => {
+      const label = labelOf(doc.get(id).text);
+      return label?.kind === 'week' && label.w === p.w;
+    });
+    if (existing) return existing;
+    const week = template.children.find((tree) => tree.text === periodText(p));
+    if (!week) return null;
+    return placeTrees(ctx, month, doc.get(month).children.length, [week])?.id ?? null;
+  }
+  const year = findPeriod(doc, tags, { kind: 'year', y: p.y })
+    ?? findPeriod(doc, tags, { kind: 'quarter', y: p.y, q: quarterOf(p.m) });
+  if (!year) return null;
+  const parent = doc.get(year);
+  const existing = parent.children.find((id) => {
+    const label = labelOf(doc.get(id).text);
+    return label?.kind === 'month' && label.m === p.m;
+  });
+  if (existing) return null;
+  const index = template.children.findIndex((tree) => tree.text === periodText(p));
+  if (index < 0) return null;
+  const inserted = placeTrees(ctx, year, parent.children.length, [template]);
+  return inserted ? doc.get(inserted.id).children[index] : null;
+}
+
 /** A new day starts with a single `#daynote` child. */
 export function fillDay(ctx: Ctx, day: NodeId): boolean {
   if (ctx.doc.get(day).children.length) return false;

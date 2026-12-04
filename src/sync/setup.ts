@@ -157,6 +157,7 @@ export async function joinSync(opened: Opened, persistence: Persistence | null, 
   await persistence?.flush();
   await writeSyncState(opened.db, undefined); // a fresh replica: nothing pending from before
   await bootstrap(opened.db, encryptedCodec(key), key, docId, transport);
+  await persistence?.notebooks.rekey(key);
   await writeKeyslot(opened.db, keyslot);
   await writeSyncConfig(opened.db, { server: normalizeServer(server), docId });
   await rememberSecret(opened.db, { dek, token });

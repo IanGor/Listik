@@ -1,3 +1,4 @@
+import { NotebookStorage } from './notebook';
 import { Doc, type DocListener } from '../model/doc';
 import type { Op } from '../model/types';
 import { plainCodec, recoding, type Codec } from './codec';
@@ -97,6 +98,7 @@ export class Persistence implements DocListener {
   private name: string;
   private compactor: Compactor;
   private codec: Codec;
+  readonly notebooks: NotebookStorage;
 
   private constructor(name: string, db: IDBDatabase, doc: Doc, logSize: number, compactor: Compactor, codec: Codec) {
     this.name = name;
@@ -104,6 +106,7 @@ export class Persistence implements DocListener {
     this.logSize = logSize;
     this.compactor = compactor;
     this.codec = codec;
+    this.notebooks = new NotebookStorage(name, codec.key);
     doc.subscribe(this);
   }
 
@@ -231,6 +234,7 @@ export class Persistence implements DocListener {
   async recode(codec: Codec): Promise<void> {
     await this.flush();
     if (this.compacting) await this.compacting;
+    await this.notebooks.rekey(codec.key);
     const through = recoding(codec, this.codec);
     this.codec = codec;
     const run = this.compactor(through, true).then((folded) => {
@@ -243,6 +247,7 @@ export class Persistence implements DocListener {
   }
 
   close(): void {
+    this.notebooks.close();
     this.db.close();
   }
 

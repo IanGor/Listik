@@ -1,3 +1,4 @@
+import type { NotebookState } from './notebook-state';
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type Accessor } from 'solid-js';
 import { plainText } from '../model/format';
 import { pathBetween } from '../model/omnibox';
@@ -12,6 +13,7 @@ export function MinimalSidebar(props: {
   overlay: Accessor<boolean>;
   onClose: () => void;
   navId: string;
+  notebook?: NotebookState;
 }) {
   const o = props.o;
   const [docVersion, setDocVersion] = createSignal(0);
@@ -72,7 +74,7 @@ export function MinimalSidebar(props: {
         inert={!props.open()}
         aria-label="Боковая панель"
       >
-        <MinimalCalendar o={o} open={props.open()} onNavigate={() => { if (props.overlay()) props.onClose(); }} />
+        <MinimalCalendar o={o} notebook={props.notebook} open={props.open()} onNavigate={() => { if (props.overlay()) props.onClose(); }} />
         <section class="minimal-favs" aria-label="Избранное">
           <div class="minimal-favs-head">Избранное</div>
           <Show

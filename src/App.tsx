@@ -1,6 +1,7 @@
 import { Match, Switch, createResource, createSignal } from 'solid-js';
 import { demoDoc, sampleDoc } from './dev/sample';
 import { Persistence } from './persist/idb';
+import { NotebookStorage } from './persist/notebook';
 import { acquireWriteLock } from './persist/lock';
 import { codecFor, openVault, requestRestore, restoreFromServer, startSync, takeRestore, type Opened } from './sync/setup';
 import { Outline } from './view/Outline';
@@ -37,6 +38,7 @@ async function open(name: string, opened: Opened): Promise<Outliner | { damaged:
   // the writer's seat as soon as that tab goes away.
   if (!(await acquireWriteLock(name, () => location.reload()))) {
     const outliner = new Outliner(await Persistence.read(name, codec), { readOnly: true });
+    outliner.readonlyNotebooks = new NotebookStorage(name, codec.key);
     opened.db.close();
     return outliner;
   }

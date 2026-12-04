@@ -13,6 +13,7 @@ export interface OmniboxRequest {
   query: string;
   /** When set, picking a node physically moves these rows into it instead of navigating. */
   moveIds?: RowKey[];
+  onPickNode?: (id: NodeId) => void;
 }
 
 type Entry =
@@ -83,6 +84,8 @@ export function MinimalOmnibox(props: {
 
   const moveIds = () => props.request?.moveIds ?? null;
   const isMove = () => !!moveIds()?.length;
+  const isPortal = () => !!props.request?.onPickNode;
+  const pickOnly = () => isMove() || isPortal();
   const moveOrigins = createMemo(() => {
     const ids = moveIds();
     if (!ids?.length) return new Set<NodeId>();
@@ -140,7 +143,7 @@ export function MinimalOmnibox(props: {
         ...recents().map((hit): Entry => ({ kind: 'favorite', hit })),
       ];
     }
-    if (isMove()) {
+    if (pickOnly()) {
       return [
         ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
         ...r.outside.map((hit): Entry => ({ kind: 'node', hit })),
@@ -188,6 +191,12 @@ export function MinimalOmnibox(props: {
   };
 
   const pickTarget = (id: NodeId, mode: 'node' | 'favorite' | 'recent') => {
+    const pick = props.request?.onPickNode;
+    if (pick) {
+      pick(id);
+      props.onClose();
+      return;
+    }
     const moving = moveIds();
     if (moving?.length) {
       o.moveRowsTo(moving, id);
@@ -232,7 +241,7 @@ export function MinimalOmnibox(props: {
       activate(list[active()]);
       return;
     }
-    if (e.key === 'Tab' && !e.shiftKey && !isMove()) {
+    if (e.key === 'Tab' && !e.shiftKey && !pickOnly()) {
       const cur = list[active()];
       if (cur && cur.kind !== 'filter') {
         e.preventDefault();
@@ -281,7 +290,7 @@ export function MinimalOmnibox(props: {
           <span class="omnibox-path">{mode === 'node' ? shortPath(hit.path) : hit.path.join(' › ')}</span>
         </Show>
       </span>
-      <Show when={!isMove()}>
+      <Show when={!pickOnly()}>
       <button
         type="button"
         class="omnibox-scope-btn"
@@ -305,7 +314,7 @@ export function MinimalOmnibox(props: {
   return (
     <Show when={props.request}>
       <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-        <div class="omnibox" role="dialog" aria-modal="true" aria-label={isMove() ? 'Переместить в узел' : 'Поиск и переход'}>
+        <div class="omnibox" role="dialog" aria-modal="true" aria-label={isPortal() ? 'Выбрать узел для портала' : isMove() ? 'Переместить в узел' : 'Поиск и переход'}>
           <div class="omnibox-input-row">
             <svg class="omnibox-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
@@ -343,8 +352,8 @@ export function MinimalOmnibox(props: {
               class="omnibox-input"
               type="text"
               value={query()}
-              placeholder={isMove() ? 'Куда переместить…' : scopeTitle() ? 'Поиск внутри узла или переход…' : 'Перейти к узлу или найти…'}
-              aria-label={isMove() ? 'Выбрать узел назначения' : 'Поиск и переход к узлу'}
+              placeholder={isPortal() ? 'Найти узел для портала…' : isMove() ? 'Куда переместить…' : scopeTitle() ? 'Поиск внутри узла или переход…' : 'Перейти к узлу или найти…'}
+              aria-label={isPortal() ? 'Узел для портала' : isMove() ? 'Выбрать узел назначения' : 'Поиск и переход к узлу'}
               onInput={(e) => {
                 setQuery(e.currentTarget.value);
                 setActive(0);
@@ -378,7 +387,7 @@ export function MinimalOmnibox(props: {
             }>
               {(r) => (
                 <>
-                  <Show when={!isMove()}>
+                  <Show when={!pickOnly()}>
                     <div
                       role="option"
                       class="omnibox-item omnibox-action"
@@ -400,17 +409,17 @@ export function MinimalOmnibox(props: {
                   </Show>
 
                   <Show when={r().inScope.length}>
-                    <Show when={!isMove()}>
+                    <Show when={!pickOnly()}>
                       <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Перейти к узлу'}</div>
                     </Show>
-                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => (isMove() ? i() : i() + 1))}</For>
+                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => (pickOnly() ? i() : i() + 1))}</For>
                   </Show>
 
                   <Show when={r().outside.length}>
-                    <Show when={!isMove()}>
+                    <Show when={!pickOnly()}>
                       <div class="omnibox-section">В остальном документе</div>
                     </Show>
-                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => (isMove() ? i() + r().inScope.length : i() + 1 + r().inScope.length))}</For>
+                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => (pickOnly() ? i() + r().inScope.length : i() + 1 + r().inScope.length))}</For>
                   </Show>
 
                   <Show when={!r().inScope.length && !r().outside.length}>
@@ -422,14 +431,14 @@ export function MinimalOmnibox(props: {
           </div>
 
           <div class="omnibox-footer" aria-hidden="true">
-            <Show when={isMove()} fallback={
+            <Show when={pickOnly()} fallback={
               <>
                 <span>Enter — перейти / фильтр</span>
                 <span>Tab — искать внутри узла</span>
                 <span>Esc — закрыть</span>
               </>
             }>
-              <span>Enter — переместить сюда</span>
+              <span>{isPortal() ? 'Enter — поставить портал' : 'Enter — переместить сюда'}</span>
               <span>Esc — отмена</span>
             </Show>
           </div>

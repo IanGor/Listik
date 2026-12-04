@@ -217,3 +217,209 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(cal.locator('.minimal-cal-grid')).toBeVisible();
   });
 });
+
+test('weekly notebook keeps 75/25 navigation, ink and a bidirectional portal across reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await page.goto('/?db=weekly-notebook&empty');
+  const firstText = page.locator('.row .text').first();
+  await firstText.click();
+  const editor = page.locator('.row .text[contenteditable]');
+  await editor.fill('Замысел проекта');
+  await editor.press('End');
+  await editor.press('Enter');
+  await editor.fill('Ветка звонка');
+  await editor.press('Escape');
+  await page.locator('.row', { hasText: 'Ветка звонка' }).locator('.bullet').click();
+  const branch = page.locator('.minimal-branch-title');
+  await expect(branch).toHaveText('Ветка звонка');
+
+  const quick = page.getByRole('button', { name: 'Лист текущей недели' });
+  const notebook = page.getByRole('region', { name: 'Лист недели' });
+  const scroll = notebook.locator('.notebook-scroll');
+  const surface = notebook.locator('.notebook-active');
+  await quick.click();
+  await expect(notebook).toBeVisible();
+  await expect(branch).toHaveText('Ветка звонка');
+  const left = (await notebook.boundingBox())!;
+  const right = (await page.locator('.desk > .main').boundingBox())!;
+  const bar = (await page.locator('.minimal-topbar').boundingBox())!;
+  expect(left.width / (left.width + right.width)).toBeCloseTo(0.75, 2);
+  expect(left.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(left.x + left.width).toBeCloseTo(right.x, 0);
+
+  const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
+  await page.getByRole('button', { name: 'Открыть боковую панель' }).click();
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: /Неделя.*Есть лист/ })).toHaveCount(1);
+  expect((await notebook.boundingBox())!.width).toBe(left.width);
+  await page.keyboard.press('Escape');
+  await expect(sidebar).toBeHidden();
+
+  const draw = async (x: number, y: number) => {
+    const box = (await surface.boundingBox())!;
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + 85, box.y + y + 9, { steps: 9 });
+    await page.mouse.up();
+  };
+  const alphaInTopTile = () => notebook.locator('.notebook-tile').first().evaluate((el: HTMLCanvasElement) => {
+    const ctx = el.getContext('2d')!;
+    const scale = el.width / el.clientWidth;
+    const pixels = ctx.getImageData(150 * scale, 75 * scale, 100 * scale, 20 * scale).data;
+    return pixels.some((channel, index) => index % 4 === 3 && channel > 0);
+  });
+
+  await draw(155, 80);
+  await expect.poll(alphaInTopTile).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect.poll(alphaInTopTile).toBe(false);
+  await notebook.getByRole('button', { name: 'Повторить штрих' }).click();
+  await expect.poll(alphaInTopTile).toBe(true);
+
+  await notebook.getByRole('button', { name: 'Ластик штрихов' }).click();
+  const box = (await surface.boundingBox())!;
+  await page.mouse.click(box.x + 185, box.y + 83);
+  await expect.poll(alphaInTopTile).toBe(false);
+  await notebook.getByRole('button', { name: 'Отменить штрих' }).click();
+  await expect.poll(alphaInTopTile).toBe(true);
+  const marker = notebook.getByRole('button', { name: 'Маркер — задачи' });
+  await marker.click();
+  await expect(marker).toHaveAttribute('aria-pressed', 'true');
+
+  for (let i = 0; i < 3; i++) {
+    await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(i * 1024);
+    await draw(160, (await scroll.boundingBox())!.height - 24);
+  }
+  expect(await notebook.locator('.notebook-tile').count()).toBeLessThanOrEqual(4);
+  expect(await notebook.locator('.notebook-tile').first().evaluate((el) => parseInt(el.style.top, 10))).toBeGreaterThan(0);
+
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  const margin = (await surface.boundingBox())!;
+  const before = await scroll.evaluate((el) => el.scrollTop);
+  const y = before + 125;
+  await page.mouse.click(margin.x + 18, margin.y + 125);
+  const picker = page.getByRole('dialog', { name: 'Выбрать узел для портала' });
+  await picker.getByRole('textbox').fill('Замысел проекта');
+  await picker.getByRole('textbox').press('Enter');
+  const portal = notebook.getByRole('button', { name: 'Замысел проекта' });
+  await expect(portal).toBeVisible();
+  await expect(branch).toHaveText('Ветка звонка');
+  await portal.click();
+  await expect(page.getByRole('button', { name: 'Связи: 1' })).toBeVisible();
+  expect(await scroll.evaluate((el) => el.scrollTop)).toBe(before);
+
+  await page.reload();
+  await expect(notebook).toHaveCount(0);
+  await page.getByRole('button', { name: 'Связи: 1' }).click();
+  await page.getByRole('button', { name: /Лист · @w\d+/ }).click();
+  await expect(portal).toBeInViewport();
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop + el.clientHeight * 0.3)).toBeCloseTo(y, 0);
+
+  await scroll.evaluate((el) => { el.scrollTop = 0; });
+  await expect.poll(alphaInTopTile).toBe(true);
+  await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
+  await quick.click();
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(y);
+  await page.getByRole('button', { name: 'Связи: 1' }).click();
+  await page.getByRole('button', { name: /Лист · @w\d+/ }).click();
+  await expect(portal).toBeInViewport();
+  await notebook.getByRole('button', { name: 'Ластик штрихов' }).click();
+  await portal.click();
+  await expect(portal).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Связи: 1' })).toHaveCount(0);
+});
+
+test('weekly notebook follows its week through rename, trash and restore', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await page.goto('/?db=notebook-restore&empty');
+  const quick = page.getByRole('button', { name: 'Лист текущей недели' });
+  const notebook = page.getByRole('region', { name: 'Лист недели' });
+  await quick.click();
+  const paper = notebook.locator('.notebook-active');
+  await expect(paper).toBeVisible();
+  const box = (await paper.boundingBox())!;
+  await page.mouse.click(box.x + 180, box.y + 120);
+  await expect(notebook.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
+
+  const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
+  await page.getByRole('button', { name: 'Открыть боковую панель' }).click();
+  await sidebar.getByRole('button', { name: /Неделя.*Есть лист/ }).click();
+  await expect(sidebar).toBeHidden();
+  const weekButton = page.getByRole('button', { name: 'Лист этой недели', exact: true });
+  await expect(weekButton).toHaveAttribute('aria-pressed', 'true');
+  await weekButton.click();
+  await expect(notebook).toHaveCount(0);
+
+  const branch = page.locator('.minimal-branch-title');
+  await branch.click({ position: { x: 65, y: 12 } });
+  const title = page.getByRole('textbox', { name: 'Заголовок ветки' });
+  await title.fill('Переименованная неделя');
+  await title.press('Enter');
+  await quick.click();
+  await expect(notebook.locator('.notebook-title')).toHaveText('Переименованная неделя');
+
+  await page.locator('.crumbs .crumb').nth(-2).click();
+  const week = page.locator('.row .text', { hasText: 'Переименованная неделя' });
+  await week.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await expect(week).toHaveCount(0);
+  await expect(notebook).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await page.getByRole('menuitem', { name: /Корзина/ }).click();
+  const trash = page.locator('.trash');
+  await expect(trash).toContainText('Переименованная неделя');
+  await trash.getByRole('button', { name: 'Вернуть' }).first().click();
+  await expect(week).toBeVisible();
+  await quick.click();
+  await expect(notebook.locator('.notebook-title')).toHaveText('Переименованная неделя');
+  await expect.poll(() => notebook.locator('.notebook-tile').first().evaluate((tile: HTMLCanvasElement) => {
+    const scale = tile.width / tile.clientWidth;
+    return tile.getContext('2d')!.getImageData(180 * scale, 120 * scale, 1, 1).data[3];
+  })).toBeGreaterThan(0);
+
+  const reader = await page.context().newPage();
+  try {
+    await reader.goto('/?db=notebook-restore&empty');
+    await expect(reader.getByText('Документ уже открыт в другой вкладке', { exact: false })).toBeVisible();
+    await reader.getByRole('button', { name: 'Лист текущей недели' }).click();
+    const readonly = reader.getByRole('region', { name: 'Лист недели' });
+    await expect(readonly.locator('.notebook-title')).toHaveText('Переименованная неделя');
+    await expect(readonly.getByRole('button', { name: 'Перо', exact: true })).toHaveCount(0);
+  } finally {
+    await reader.close();
+  }
+});
+
+test('weekly notebook separates Pencil input from finger scrolling in a portrait viewport', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 820, height: 1050 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    await page.goto('/?db=notebook-portrait&empty');
+    await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+    const notebook = page.getByRole('region', { name: 'Лист недели' });
+    const undo = notebook.getByRole('button', { name: 'Отменить штрих' });
+    const paper = notebook.locator('.notebook-active');
+    await expect(paper).toBeVisible();
+
+    const cdp = await context.newCDPSession(page);
+    const box = (await paper.boundingBox())!;
+    const x = Math.round(box.x + 200);
+    const y = Math.round(box.y + 180);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y + 100 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => notebook.locator('.notebook-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(undo).toBeDisabled();
+
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.3 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 120, y: y + 10, button: 'left', buttons: 1, pointerType: 'pen', force: 0.8 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 120, y: y + 10, button: 'left', clickCount: 1, pointerType: 'pen' });
+    await expect(undo).toBeEnabled();
+  } finally {
+    await context.close();
+  }
+});

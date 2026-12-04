@@ -1,3 +1,5 @@
+import { NotebookIcon } from './WeeklyNotebook';
+import type { NotebookState } from './notebook-state';
 import { DocumentMenu, WriteIcon } from './Menu';
 import { NavigationIcon, Star } from './TopBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
@@ -72,6 +74,7 @@ export function Crumbs(props: {
   onToggleNav?: () => void;
   navId?: string;
   onOpenSearch?: () => void;
+  notebook?: NotebookState;
   onAttachFile?: () => void;
   onConfigureDrive?: () => void;
 }) {
@@ -186,6 +189,16 @@ export function Crumbs(props: {
           <WriteIcon />
         </button>
       </Show>
+      <Show when={props.notebook}>
+        {(notebook) => (
+          <button type="button" class="notebook-header-toggle" data-action="minimal.notebook.current"
+            aria-label="Лист текущей недели" title="Лист текущей недели" aria-pressed={notebook().currentIsOpen()}
+            disabled={!notebook().ready() || (o.readOnly && !notebook().currentHasSheet())}
+            onMouseDown={(e) => e.preventDefault()} onClick={notebook().toggleCurrent}>
+            <NotebookIcon filled={notebook().currentHasSheet()} />
+          </button>
+        )}
+      </Show>
       <Show when={props.onOpenSearch}>
         <button
           data-action="minimal.search"
@@ -238,7 +251,7 @@ function Crumb(props: { o: Outliner; id: NodeId; current: boolean }) {
  * Explicit parent-node heading above the list, showing the node's raw text
  * as-is (with tags and inline formatting) and editable on click.
  */
-export function MinimalBranchTitle(props: { o: Outliner; id: NodeId; onOpenRefs?: (req: RefPopoverRequest) => void }) {
+export function MinimalBranchTitle(props: { o: Outliner; id: NodeId; onOpenRefs?: (req: RefPopoverRequest) => void; notebook?: NotebookState }) {
   const o = props.o;
   const id = props.id;
   o.nodes.acquire(id);
@@ -292,7 +305,19 @@ export function MinimalBranchTitle(props: { o: Outliner; id: NodeId; onOpenRefs?
         </Show>
       </div>
       <Show when={props.onOpenRefs}>
-        <RefBadge o={o} id={id} inTitle onOpen={props.onOpenRefs!} />
+        <RefBadge o={o} id={id} inTitle notebook={props.notebook} onOpen={props.onOpenRefs!} />
+      </Show>
+      <Show when={props.notebook?.period(id)}>
+        {(week) => (
+          <button type="button" class="notebook-branch-toggle" data-action="minimal.notebook.week"
+            aria-label={props.notebook!.hasSheet(id) ? 'Лист этой недели' : 'Создать лист недели'}
+            title={props.notebook!.hasSheet(id) ? 'Лист этой недели' : 'Создать лист недели'}
+            aria-pressed={props.notebook!.session()?.week === id}
+            disabled={!props.notebook!.ready() || (o.readOnly && !props.notebook!.hasSheet(id))}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => props.notebook!.toggle(id, week())}>
+            <NotebookIcon filled={props.notebook!.hasSheet(id)} />
+          </button>
+        )}
       </Show>
       <button
         type="button"

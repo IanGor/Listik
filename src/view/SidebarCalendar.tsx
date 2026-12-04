@@ -1,3 +1,5 @@
+import { NotebookIcon } from './WeeklyNotebook';
+import type { NotebookState } from './notebook-state';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
 import { isoWeek } from '../model/calendar';
 import type { Outliner } from './outliner';
@@ -26,7 +28,7 @@ const writeCalOpen = (open: boolean): void => {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Improved Russian Swiss-Editorial calendar for the navigation sidebar. */
-export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate: () => void }) {
+export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate: () => void; notebook?: NotebookState }) {
   const o = props.o;
   const [today, setToday] = createSignal(new Date());
   const [month, setMonth] = createSignal(new Date(today().getFullYear(), today().getMonth(), 1));
@@ -107,7 +109,8 @@ export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate:
     const y = month().getFullYear();
     const m = month().getMonth() + 1;
     if (!o.ensureCalendarStructure(y)) return;
-    o.goToCalendarWeek(y, m, w);
+    const sheet = props.notebook?.calendarSheet({ kind: 'week', y, m, w });
+    o.goToCalendarWeek(y, m, w, sheet);
     props.onNavigate();
   };
 
@@ -183,6 +186,7 @@ export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate:
             <For each={weeks()}>
               {(week) => {
                 const w = isoWeek(week[0].getFullYear(), week[0].getMonth() + 1, week[0].getDate());
+                const hasSheet = () => !!props.notebook?.calendarSheet({ kind: 'week', y: month().getFullYear(), m: month().getMonth() + 1, w });
                 return (
                   <tr>
                     <th scope="row">
@@ -191,11 +195,14 @@ export function MinimalCalendar(props: { o: Outliner; open: boolean; onNavigate:
                         class="minimal-cal-week"
                         classList={{ 'is-active': isActiveWeek(w) }}
                         aria-current={isActiveWeek(w) ? 'page' : undefined}
-                        aria-label={`Неделя ${w}, ${monthLabel()}`}
+                        aria-label={`Неделя ${w}, ${monthLabel()}${hasSheet() ? ' · Есть лист' : ''}`}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => openWeek(w)}
                       >
                         {w}
+                        <Show when={hasSheet()}>
+                          <span class="notebook-calendar-mark" title="Есть лист"><NotebookIcon size={9} filled /></span>
+                        </Show>
                       </button>
                     </th>
                     <For each={week}>

@@ -1,3 +1,4 @@
+import type { NotebookState } from './notebook-state';
 import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 import * as cmd from '../model/commands';
 import { caretOutside, linkOver, type HighlightColor } from '../model/format';
@@ -38,6 +39,7 @@ interface RowProps {
   onHighlightContextMenu?: (req: HighlightMenuRequest) => void;
   /** Clicking the quiet `↗ N` badge opens the node's references popover. */
   onOpenRefs?: (req: RefPopoverRequest) => void;
+  notebook?: NotebookState;
   /** Pasting a file/screenshot uploads it to Google Drive and inserts `[name](url)`. */
   onAttachFiles?: (files: File[], rowId: RowKey, range: [number, number]) => void;
 }
@@ -328,7 +330,7 @@ export function Row(props: RowProps) {
         </Show>
       </div>
       <Show when={props.onOpenRefs}>
-        <RefBadge o={o} id={nid} onOpen={props.onOpenRefs!} />
+        <RefBadge o={o} id={nid} notebook={props.notebook} onOpen={props.onOpenRefs!} />
       </Show>
     </div>
   );

@@ -1,7 +1,7 @@
 import { Favorites, toggleFavorite } from '../model/favorites';
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
-  addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
+  addCalendarWeek, addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
 import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
@@ -17,6 +17,7 @@ import { insertTemplate } from '../model/templates';
 import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Persistence } from '../persist/idb';
+import type { NotebookStorage } from '../persist/notebook';
 import type { SyncStatus } from '../sync/engine';
 import { plural } from '../util/plural';
 import type { Opened, SyncHandle } from '../sync/setup';
@@ -170,6 +171,7 @@ export class Outliner {
   private erased = new Map<NodeId, string>();
   private retitled: { id: NodeId; before: string } | null = null;
   docName = '';
+  readonlyNotebooks?: NotebookStorage;
   /** Bumped to open the sync dialog. */
   readonly syncRequests: Accessor<number>;
   private setSyncRequests: Setter<number>;
@@ -848,11 +850,20 @@ export class Outliner {
     });
   }
 
+  /** Locate or scaffold a week without changing the open branch or focus. */
+  notebookWeek(p: Extract<Period, { kind: 'week' }>): NodeId | null {
+    const week = this.periodBullet(p);
+    if (week || this.readOnly || (this.syncing() && !this.synced)) return week;
+    let created: NodeId | null = null;
+    this.scaffold((ctx) => { created = addCalendarWeek(ctx, this.tags, p); });
+    return created;
+  }
+
   /** Month-owned ISO week, including weeks shared by two months. */
-  goToCalendarWeek(y: number, m: number, w: number): void {
+  goToCalendarWeek(y: number, m: number, w: number, savedWeek?: NodeId | null): void {
     if (!this.ensureCalendarStructure(y)) return;
     const p: Period = { kind: 'week', y, m, w };
-    const id = this.periodBullet(p);
+    const id = savedWeek ?? this.periodBullet(p);
     if (id === null) return this.notify(this.syncing() && !this.synced
       ? 'Неделя ещё не пришла с сервера: попробуйте через минуту'
       : `В календаре нет недели ${periodName(p)}`);

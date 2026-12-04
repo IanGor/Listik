@@ -133,6 +133,8 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(home).toBeFocused();
   await expect(home).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Лист текущей недели' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(searchBtn).toBeFocused();
   await expect(searchBtn).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('Tab');

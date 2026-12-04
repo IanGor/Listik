@@ -1,0 +1,155 @@
+import type { Period } from './calendar';
+import type { NodeId } from './types';
+
+export type WeekPeriod = Extract<Period, { kind: 'week' }>;
+export type Ink = 'pen' | 'yellow' | 'red' | 'green';
+export type InkPoint = [x: number, y: number, radius: number];
+export type Sample = { x: number; y: number; pressure: number; time: number };
+
+export interface Stroke {
+  id: string;
+  ink: Ink;
+  order: number;
+  points: InkPoint[];
+  minY: number;
+  maxY: number;
+}
+
+export interface NotebookPortal {
+  id: string;
+  target: NodeId;
+  y: number;
+}
+
+export interface NotebookSheet {
+  week: NodeId;
+  period: WeekPeriod;
+  portals: NotebookPortal[];
+}
+
+export interface NotebookBacklink extends NotebookPortal {
+  week: NodeId;
+}
+
+export const TILE_HEIGHT = 1024;
+
+export function tilesFor(top: number, bottom: number, buffer = 0): number[] {
+  const first = Math.max(0, Math.floor(top / TILE_HEIGHT) - buffer);
+  const last = Math.floor(bottom / TILE_HEIGHT) + buffer;
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+}
+
+export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, previousTime = sample.time): InkPoint {
+  const dx = sample.x - (previous?.[0] ?? sample.x);
+  const dy = sample.y - (previous?.[1] ?? sample.y);
+  const speed = Math.hypot(dx, dy) / Math.max(1, sample.time - previousTime);
+  const radius = ink === 'pen' ? (0.85 + 2.8 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  return [
+    (previous?.[0] ?? sample.x) + dx * 0.68,
+    (previous?.[1] ?? sample.y) + dy * 0.68,
+    previous ? previous[2] * 0.35 + radius * 0.65 : radius,
+  ];
+}
+
+export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number): Stroke {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [, y, radius] of points) {
+    minY = Math.min(minY, y - radius);
+    maxY = Math.max(maxY, y + radius);
+  }
+  return { id, ink, points, order, minY, maxY };
+}
+
+const distanceToSegment = (p: InkPoint, a: InkPoint, b: InkPoint): number => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) - (a[2] + t * (b[2] - a[2]));
+};
+
+export function erases(stroke: Stroke, from: InkPoint, to: InkPoint): boolean {
+  const radius = Math.max(from[2], to[2]);
+  return stroke.points.some((b, i) => {
+    const a = stroke.points[i - 1] ?? b;
+    return distanceToSegment(from, a, b) <= from[2] || distanceToSegment(to, a, b) <= to[2]
+      || distanceToSegment(a, from, to) <= a[2] || distanceToSegment(b, from, to) <= b[2]
+      || crosses(a, b, from, to, radius);
+  });
+}
+
+function crosses(a: InkPoint, b: InkPoint, c: InkPoint, d: InkPoint, radius: number): boolean {
+  if (Math.max(a[0], b[0]) + radius < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) + radius < Math.min(a[0], b[0])) return false;
+  const side = (p: InkPoint, q: InkPoint, r: InkPoint) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+export interface StrokeChange { add: Stroke[]; remove: Stroke[] }
+
+export class NotebookInk {
+  private readonly tiles = new Map<number, Set<Stroke>>();
+  private readonly strokes = new Set<Stroke>();
+  private readonly past: StrokeChange[] = [];
+  private readonly future: StrokeChange[] = [];
+  private sequence = 0;
+
+  constructor(strokes: Stroke[]) { this.apply({ add: strokes, remove: [] }); }
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+  nextOrder() { return ++this.sequence; }
+
+  get end() {
+    let end = 0;
+    for (const stroke of this.strokes) end = Math.max(end, stroke.maxY);
+    return end;
+  }
+
+  at(tile: number): Stroke[] {
+    return [...this.tiles.get(tile) ?? []].sort((a, b) => a.order - b.order);
+  }
+
+  private apply(change: StrokeChange): void {
+    for (const stroke of change.remove) {
+      this.strokes.delete(stroke);
+      for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
+        const set = this.tiles.get(tile);
+        set?.delete(stroke);
+        if (!set?.size) this.tiles.delete(tile);
+      }
+    }
+    for (const stroke of change.add) {
+      this.strokes.add(stroke);
+      this.sequence = Math.max(this.sequence, stroke.order);
+      for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
+        const set = this.tiles.get(tile) ?? new Set<Stroke>();
+        set.add(stroke);
+        this.tiles.set(tile, set);
+      }
+    }
+  }
+
+  commit(change: StrokeChange): StrokeChange | undefined {
+    if (!change.add.length && !change.remove.length) return;
+    this.apply(change);
+    this.past.push(change);
+    this.future.length = 0;
+    return change;
+  }
+
+  undo(): StrokeChange | undefined {
+    const change = this.past.pop();
+    if (!change) return;
+    const reverse = { add: change.remove, remove: change.add };
+    this.apply(reverse);
+    this.future.push(change);
+    return reverse;
+  }
+
+  redo(): StrokeChange | undefined {
+    const change = this.future.pop();
+    if (!change) return;
+    this.apply(change);
+    this.past.push(change);
+    return change;
+  }
+}

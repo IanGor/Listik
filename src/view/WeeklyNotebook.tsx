@@ -1,0 +1,360 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { nanoid } from 'nanoid';
+import { erases, inkPoint, makeStroke, NotebookInk, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Stroke, type StrokeChange } from '../model/notebook';
+import { drawInk, type InkPalette } from './notebook-draw';
+
+type Tool = Ink | 'eraser' | 'portal';
+type Gesture = {
+  id: number;
+  tool: Exclude<Tool, 'portal'>;
+  points: InkPoint[];
+  predicted: InkPoint[];
+  time: number;
+  erased: Set<Stroke>;
+};
+
+const tools: { id: Tool; title: string; path: string }[] = [
+  { id: 'pen', title: 'Перо', path: 'm4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3' },
+  { id: 'yellow', title: 'Маркер — важное', path: '' },
+  { id: 'red', title: 'Маркер — задачи', path: '' },
+  { id: 'green', title: 'Маркер — решения', path: '' },
+  { id: 'eraser', title: 'Ластик штрихов', path: 'm8 20-5-5a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H8m0-12 8 8m-3 4h8' },
+  { id: 'portal', title: 'Поставить портал на полях', path: 'M8 16l8-8m-7 0h7v7 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
+];
+
+export function NotebookIcon(props: { filled?: boolean; size?: number }) {
+  return (
+    <svg width={props.size ?? 19} height={props.size ?? 19} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="5" y="3" width="15" height="18" rx="2" fill={props.filled ? 'currentColor' : 'none'} />
+      <path d="M5 8H3m2 4H3m2 4H3" />
+      <path d="M10 8h6m-6 4h4" classList={{ 'notebook-icon-cutout': !!props.filled }} />
+    </svg>
+  );
+}
+
+interface NotebookProps {
+  title: string;
+  strokes: Stroke[];
+  portals: NotebookPortal[];
+  readOnly: boolean;
+  position: { y?: number };
+  portalTitle: (portal: NotebookPortal) => string | null;
+  onInk: (change: StrokeChange) => void;
+  onPlacePortal: (y: number) => void;
+  onFollowPortal: (portal: NotebookPortal) => void;
+  onRemovePortal: (portal: NotebookPortal) => void;
+  onClose: () => void;
+}
+
+export function WeeklyNotebook(props: NotebookProps) {
+  const ink = new NotebookInk(props.strokes);
+  const [tool, setTool] = createSignal<Tool>('pen');
+  const [revision, redrawTiles] = createSignal(0);
+  const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
+  const [size, setSize] = createSignal({ width: 0, height: 0, scale: 1 });
+  const [top, setTop] = createSignal(0);
+  const [extent, setExtent] = createSignal(0);
+  const theme = matchMedia('(prefers-color-scheme: dark)');
+  const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: theme.matches });
+  let scroller!: HTMLDivElement;
+  let overlay!: HTMLCanvasElement;
+  let probe!: HTMLDivElement;
+  let gesture: Gesture | undefined;
+  let drawingFrame = 0;
+  let scrollFrame = 0;
+  let finger: { id: number; y: number; startX: number; startY: number; time: number; speed: number; moved: boolean } | undefined;
+
+  const end = createMemo(() => {
+    revision();
+    return props.portals.reduce((max, portal) => Math.max(max, portal.y), ink.end);
+  });
+  const visibleTiles = createMemo(() => tilesFor(top(), Math.min(extent(), top() + size().height) - 1, 1)
+    .filter((tile) => tile * TILE_HEIGHT < extent()));
+  const visiblePortals = createMemo(() => {
+    const first = visibleTiles()[0];
+    const limit = (visibleTiles().at(-1)! + 1) * TILE_HEIGHT;
+    return props.portals.filter((portal) => portal.y >= first * TILE_HEIGHT && portal.y < limit);
+  });
+  const grow = (y: number) => setExtent((current) => Math.max(current, Math.ceil(y / TILE_HEIGHT) * TILE_HEIGHT));
+  const refreshScroll = () => setTop(scroller.scrollTop);
+  const scrollTo = (y: number) => {
+    scroller.scrollTop = y;
+    refreshScroll();
+  };
+  const measure = () => {
+    const height = scroller.clientHeight;
+    setSize({ width: scroller.clientWidth, height, scale: window.devicePixelRatio || 1 });
+    grow(end() + height + 160);
+  };
+  const readPalette = () => {
+    const colors = probe.children;
+    setPalette({
+      pen: getComputedStyle(colors[0]).color, yellow: getComputedStyle(colors[1]).color,
+      red: getComputedStyle(colors[2]).color, green: getComputedStyle(colors[3]).color, dark: theme.matches,
+    });
+  };
+
+  onMount(() => {
+    measure();
+    readPalette();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    theme.addEventListener('change', readPalette);
+    window.addEventListener('resize', measure);
+    onCleanup(() => {
+      observer.disconnect();
+      theme.removeEventListener('change', readPalette);
+      window.removeEventListener('resize', measure);
+      cancelAnimationFrame(scrollFrame);
+      cancelAnimationFrame(drawingFrame);
+    });
+  });
+
+  createEffect(() => {
+    const position = props.position;
+    queueMicrotask(() => {
+      if (!scroller.isConnected || position !== props.position) return;
+      scrollTo(position.y === undefined ? Math.max(0, end() - 52) : Math.max(0, position.y - scroller.clientHeight * 0.3));
+    });
+  });
+
+  function prepare(canvas: HTMLCanvasElement, height: number, y: number) {
+    const { width, scale } = size();
+    const pixelsWide = Math.ceil(width * scale);
+    const pixelsHigh = Math.ceil(height * scale);
+    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
+    ctx.setTransform(scale, 0, 0, scale, 0, -y * scale);
+    return ctx;
+  }
+
+  function Tile({ tile }: { tile: number }) {
+    let canvas!: HTMLCanvasElement;
+    const strokes = createMemo(() => {
+      revision();
+      const hidden = erased();
+      return ink.at(tile).filter((stroke) => !hidden.has(stroke));
+    }, [], { equals: (a, b) => a.length === b.length && a.every((stroke, i) => stroke === b[i]) });
+    const y = tile * TILE_HEIGHT;
+    createEffect(() => {
+      const ctx = prepare(canvas, TILE_HEIGHT, y);
+      const colors = palette();
+      const list = strokes();
+      if (ctx) for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+    });
+    onCleanup(() => { canvas.width = canvas.height = 0; });
+    return <canvas ref={canvas} class="notebook-tile" style={{ top: `${y}px`, height: `${TILE_HEIGHT}px` }} aria-hidden="true" />;
+  }
+
+  const renderActive = () => {
+    const ctx = prepare(overlay, size().height, top());
+    if (ctx && gesture && gesture.tool !== 'eraser') {
+      drawInk(ctx, [...gesture.points, ...gesture.predicted], gesture.tool, palette());
+    }
+  };
+  createEffect(renderActive);
+  const scheduleInk = () => {
+    if (drawingFrame) return;
+    drawingFrame = requestAnimationFrame(() => { drawingFrame = 0; renderActive(); });
+  };
+
+  const locate = (event: PointerEvent) => {
+    const rect = scroller.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(scroller.clientWidth, event.clientX - rect.left)),
+      y: Math.max(0, event.clientY - rect.top + scroller.scrollTop),
+      time: event.timeStamp, pressure: event.pointerType === 'pen' ? event.pressure : 0.5,
+    };
+  };
+
+  const append = (current: Gesture, event: PointerEvent, last = false) => {
+    const sample = locate(event);
+    const previous = current.points.at(-1);
+    if (current.tool === 'eraser') {
+      const point: InkPoint = [sample.x, sample.y, 7];
+      const from = previous ?? point;
+      const before = current.erased.size;
+      for (const tile of tilesFor(Math.min(from[1], point[1]) - 7, Math.max(from[1], point[1]) + 7)) {
+        for (const stroke of ink.at(tile)) if (!current.erased.has(stroke) && erases(stroke, from, point)) current.erased.add(stroke);
+      }
+      if (current.erased.size !== before) setErased(new Set(current.erased));
+      current.points[0] = point;
+    } else {
+      if (last && previous && Math.hypot(sample.x - previous[0], sample.y - previous[1]) < 0.4) return;
+      const point = inkPoint(sample, current.tool, previous, current.time);
+      if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) > 0.08) current.points.push(point);
+      if (sample.y + size().height * 0.45 > extent()) grow(sample.y + size().height + 160);
+    }
+    current.time = sample.time;
+  };
+
+  const placed = (event: PointerEvent) => {
+    const { x, y } = locate(event);
+    if (x <= scroller.clientWidth * 0.15) {
+      props.onPlacePortal(y);
+      setTool('pen');
+    }
+  };
+
+  const save = (change: StrokeChange | undefined) => {
+    if (!change) return;
+    redrawTiles((n) => n + 1);
+    props.onInk(change);
+  };
+
+  const pointerDown = (event: PointerEvent) => {
+    if (event.button !== 0 || gesture) return;
+    cancelAnimationFrame(scrollFrame);
+    if (event.pointerType === 'touch') {
+      if (finger) return;
+      overlay.setPointerCapture(event.pointerId);
+      finger = { id: event.pointerId, y: event.clientY, startX: event.clientX, startY: event.clientY, time: event.timeStamp, speed: 0, moved: false };
+      return;
+    }
+    if (props.readOnly) return;
+    finger = undefined;
+    event.preventDefault();
+    scroller.focus({ preventScroll: true });
+    const selected = tool();
+    if (selected === 'portal') return placed(event);
+    overlay.setPointerCapture(event.pointerId);
+    gesture = { id: event.pointerId, tool: selected, points: [], predicted: [], time: event.timeStamp, erased: new Set() };
+    append(gesture, event);
+    scheduleInk();
+  };
+
+  const pointerMove = (event: PointerEvent) => {
+    if (finger?.id === event.pointerId) {
+      const delta = finger.y - event.clientY;
+      if (Math.hypot(event.clientX - finger.startX, event.clientY - finger.startY) > 5) finger.moved = true;
+      if (finger.moved) scrollTo(scroller.scrollTop + delta);
+      const elapsed = event.timeStamp - finger.time;
+      finger.speed = elapsed > 0 ? delta / elapsed : finger.speed;
+      finger.y = event.clientY;
+      finger.time = event.timeStamp;
+      return;
+    }
+    const current = gesture;
+    if (current?.id !== event.pointerId) return;
+    const events = event.getCoalescedEvents?.();
+    for (const sample of events?.length ? events : [event]) append(current, sample);
+    current.predicted = [];
+    if (current.tool !== 'eraser') {
+      let previous = current.points.at(-1);
+      let time = current.time;
+      for (const predicted of event.getPredictedEvents?.() ?? []) {
+        const sample = locate(predicted);
+        previous = inkPoint(sample, current.tool, previous, time);
+        current.predicted.push(previous);
+        time = sample.time;
+      }
+    }
+    scheduleInk();
+  };
+
+  const finish = (event: PointerEvent, cancelled: boolean) => {
+    if (finger?.id === event.pointerId) {
+      const touch = finger;
+      finger = undefined;
+      if (cancelled) return;
+      if (!touch.moved && tool() === 'portal' && !props.readOnly) return placed(event);
+      let delta = event.timeStamp - touch.time < 80 ? Math.max(-55, Math.min(55, touch.speed * 16)) : 0;
+      const coast = () => {
+        if (Math.abs(delta) < 0.6) return;
+        const before = scroller.scrollTop;
+        scrollTo(before + delta);
+        delta *= 0.9;
+        if (before !== scroller.scrollTop) scrollFrame = requestAnimationFrame(coast);
+      };
+      scrollFrame = requestAnimationFrame(coast);
+      return;
+    }
+    const current = gesture;
+    if (current?.id !== event.pointerId) return;
+    if (!cancelled) append(current, event, true);
+    gesture = undefined;
+    if (!cancelled) {
+      save(ink.commit(current.tool === 'eraser'
+        ? { add: [], remove: [...current.erased] }
+        : { add: [makeStroke(nanoid(), current.tool, current.points, ink.nextOrder())], remove: [] }));
+    }
+    setErased(new Set<Stroke>());
+    renderActive();
+  };
+
+  const history = (redo: boolean) => {
+    if (!props.readOnly && !gesture) save(redo ? ink.redo() : ink.undo());
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || !['KeyZ', 'KeyY'].includes(event.code)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    history(event.shiftKey || event.code === 'KeyY');
+  };
+
+  const action = (label: string, path: string, run: () => void, disabled?: () => boolean) => (
+    <button type="button" aria-label={label} title={label} onClick={run} disabled={disabled?.()}>
+      <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
+    </button>
+  );
+
+  return (
+    <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
+      <div class="notebook-toolbar" role="group" aria-label="Инструменты листа">
+        <span class="notebook-title" title={props.title}>{props.title}</span>
+        <Show when={!props.readOnly}>
+          <div class="notebook-tools">
+            <For each={tools}>{(item) =>
+              <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
+                <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={item.path} /></svg>
+                </Show>
+              </button>
+            }</For>
+            {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
+            {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
+          </div>
+        </Show>
+        {action('Закрыть лист', 'm6 6 12 12M18 6 6 18', props.onClose)}
+      </div>
+      <div ref={probe} class="notebook-colors" aria-hidden="true"><i /><i /><i /><i /></div>
+      <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа" onScroll={refreshScroll}>
+        <div class="notebook-paper" style={{ height: `${extent()}px` }}>
+          <For each={visibleTiles()}>{(tile) => <Tile tile={tile} />}</For>
+          <canvas ref={overlay} class="notebook-active"
+            classList={{ 'marker-light': tool() !== 'pen' && !palette().dark, 'place-portal': tool() === 'portal' }}
+            style={{ top: `${top()}px`, height: `${size().height}px` }}
+            aria-hidden="true" onPointerDown={pointerDown} onPointerMove={pointerMove}
+            onPointerUp={(e) => finish(e, false)} onPointerCancel={(e) => finish(e, true)}
+            onLostPointerCapture={(e) => finish(e, true)} />
+          <div class="notebook-portals" aria-label="Порталы листа">
+            <For each={visiblePortals()}>{(portal) => {
+              const title = () => props.portalTitle(portal);
+              return (
+                <div class="notebook-portal" style={{ top: `${portal.y}px` }}>
+                  <Show when={title()}>
+                    <button class="notebook-portal-link" type="button" title={title()!}
+                      onClick={() => tool() === 'eraser' && !props.readOnly ? props.onRemovePortal(portal) : props.onFollowPortal(portal)}
+                      onContextMenu={(e) => { if (!props.readOnly) { e.preventDefault(); e.currentTarget.nextElementSibling?.querySelector('button')?.focus(); } }}>
+                      <span aria-hidden="true">↗</span><span>{title()}</span>
+                    </button>
+                  </Show>
+                  <Show when={!props.readOnly}>
+                    <span class="notebook-portal-delete" classList={{ visible: !title() }}>
+                      <button type="button" aria-label="Удалить портал" title="Удалить портал" onClick={() => props.onRemovePortal(portal)}>×</button>
+                    </span>
+                  </Show>
+                </div>
+              );
+            }}</For>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

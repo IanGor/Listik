@@ -46,3 +46,23 @@ test('the new interface preserves edits offline and follows the system appearanc
   await page.getByRole('button', { name: 'Меню документа' }).click();
   await expect(page.getByRole('menu').getByText(`Версия ${pkg.version}`, { exact: true })).toBeVisible();
 });
+
+test('the installed build can reopen and write in the weekly notebook offline', async ({ page, context }) => {
+  await page.goto('/?db=production-notebook&empty');
+  const quick = page.getByRole('button', { name: 'Лист текущей недели' });
+  await quick.click();
+  await expect(page.getByRole('region', { name: 'Лист недели' })).toBeVisible();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+
+  await quick.click();
+  const notebook = page.getByRole('region', { name: 'Лист недели' });
+  const surface = notebook.locator('.notebook-active');
+  await expect(surface).toBeVisible();
+  const box = (await surface.boundingBox())!;
+  await page.mouse.click(box.x + 160, box.y + 80);
+  await expect(notebook.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
+});

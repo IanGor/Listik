@@ -1,3 +1,5 @@
+import { WeeklyNotebook } from './WeeklyNotebook';
+import { notebookState } from './notebook-state';
 import { watchWindowControls } from './window-controls';
 import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
@@ -55,11 +57,15 @@ export function Outline(props: { o: Outliner }) {
   const navigationId = 'document-navigation';
   onCleanup(watchWindowControls());
   const navMedia = matchMedia('(max-width: 1023px)');
-  const [minimalOverlay, setMinimalOverlay] = createSignal(navMedia.matches);
+  const [narrowNav, setNarrowNav] = createSignal(navMedia.matches);
   const [minimalNavOpen, setMinimalNavOpen] = createSignal(!navMedia.matches && readMinimalNavPref());
+  const notebook = notebookState(o, () => setMinimalNavOpen(false), () => {
+    if (!narrowNav()) setMinimalNavOpen(readMinimalNavPref());
+  });
+  const minimalOverlay = () => narrowNav() || !!notebook.session();
   const onNavMedia = (e: MediaQueryListEvent) => {
-    setMinimalOverlay(e.matches);
-    setMinimalNavOpen(e.matches ? false : readMinimalNavPref());
+    setNarrowNav(e.matches);
+    setMinimalNavOpen(minimalOverlay() ? false : readMinimalNavPref());
   };
   navMedia.addEventListener('change', onNavMedia);
   onCleanup(() => navMedia.removeEventListener('change', onNavMedia));
@@ -73,6 +79,9 @@ export function Outline(props: { o: Outliner }) {
 
   const [omnibox, setOmnibox] = createSignal<OmniboxRequest | null>(null);
   const openOmnibox = (query = '') => setOmnibox({ scope: o.zoom(), query });
+  const placePortal = (week: string, y: number) => setOmnibox({
+    scope: null, query: '', onPickNode: (id) => notebook.addPortal(week, y, id),
+  });
   const [refPop, setRefPop] = createSignal<RefPopoverRequest | null>(null);
   const [fileDrop, setFileDrop] = createSignal(false);
   const [driveConfigOpen, setDriveConfigOpen] = createSignal(false);
@@ -325,7 +334,8 @@ export function Outline(props: { o: Outliner }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const target = e.target as HTMLElement;
-      if (o.selection() && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyC' &&
+      const onNotebook = target instanceof Element && !!target.closest('.weekly-notebook');
+      if (!onNotebook && o.selection() && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyC' &&
           !target.closest('input, textarea, .menu') &&
           !(target.closest('[contenteditable]') && !getSelection()?.isCollapsed)) {
         e.preventDefault();
@@ -343,6 +353,7 @@ export function Outline(props: { o: Outliner }) {
         openOmnibox(o.query());
         return;
       }
+      if (onNotebook) return;
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyM' && !o.readOnly) {
         const selected = [...o.selectedSet()];
         const f = o.focus();
@@ -538,13 +549,31 @@ export function Outline(props: { o: Outliner }) {
           onToggleNav={toggleMinimalNav}
           navId={navigationId}
           onOpenSearch={() => openOmnibox(o.query())}
+          notebook={notebook}
           onAttachFile={() => void attachFromPicker()}
           onConfigureDrive={openDriveConfig}
         />
       </header>
-      <div class="workspace">
-        <MinimalSidebar o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
+      <div class="workspace" classList={{ 'with-notebook': !!notebook.session() }}>
+        <MinimalSidebar notebook={notebook} o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         <div class="desk">
+          <Show when={notebook.session()} keyed>
+            {(sheet) => (
+              <WeeklyNotebook
+                title={notebook.title(sheet.week)}
+                strokes={sheet.strokes}
+                portals={notebook.portals(sheet.week)}
+                readOnly={o.readOnly}
+                position={notebook.position()}
+                portalTitle={notebook.portalTitle}
+                onInk={(change) => notebook.saveInk(sheet.week, change)}
+                onPlacePortal={(y) => placePortal(sheet.week, y)}
+                onFollowPortal={notebook.followPortal}
+                onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
+                onClose={notebook.close}
+              />
+            )}
+          </Show>
           <div class="main">
             <div ref={scroller} class="scroller" classList={{ 'file-drop': fileDrop() }}
               role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
@@ -583,7 +612,7 @@ export function Outline(props: { o: Outliner }) {
                 <Show when={hasHead()}>
                   <div ref={observeHead} class="zoomhead minimal-zoomhead">
                     <Show when={o.zoom()} keyed>
-                      {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} />}
+                      {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} notebook={notebook} />}
                     </Show>
                     <Show when={o.filter()}>
                       {(f) => (
@@ -616,7 +645,7 @@ export function Outline(props: { o: Outliner }) {
                 </Show>
                 <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                   <For each={ids()}>
-                    {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} onHighlightContextMenu={setHlMenu} onOpenRefs={setRefPop} onAttachFiles={(files, rowId, range) => void attachFiles(files, rowId, range)} />}
+                    {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} onHighlightContextMenu={setHlMenu} onOpenRefs={setRefPop} notebook={notebook} onAttachFiles={(files, rowId, range) => void attachFiles(files, rowId, range)} />}
                   </For>
                 </div>
                 <Show when={!o.readOnly && !o.filter()}>
@@ -675,7 +704,7 @@ export function Outline(props: { o: Outliner }) {
       <SelectionBar o={o} />
       <Suggest o={o} />
       <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
-      <RefPopover o={o} request={refPop()} onClose={() => setRefPop(null)} />
+      <RefPopover o={o} notebook={notebook} request={refPop()} onClose={() => setRefPop(null)} />
       <Show when={driveConfigOpen()}>
         <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDriveConfigOpen(false); }}>
           <form
