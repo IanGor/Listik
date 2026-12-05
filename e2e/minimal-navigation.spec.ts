@@ -511,6 +511,10 @@ test('notebook strokes cannot extend a native selection into the tree or header'
   await page.getByRole('button', { name: 'Лист текущей недели' }).click();
   const paper = page.locator('.notebook-active');
   await expect(paper).toBeVisible();
+  const header = page.locator('.minimal-topbar');
+  const selectionStyle = (el: HTMLElement) => getComputedStyle(el).userSelect;
+  const startTouch = (el: HTMLElement) => el.dispatchEvent(new TouchEvent('touchstart', { cancelable: true, bubbles: true }));
+  expect(await row.evaluate(startTouch)).toBe(true);
   const selectRow = () => row.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -531,7 +535,8 @@ test('notebook strokes cannot extend a native selection into the tree or header'
     await page.mouse.down();
   }
   await expect.poll(nativeSelection).toBe('');
-  const header = page.locator('.minimal-topbar');
+  expect(await row.evaluate(selectionStyle)).toBe('none');
+  expect(await header.evaluate(selectionStyle)).toBe('none');
   const beginSelection = (el: HTMLElement) => el.dispatchEvent(new Event('selectstart', { cancelable: true, bubbles: true }));
   expect(await header.evaluate(beginSelection)).toBe(false);
   expect(await row.evaluate(beginSelection)).toBe(false);
@@ -549,10 +554,15 @@ test('notebook strokes cannot extend a native selection into the tree or header'
   }
   await expect(page.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
   await expect(page.locator('.row.selected')).toHaveCount(0);
-  expect(await row.evaluate(beginSelection)).toBe(true);
+  expect(await row.evaluate(beginSelection)).toBe(false);
+  expect(await row.evaluate(selectionStyle)).toBe('none');
   await row.click();
+  expect(await editor.evaluate(beginSelection)).toBe(true);
+  expect(await editor.evaluate(selectionStyle)).not.toBe('none');
   await editor.press('Control+a');
   expect(await nativeSelection()).toBe('Текст для выделения');
+  expect(await paper.evaluate(startTouch)).toBe(false);
+  expect(await row.evaluate(selectionStyle)).toBe('none');
 });
 
 test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil draw', async ({ browser, baseURL }) => {

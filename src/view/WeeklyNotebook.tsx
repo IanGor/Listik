@@ -149,17 +149,46 @@ export function WeeklyNotebook(props: NotebookProps) {
     observer.observe(scroller);
     theme.addEventListener('change', readPalette);
     window.addEventListener('resize', measure);
-    // A native selection can start outside the canvas while a pointer is captured.
-    const stopSelection = (event: Event) => { if (surfaceInUse()) event.preventDefault(); };
+    const outline = scroller.closest('.minimal-outline')!;
+    const lockClass = 'notebook-contact';
+    const unlock = () => outline.classList.remove(lockClass);
+    const isOnPaper = (event: Event) => event.target instanceof Node && scroller.contains(event.target);
+    // Keep WebKit from starting a selection during a stroke or its trailing native events.
+    // A fresh gesture in the tree restores text selection before its default action.
+    const onContact = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      if (isOnPaper(event)) outline.classList.add(lockClass);
+      else if (!surfaceInUse()) unlock();
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      outline.classList.add(lockClass);
+      event.preventDefault();
+      clearSelection();
+    };
+    const onKeyStart = (event: KeyboardEvent) => {
+      if (!isOnPaper(event) && !surfaceInUse()) unlock();
+    };
+    const stopSelection = (event: Event) => {
+      const target = event.target;
+      if (surfaceInUse() || (outline.classList.contains(lockClass) && target instanceof Element
+        && outline.contains(target) && target.closest('.minimal-topbar, .desk > .main'))) event.preventDefault();
+    };
     const discardSelection = () => { if (surfaceInUse()) clearSelection(); };
+    document.addEventListener('pointerdown', onContact, true);
+    document.addEventListener('keydown', onKeyStart, true);
+    scroller.addEventListener('touchstart', onTouchStart, { passive: false });
     document.addEventListener('selectstart', stopSelection, true);
     document.addEventListener('selectionchange', discardSelection);
     onCleanup(() => {
       observer.disconnect();
       theme.removeEventListener('change', readPalette);
       window.removeEventListener('resize', measure);
+      document.removeEventListener('pointerdown', onContact, true);
+      document.removeEventListener('keydown', onKeyStart, true);
+      scroller.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('selectstart', stopSelection, true);
       document.removeEventListener('selectionchange', discardSelection);
+      unlock();
       cancelAnimationFrame(drawingFrame);
       stopMomentum();
     });
