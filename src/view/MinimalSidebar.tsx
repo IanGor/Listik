@@ -65,7 +65,7 @@ export function MinimalSidebar(props: {
   return (
     <>
       <Show when={props.overlay() && props.open()}>
-        <div class="minimal-nav-backdrop" aria-hidden="true" onClick={() => props.onClose()} />
+        <div class="minimal-nav-backdrop" aria-hidden="true" on:click={() => props.onClose()} />
       </Show>
       <aside
         id={props.navId}

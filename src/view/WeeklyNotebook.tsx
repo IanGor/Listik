@@ -39,7 +39,8 @@ export function NotebookIcon(props: { filled?: boolean; size?: number }) {
 
 interface NotebookProps {
   title: string;
-  strokes: Stroke[];
+  ink: NotebookInk;
+  inkRevision: number;
   portals: NotebookPortal[];
   readOnly: boolean;
   position: { y?: number };
@@ -52,7 +53,7 @@ interface NotebookProps {
 }
 
 export function WeeklyNotebook(props: NotebookProps) {
-  const ink = new NotebookInk(props.strokes);
+  const ink = props.ink;
   const [tool, setTool] = createSignal<Tool>('pen');
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
@@ -63,6 +64,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: theme.matches });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
+  let margin!: HTMLDivElement;
   let probe!: HTMLDivElement;
   let gesture: Gesture | undefined;
   let drawingFrame = 0;
@@ -73,8 +75,15 @@ export function WeeklyNotebook(props: NotebookProps) {
   let touchTop = 0;
   let momentumFrame = 0;
 
+  const surfaceInUse = () => penId !== undefined || !!gesture || touch.active;
+  const clearSelection = () => {
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) selection.removeAllRanges();
+  };
+
   const end = createMemo(() => {
     revision();
+    props.inkRevision;
     return props.portals.reduce((max, portal) => Math.max(max, portal.y), ink.end);
   });
   const visibleTiles = createMemo(() => tilesFor(top(), Math.min(extent(), top() + size().height) - 1, 1)
@@ -88,6 +97,10 @@ export function WeeklyNotebook(props: NotebookProps) {
   createEffect(() => {
     const last = props.portals.at(-1);
     if (last) grow(last.y + 20);
+  });
+  createEffect(() => {
+    props.inkRevision;
+    grow(ink.end + size().height + 160);
   });
   const refreshScroll = () => setTop(scroller.scrollTop);
   const scrollTo = (y: number) => {
@@ -136,10 +149,17 @@ export function WeeklyNotebook(props: NotebookProps) {
     observer.observe(scroller);
     theme.addEventListener('change', readPalette);
     window.addEventListener('resize', measure);
+    // A native selection can start outside the canvas while a pointer is captured.
+    const stopSelection = (event: Event) => { if (surfaceInUse()) event.preventDefault(); };
+    const discardSelection = () => { if (surfaceInUse()) clearSelection(); };
+    document.addEventListener('selectstart', stopSelection, true);
+    document.addEventListener('selectionchange', discardSelection);
     onCleanup(() => {
       observer.disconnect();
       theme.removeEventListener('change', readPalette);
       window.removeEventListener('resize', measure);
+      document.removeEventListener('selectstart', stopSelection, true);
+      document.removeEventListener('selectionchange', discardSelection);
       cancelAnimationFrame(drawingFrame);
       stopMomentum();
     });
@@ -172,6 +192,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     let canvas!: HTMLCanvasElement;
     const strokes = createMemo(() => {
       revision();
+      props.inkRevision;
       const hidden = erased();
       return ink.at(tile).filter((stroke) => !hidden.has(stroke));
     }, [], { equals: (a, b) => a.length === b.length && a.every((stroke, i) => stroke === b[i]) });
@@ -230,7 +251,7 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   const placed = (event: PointerEvent) => {
     const { x, y } = locate(event);
-    if (x <= scroller.clientWidth * 0.15) {
+    if (x <= margin.clientWidth) {
       props.onPlacePortal(y);
       setTool('pen');
     }
@@ -254,6 +275,7 @@ export function WeeklyNotebook(props: NotebookProps) {
       return;
     }
     event.preventDefault();
+    clearSelection();
     // Capture on the scroller so a drag across a portal cannot become a native button click.
     scroller.setPointerCapture(event.pointerId);
     touchButton = (event.target as Element).closest('button');
@@ -281,14 +303,15 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   const pointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || event.pointerType === 'touch') return;
+    event.preventDefault();
     if (gesture) return;
     if (event.pointerType === 'pen') {
       penId = event.pointerId;
       overlay.setPointerCapture(event.pointerId);
     }
-    if (props.readOnly) return;
-    event.preventDefault();
     scroller.focus({ preventScroll: true });
+    clearSelection();
+    if (props.readOnly) return;
     const selected = tool();
     if (selected === 'portal') return placed(event);
     if (event.pointerType !== 'pen') overlay.setPointerCapture(event.pointerId);
@@ -381,10 +404,10 @@ export function WeeklyNotebook(props: NotebookProps) {
           <canvas ref={overlay} class="notebook-active"
             classList={{ 'marker-light': tool() !== 'pen' && !palette().dark, 'place-portal': tool() === 'portal' }}
             style={{ top: `${top()}px`, height: `${size().height}px` }}
-            aria-hidden="true" onPointerDown={pointerDown} onPointerMove={pointerMove}
+            aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} onPointerMove={pointerMove}
             onPointerUp={(e) => finish(e, false)} onPointerCancel={(e) => finish(e, true)}
             onLostPointerCapture={(e) => finish(e, true)} />
-          <div class="notebook-portals" aria-label="Порталы листа">
+          <div ref={margin} class="notebook-portals" aria-label="Порталы листа">
             <For each={visiblePortals()}>{(portal) => {
               const title = () => props.portalTitle(portal);
               return (

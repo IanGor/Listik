@@ -23,6 +23,8 @@
  *   GET    events             stream: "head: N" lines on connect and on every append
  *   PUT    snapshot           X-Seq: the sequence it covers; body: the encrypted snapshot
  *   GET    snapshot           the latest, X-Seq in the header
+ *   GET    notebooks          list notebook revisions and sizes
+ *   GET/PUT/DELETE notebooks/:weekId   encrypted weekly sheet, with ETag preconditions
  *   DELETE                    remove the document (only with LISTIK_ALLOW_DELETE=1)
  */
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -224,7 +226,7 @@ class Document {
         throw e;
       }
       this.ops.set(seq, { body, t });
-      for (const w of this.watchers) w(seq);
+      for (const w of this.watchers) w(`head: ${seq}`);
       return seq;
     });
   }
@@ -283,7 +285,7 @@ class Document {
     await rm(this.dir, { recursive: true, force: true });
     this.meta = null;
     this.ops.clear();
-    for (const w of this.watchers) w(-1);
+    for (const w of this.watchers) w('gone');
   }
 }
 
@@ -337,8 +339,8 @@ function cors(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Seq');
-    res.setHeader('Access-Control-Expose-Headers', 'X-Seq, X-Head');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Seq, If-Match, If-None-Match');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Seq, X-Head, ETag');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
 }
@@ -375,7 +377,7 @@ async function handle(req, res) {
     return res.end();
   }
   if (url.pathname === '/health') return json(res, 200, { ok: true });
-  const m = /^\/docs\/([^/]+)(?:\/(keyslot|ops|events|snapshot))?$/.exec(url.pathname);
+  const m = /^\/docs\/([^/]+)(?:\/(keyslot|ops|events|snapshot|notebooks(?:\/[A-Za-z0-9_.~-]{1,256})?))?$/.exec(url.pathname);
   if (!m || !ID.test(m[1])) throw new HttpError(404, 'not found');
   const [, id, part] = m;
   const address = addressOf(req);
@@ -447,6 +449,54 @@ async function handleDocument(req, res, url, doc, part, address) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     return res.end(bytes);
   }
+  if (part === 'notebooks' && req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
+    return json(res, 200, { notebooks: Object.values(doc.meta.notebooks ?? {}) });
+  }
+  if (part?.startsWith('notebooks/') && ['GET', 'PUT', 'DELETE'].includes(req.method)) {
+    const weekId = part.slice('notebooks/'.length);
+    const bytes = req.method === 'PUT' ? await readBody(req, MAX_SNAPSHOT) : null;
+    return doc.serial(async () => {
+      if (!doc.authorized(token(req))) refuse(401, 'unauthorized');
+      const notebooks = Object.assign(Object.create(null), doc.meta.notebooks);
+      const previous = notebooks[weekId];
+      // Only generated UUIDs are used as filenames. The metadata rename commits the revision.
+      const filename = (entry) => join(doc.dir, `notebook-${entry.etag.slice(1, -1)}.bin`);
+      if (req.method === 'GET') {
+        if (!previous) throw new HttpError(404, 'no notebook');
+        if (req.headers['if-none-match'] === previous.etag) {
+          res.writeHead(304, { ETag: previous.etag, 'Cache-Control': 'no-store' });
+          return res.end();
+        }
+        const body = await readFile(filename(previous));
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', ETag: previous.etag, 'Cache-Control': 'no-store' });
+        return res.end(body);
+      }
+      if ((req.headers['if-match'] !== undefined && req.headers['if-match'] !== previous?.etag)
+          || (req.headers['if-none-match'] === '*' && previous)) throw new HttpError(412, 'notebook changed');
+      let entry;
+      if (bytes) {
+        entry = { weekId, etag: `"${randomUUID()}"`, updatedAt: Date.now(), bytes: bytes.length };
+        await writeAtomic(filename(entry), bytes);
+        notebooks[weekId] = entry;
+      } else {
+        if (!previous) throw new HttpError(404, 'no notebook');
+        delete notebooks[weekId];
+      }
+      const meta = { ...doc.meta, notebooks };
+      try {
+        await doc.saveMeta(meta);
+      } catch (e) {
+        if (entry) await rm(filename(entry), { force: true }).catch(() => {});
+        throw e;
+      }
+      doc.meta = meta;
+      if (previous) await rm(filename(previous), { force: true }).catch(() => {});
+      for (const watcher of doc.watchers) watcher(`notebook: ${weekId}`);
+      if (entry) res.setHeader('ETag', entry.etag);
+      return json(res, 200, entry ?? { deleted: true });
+    });
+  }
   if (part === 'ops' && req.method === 'GET') {
     const after = Number(url.searchParams.get('after') ?? 0);
     const limit = Math.min(PAGE, Number(url.searchParams.get('limit') ?? PAGE));
@@ -464,7 +514,7 @@ async function handleDocument(req, res, url, doc, part, address) {
   if (part === 'events' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
     res.write(`head: ${doc.meta.head}\n`);
-    const watcher = (seq) => res.write(seq < 0 ? 'gone\n' : `head: ${seq}\n`);
+    const watcher = (line) => res.write(`${line}\n`);
     doc.watchers.add(watcher);
     const beat = setInterval(() => res.write('\n'), 25_000);
     req.on('close', () => {

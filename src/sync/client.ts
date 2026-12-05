@@ -28,6 +28,13 @@ export class HttpError extends Error {
   }
 }
 
+export interface NotebookRemote {
+  weekId: string;
+  etag: string;
+  updatedAt: number;
+  bytes: number;
+}
+
 /** The sync server's API for one document (server/index.js). */
 export interface Transport {
   getKeyslot(): Promise<Keyslot>;
@@ -39,7 +46,10 @@ export interface Transport {
   getSnapshot(): Promise<{ seq: number; head: number; bytes: Uint8Array } | null>;
   putSnapshot(seq: number, bytes: Uint8Array): Promise<void>;
   /** Streams the server's head until `signal` aborts or the connection drops. */
-  events(onHead: (head: number) => void, signal: AbortSignal): Promise<void>;
+  events(onHead: (head: number) => void, signal: AbortSignal, onNotebook?: (week: string) => void): Promise<void>;
+  listNotebooks(): Promise<NotebookRemote[]>;
+  getNotebook(week: string, etag?: string | null): Promise<{ etag: string; bytes: Uint8Array } | null | 'unchanged'>;
+  putNotebook(week: string, etag: string | null, bytes: Uint8Array): Promise<NotebookRemote | null>;
   delete(): Promise<void>;
 }
 
@@ -108,7 +118,31 @@ export function httpTransport(server: string, docId: string, token: string, fetc
     async putSnapshot(seq, bytes) {
       await call('/snapshot', { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'X-Seq': String(seq) }, body: bytes as BodyInit });
     },
-    async events(onHead, signal) {
+    async listNotebooks() {
+      return ((await (await call('/notebooks')).json()) as { notebooks: NotebookRemote[] }).notebooks;
+    },
+    async getNotebook(week, cached) {
+      const res = await call(`/notebooks/${encodeURIComponent(week)}`, {
+        headers: cached ? { 'If-None-Match': cached } : {},
+      }, [304, 404]);
+      if (res.status === 304) return 'unchanged';
+      if (res.status === 404) return null;
+      const etag = res.headers.get('ETag');
+      if (!etag) throw new Error('Missing notebook ETag');
+      return { etag, bytes: new Uint8Array(await res.arrayBuffer()) };
+    },
+    async putNotebook(week, etag, bytes) {
+      const res = await call(`/notebooks/${encodeURIComponent(week)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          ...(etag === null ? { 'If-None-Match': '*' } : { 'If-Match': etag }),
+        },
+        body: bytes as BodyInit,
+      }, [412]);
+      return res.status === 412 ? null : res.json() as Promise<NotebookRemote>;
+    },
+    async events(onHead, signal, onNotebook) {
       const res = await fetchFn(`${base}/events`, { headers: auth, signal });
       if (!res.ok || !res.body) throw new HttpError(res.status, `events: ${res.status}`);
       const reader = res.body.getReader();
@@ -123,6 +157,8 @@ export function httpTransport(server: string, docId: string, token: string, fetc
         for (const line of lines) {
           const m = /^head: (\d+)$/.exec(line);
           if (m) onHead(Number(m[1]));
+          const notebook = /^notebook: (\S+)$/.exec(line);
+          if (notebook) onNotebook?.(notebook[1]);
         }
       }
     },

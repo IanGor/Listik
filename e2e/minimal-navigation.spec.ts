@@ -240,11 +240,11 @@ test('weekly notebook keeps 75/25 navigation, ink and a bidirectional portal acr
   await quick.click();
   await expect(notebook).toBeVisible();
   await expect(branch).toHaveText('Ветка звонка');
-  const left = (await notebook.boundingBox())!;
-  const right = (await page.locator('.desk > .main').boundingBox())!;
+  const right = (await notebook.boundingBox())!;
+  const left = (await page.locator('.desk > .main').boundingBox())!;
   const bar = (await page.locator('.minimal-topbar').boundingBox())!;
-  expect(left.width / (left.width + right.width)).toBeCloseTo(0.75, 2);
-  expect(left.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(right.width / (left.width + right.width)).toBeCloseTo(0.75, 2);
+  expect(right.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   expect(left.x + left.width).toBeCloseTo(right.x, 0);
 
   const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
@@ -253,7 +253,7 @@ test('weekly notebook keeps 75/25 navigation, ink and a bidirectional portal acr
   const markedWeek = sidebar.getByRole('button', { name: /Неделя.*Есть лист/ });
   await expect(markedWeek).toHaveCount(1);
   expect(await markedWeek.evaluate(el => getComputedStyle(el, '::after').width)).toBe('3.5px');
-  expect((await notebook.boundingBox())!.width).toBe(left.width);
+  expect((await notebook.boundingBox())!.width).toBe(right.width);
   await page.keyboard.press('Escape');
   await expect(sidebar).toBeHidden();
 
@@ -412,31 +412,147 @@ test('weekly notebook follows its week through rename, trash and restore', async
   }
 });
 
-test('weekly notebook keeps tree fold controls inside its right column on iPad', async ({ browser, baseURL }) => {
+test('weekly notebook lays out the tree above or to the left on iPad', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 820, height: 1050 }, hasTouch: true, isMobile: true });
   try {
     const page = await context.newPage();
-    await page.goto('/?db=notebook-tree-gutter');
+    await page.goto('/?db=notebook-tree-gutter&empty');
+    await page.locator('.row .text').click();
+    const editor = page.locator('.row .text[contenteditable]');
+    await editor.evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', ['План', '  Идея', ...Array.from({ length: 36 }, (_, i) => `Пункт ${i + 1}`)].join('\n'));
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Лист текущей недели' }).click();
     const notebook = page.getByRole('region', { name: 'Лист недели' });
     const tree = page.locator('.desk > .main');
-    const fold = tree.locator('.row[data-depth="0"] .toggle').first();
+    const treeScroll = tree.locator('.scroller');
+    const fold = tree.locator('.row[data-depth="0"]', { hasText: 'План' }).locator('.toggle');
+    const surface = notebook.locator('.notebook-active');
+    const topbar = page.locator('.minimal-topbar');
+    const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
+    const picker = page.getByRole('dialog', { name: 'Выбрать узел для портала' });
     await expect(fold).toBeVisible();
 
     for (const viewport of [{ width: 820, height: 1050 }, { width: 1050, height: 820 }]) {
       await page.setViewportSize(viewport);
+      await treeScroll.evaluate((el) => { el.scrollTop = 0; });
       const sheetBox = (await notebook.boundingBox())!;
       const treeBox = (await tree.boundingBox())!;
+      const bar = (await topbar.boundingBox())!;
       const foldBox = (await fold.boundingBox())!;
-      expect(sheetBox.width / (sheetBox.width + treeBox.width)).toBeCloseTo(0.75, 2);
+      expect(treeBox.y).toBeCloseTo(bar.y + bar.height, 0);
+      if (viewport.height > viewport.width) {
+        expect(treeBox.y + treeBox.height).toBeCloseTo(sheetBox.y, 0);
+        expect(treeBox.width).toBe(sheetBox.width);
+        expect(sheetBox.height / (sheetBox.height + treeBox.height)).toBeCloseTo(0.75, 2);
+      } else {
+        expect(treeBox.x + treeBox.width).toBeCloseTo(sheetBox.x, 0);
+        expect(treeBox.height).toBe(sheetBox.height);
+        expect(sheetBox.width / (sheetBox.width + treeBox.width)).toBeCloseTo(0.75, 2);
+      }
       expect(foldBox.x).toBeGreaterThanOrEqual(treeBox.x);
       const expanded = await fold.getAttribute('aria-expanded');
       await fold.tap({ position: { x: 2, y: foldBox.height / 2 } });
       await expect(fold).toHaveAttribute('aria-expanded', expanded === 'true' ? 'false' : 'true');
+
+      const sheetScroll = notebook.locator('.notebook-scroll');
+      const sheetTop = () => sheetScroll.evaluate((el) => el.scrollTop);
+      const before = await sheetTop();
+      await treeScroll.evaluate((el) => { el.scrollBy(0, 340); });
+      await expect.poll(() => treeScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await sheetTop()).toBe(before);
+
+      await page.getByRole('button', { name: 'Открыть боковую панель' }).tap();
+      await expect(sidebar).toBeVisible();
+      const backdrop = page.locator('.minimal-nav-backdrop');
+      await expect(backdrop).toBeVisible();
+      expect(await surface.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.right - 5, box.top + 10)?.classList.contains('minimal-nav-backdrop');
+      })).toBe(true);
+      await page.touchscreen.tap(sheetBox.x + sheetBox.width - 15, sheetBox.y + 75);
+      await expect(sidebar).toBeHidden();
+
+      const place = notebook.getByRole('button', { name: 'Поставить портал на полях' });
+      await place.tap();
+      await expect(place).toHaveAttribute('aria-pressed', 'true');
+      const paper = (await surface.boundingBox())!;
+      expect(await surface.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.x + 18, box.y + 55) === el;
+      })).toBe(true);
+      await page.mouse.click(paper.x + 18, paper.y + 55);
+      await picker.getByRole('textbox').fill('План');
+      await picker.getByRole('textbox').press('Enter');
+      const portal = notebook.getByRole('button', { name: 'План' });
+      await expect(portal).toBeInViewport();
+      await portal.click();
+      await expect(page.locator('.minimal-branch-title')).toHaveText('План');
+      await notebook.getByRole('button', { name: 'Удалить портал' }).click();
+      await expect(portal).toHaveCount(0);
+      await page.getByRole('button', { name: 'Главная' }).tap();
     }
   } finally {
     await context.close();
   }
+});
+
+test('notebook strokes cannot extend a native selection into the tree or header', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 820, height: 1050 });
+  await page.goto('/?db=notebook-pencil-selection&empty');
+  const row = page.locator('.row .text').first();
+  await row.click();
+  const editor = page.locator('.row .text[contenteditable]');
+  await editor.fill('Текст для выделения');
+  await editor.press('Escape');
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  const paper = page.locator('.notebook-active');
+  await expect(paper).toBeVisible();
+  const selectRow = () => row.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  const nativeSelection = () => page.evaluate(() => window.getSelection()!.toString());
+  await selectRow();
+  expect(await nativeSelection()).toBe('Текст для выделения');
+  const box = (await paper.boundingBox())!;
+  const x = Math.round(box.x + 180);
+  const y = Math.round(box.y + 80);
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+  if (cdp) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: 0.3 });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+  }
+  await expect.poll(nativeSelection).toBe('');
+  const header = page.locator('.minimal-topbar');
+  const beginSelection = (el: HTMLElement) => el.dispatchEvent(new Event('selectstart', { cancelable: true, bubbles: true }));
+  expect(await header.evaluate(beginSelection)).toBe(false);
+  expect(await row.evaluate(beginSelection)).toBe(false);
+  if (cdp) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 60, y: 25, button: 'left', buttons: 1, pointerType: 'pen', force: 0.5 });
+  } else {
+    await page.mouse.move(60, 25);
+  }
+  await selectRow();
+  await expect.poll(nativeSelection).toBe('');
+  if (cdp) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 60, y: 25, button: 'left', clickCount: 1, pointerType: 'pen' });
+  } else {
+    await page.mouse.up();
+  }
+  await expect(page.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
+  await expect(page.locator('.row.selected')).toHaveCount(0);
+  expect(await row.evaluate(beginSelection)).toBe(true);
+  await row.click();
+  await editor.press('Control+a');
+  expect(await nativeSelection()).toBe('Текст для выделения');
 });
 
 test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil draw', async ({ browser, baseURL }) => {
@@ -480,6 +596,7 @@ test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil dra
     const placePortal = notebook.getByRole('button', { name: 'Поставить портал на полях' });
     await placePortal.click();
     await expect(placePortal).toHaveAttribute('aria-pressed', 'true');
+    await scroll.evaluate((el, y) => { el.scrollTop = y; }, initial + 120);
     const marginFinger = { ...first, x: Math.round(box.x + 18) };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [marginFinger] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

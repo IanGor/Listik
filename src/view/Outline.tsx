@@ -557,23 +557,6 @@ export function Outline(props: { o: Outliner }) {
       <div class="workspace" classList={{ 'with-notebook': !!notebook.session() }}>
         <MinimalSidebar notebook={notebook} o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         <div class="desk">
-          <Show when={notebook.session()} keyed>
-            {(sheet) => (
-              <WeeklyNotebook
-                title={notebook.title(sheet.week)}
-                strokes={sheet.strokes}
-                portals={notebook.portals(sheet.week)}
-                readOnly={o.readOnly}
-                position={notebook.position()}
-                portalTitle={notebook.portalTitle}
-                onInk={(change) => notebook.saveInk(sheet.week, change)}
-                onPlacePortal={(y) => placePortal(sheet.week, y)}
-                onFollowPortal={notebook.followPortal}
-                onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
-                onClose={notebook.close}
-              />
-            )}
-          </Show>
           <div class="main">
             <div ref={scroller} class="scroller" classList={{ 'file-drop': fileDrop() }}
               role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
@@ -693,6 +676,24 @@ export function Outline(props: { o: Outliner }) {
               </div>
             </div>
           </div>
+          <Show when={notebook.session()} keyed>
+            {(sheet) => (
+              <WeeklyNotebook
+                title={notebook.title(sheet.week)}
+                ink={sheet.ink}
+                inkRevision={notebook.inkRevision()}
+                portals={notebook.portals(sheet.week)}
+                readOnly={o.readOnly}
+                position={notebook.position()}
+                portalTitle={notebook.portalTitle}
+                onInk={(change) => notebook.saveInk(sheet.week, change)}
+                onPlacePortal={(y) => placePortal(sheet.week, y)}
+                onFollowPortal={notebook.followPortal}
+                onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
+                onClose={notebook.close}
+              />
+            )}
+          </Show>
         </div>
         <Show when={o.trashOpen()}>
           <Trash o={o} onTyping={setTrashTyping} />

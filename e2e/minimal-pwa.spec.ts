@@ -66,3 +66,22 @@ test('the installed build can reopen and write in the weekly notebook offline', 
   await page.mouse.click(box.x + 160, box.y + 80);
   await expect(notebook.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
 });
+
+test('the installed app bypasses its offline cache for same-origin notebook requests', async ({ page }) => {
+  await page.goto('/?db=notebook-cache&empty');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const servedFromCache = await page.evaluate(async () => {
+    const path = '/docs/cache-test/notebooks/week';
+    // Simulate an encrypted sheet left in the cache by a previous build.
+    const cache = await caches.open('test-stale-notebook');
+    await cache.put(path, new Response('stale revision'));
+    try {
+      const response = await fetch(path, { headers: { Authorization: 'Bearer test' } });
+      return (await response.text()) === 'stale revision';
+    } finally {
+      await caches.delete('test-stale-notebook');
+    }
+  });
+  expect(servedFromCache).toBe(false);
+});

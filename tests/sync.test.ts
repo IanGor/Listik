@@ -13,10 +13,13 @@ import { CONFLICT } from '../src/model/merge';
 import { VisibleRows } from '../src/model/rows';
 import { openDb } from '../src/persist/db';
 import { Persistence } from '../src/persist/idb';
+import { makeStroke, type NotebookSheet } from '../src/model/notebook';
+import { NotebookStorage } from '../src/persist/notebook';
 import { httpTransport, type Transport } from '../src/sync/client';
 import { dataKey, newDocId } from '../src/sync/crypto';
 import { changePassphrase, codecFor, createSync, forgetOnDevice, joinSync, openVault, relogin, unlock, type SyncHandle } from '../src/sync/setup';
 import { FORMAT, SyncEngine, bootstrap, readSyncState } from '../src/sync/engine';
+import { NotebookSync, openNotebook } from '../src/sync/notebook';
 import { encryptWith } from '../src/sync/crypto';
 import { toBase64, utf8 } from '../src/sync/encoding';
 import { dump, rng } from './helpers';
@@ -77,6 +80,82 @@ async function createDoc() {
 }
 
 describe('sync', () => {
+  it('merges concurrent notebook blobs and keeps offline erasures across a reload', async () => {
+    const { docId, token, transport } = await createDoc();
+    const k = await key();
+    const nameA = `ink-a-${n++}`, nameB = `ink-b-${n++}`;
+    const a = new NotebookStorage(nameA, k);
+    let b = new NotebookStorage(nameB, k);
+    let arrivals = 0, conflicts = 0;
+    let release!: () => void;
+    const atSameRevision = new Promise<void>((resolve) => { release = resolve; });
+    const coordinated = () => {
+      const replica = httpTransport(url, docId, token);
+      const put = replica.putNotebook;
+      replica.putNotebook = async (...args) => {
+        if (++arrivals <= 2) {
+          if (arrivals === 2) release();
+          await atSameRevision;
+        }
+        const result = await put(...args);
+        if (!result) conflicts++;
+        return result;
+      };
+      return replica;
+    };
+    const session = (storage: NotebookStorage, remote: Transport) => {
+      const sync = new NotebookSync(storage, remote, k, docId, () => { throw new Error('unexpected auth failure'); });
+      sync.start();
+      return sync;
+    };
+    const syncA = session(a, coordinated());
+    let syncB = session(b, coordinated());
+    const week = 'week-44';
+    const sheet: NotebookSheet = { week, period: { kind: 'week', y: 2026, m: 10, w: 44 }, portals: [] };
+    const aStroke = makeStroke('ink-from-a', 'pen', [[12, 31, 1]], 1);
+    const bStroke = makeStroke('ink-from-b', 'green', [[13, 30, 2]], 1);
+    try {
+      await Promise.all([a.ensureSheet(sheet), b.ensureSheet(sheet)]);
+      await Promise.all([
+        a.saveInk(week, { add: [aStroke], remove: [] }), b.saveInk(week, { add: [bStroke], remove: [] }),
+        a.savePortals({ ...sheet, portals: [{ id: 'a', target: 'private-target', y: 125 }] }),
+        b.savePortals({ ...sheet, portals: [{ id: 'b', target: 'other-target', y: 125 }] }),
+      ]);
+      await Promise.all([syncA.refreshAll(), syncB.refreshAll()]);
+      await Promise.all([syncA.refresh(week), syncB.refresh(week)]);
+      expect(conflicts).toBe(1);
+      expect(await a.strokes(week)).toEqual([aStroke, bStroke]);
+      expect(await b.strokes(week)).toEqual([aStroke, bStroke]);
+      expect((await b.sheets())[0].portals.map(({ id }) => id).sort()).toEqual(['a', 'b']);
+      const blob = await transport.getNotebook(week);
+      if (!blob || blob === 'unchanged') throw new Error('missing notebook blob');
+      expect(new TextDecoder().decode(blob.bytes)).not.toContain('private-target');
+      await expect(openNotebook(k, docId, 'another-week', blob.bytes)).rejects.toThrow();
+      const snapshot = await transport.getSnapshot();
+      expect(snapshot?.head).toBe(0); // Ink and portals never advance the tree's log.
+
+      syncB.stop();
+      await b.saveInk(week, { add: [], remove: [aStroke] });
+      await b.changePortals(week, (portals) => portals.filter(({ id }) => id !== 'a'));
+      b.close();
+      b = new NotebookStorage(nameB, k);
+      syncB = session(b, transport);
+      const later = makeStroke('later', 'pen', [[18, 30, 1]], 3);
+      await a.saveInk(week, { add: [later], remove: [] });
+      await syncA.refresh(week);
+      await syncB.refreshAll();
+      await syncA.refresh(week);
+      expect(await a.strokes(week)).toEqual([bStroke, later]);
+      expect(await b.strokes(week)).toEqual([bStroke, later]);
+      expect((await a.sheets())[0].portals.map(({ id }) => id)).toEqual(['b']);
+    } finally {
+      syncA.stop();
+      syncB.stop();
+      a.close();
+      b.close();
+    }
+  });
+
   it('syncs stars, concurrent edits, undo and bootstrapped snapshots between devices', async () => {
     const { docId, token, a } = await createDoc();
     const b = await device(docId, token, { bootstrap: true });
@@ -361,9 +440,13 @@ describe('sync', () => {
     handleA.engine.stop();
     const docId = handleA.config.docId;
     const join = async (name: string) => {
-      await joinSync(await openVault(name), null, url, docId, 'старый пароль');
+      const local = await Persistence.open(name);
+      await local.persistence.notebooks.ensureSheet({ week: 'former-document-week', period: { kind: 'week', y: 2026, m: 10, w: 44 }, portals: [] });
+      await joinSync(await openVault(name), local.persistence, url, docId, 'старый пароль');
+      local.persistence.close();
       const opened = await openVault(name);
       const { doc, persistence } = await Persistence.open(name, await codecFor(opened.secret));
+      expect(await persistence.notebooks.sheets()).toEqual([]);
       return { opened, doc, persistence, rows: new VisibleRows(doc) };
     };
     const b = await join(`pass-b-${n++}`);

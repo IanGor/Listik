@@ -15,12 +15,11 @@ const emptySheet: NotebookSheet = { week: 'original-week', period, portals: [] }
 describe('notebook ink', () => {
   it('uses pressure and speed to shape the pen, while a marker keeps its width', () => {
     const start = inkPoint({ x: 0, y: 0, time: 0, pressure: 0.3 }, 'pen');
-    expect(start[2]).toBeCloseTo(1.352);
+    expect(start[2]).toBeCloseTo(0.945);
     const light = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.2 }, 'pen', start, 0);
     const heavy = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.8 }, 'pen', start, 0);
     const fast = inkPoint({ x: 10, y: 0, time: 2, pressure: 0.8 }, 'pen', start, 0);
-    expect(light[0]).toBeGreaterThan(0);
-    expect(light[0]).toBeLessThan(10);
+    expect(light[0]).toBeCloseTo(5.5);
     expect(heavy[2]).toBeGreaterThan(light[2]);
     expect(fast[2]).toBeLessThan(heavy[2]);
     expect(inkPoint({ x: 1, y: 2, time: 1, pressure: 0.8 }, 'yellow')[2])
@@ -67,6 +66,20 @@ it('lays out older overlapping portals and inserts at the nearest free position 
 });
 
 describe('notebook storage', () => {
+  it('keeps erasures made while an older blob is being uploaded', async () => {
+    const storage = new NotebookStorage('notebook-upload-ack');
+    await storage.ensureSheet(emptySheet);
+    await storage.saveInk(emptySheet.week, { add: [sampleStroke], remove: [] });
+    const sent = await storage.prepareSync(emptySheet.week, 'doc', null, null);
+    expect(sent?.bundle.strokes).toEqual([sampleStroke]);
+    await storage.saveInk(emptySheet.week, { add: [], remove: [sampleStroke] });
+    await storage.acknowledgeSync(emptySheet.week, 'doc', 'first-etag', sent!.revision);
+    expect(await storage.syncStatus(emptySheet.week, 'doc')).toEqual({ dirty: true, etag: 'first-etag' });
+    const next = await storage.prepareSync(emptySheet.week, 'doc', sent!.bundle, 'next-etag');
+    expect(next?.bundle.strokes).toEqual([]);
+    storage.close();
+  });
+
   it('upgrades an existing document and atomically creates one sheet per stable node ID', async () => {
     const name = 'notebook-upgrade';
     const old = indexedDB.open(name, 1);

@@ -5,10 +5,12 @@ import type { Op } from '../model/types';
 import { LockedError, type Codec } from '../persist/codec';
 import { done, request } from '../persist/db';
 import type { MetaWrite, Rider } from '../persist/idb';
+import type { NotebookStorage } from '../persist/notebook';
 import { coalesceInto, deserialize, serialize } from '../persist/serialize';
 import { GoneError, HttpError, type Transport } from './client';
 import { decryptWith, encryptWith, isEncrypted, type Encrypted } from './crypto';
 import { fromBase64, fromUtf8, gunzip, gzip, sha256, toBase64, utf8 } from './encoding';
+import { NotebookSync } from './notebook';
 
 /**
  * Keeps this device's document equal to the server's log.
@@ -243,7 +245,7 @@ export async function openSnapshot(key: CryptoKey, docId: string, seq: number, b
  * server starts with a snapshot (the creating device uploads one at once),
  * so two devices never invent two different first bullets.
  */
-export async function bootstrap(db: IDBDatabase, codec: Codec, key: CryptoKey, docId: string, transport: Transport): Promise<void> {
+export async function bootstrap(db: IDBDatabase, codec: Codec, key: CryptoKey, docId: string, transport: Transport, replaceNotebooks = false): Promise<void> {
   const prev = await readSyncState(db, key);
   const snap = await transport.getSnapshot();
   if (!snap) throw new Error('На сервере ещё нет снимка этого документа');
@@ -265,7 +267,8 @@ export async function bootstrap(db: IDBDatabase, codec: Codec, key: CryptoKey, d
   }
   const record = await codec.encodeSnapshot(pending.length ? serialize(doc) : body.snapshot);
   const outbox = await seal(key, pending, OUTBOX_AAD);
-  const tx = db.transaction(['meta', 'oplog'], 'readwrite');
+  const tx = db.transaction(replaceNotebooks ? ['meta', 'oplog', 'notebooks'] : ['meta', 'oplog'], 'readwrite');
+  if (replaceNotebooks) tx.objectStore('notebooks').clear();
   tx.objectStore('meta').put(record, 'snapshot');
   tx.objectStore('oplog').clear();
   tx.objectStore('meta').put({
@@ -312,6 +315,7 @@ export class SyncEngine implements DocListener {
   private tailChanged = false;
   /** The head in the state last cut whole: a moved head goes whole with the batch that moved it. */
   private wholeHead: number;
+  private notebooks?: NotebookSync;
 
   constructor(doc: Doc, db: IDBDatabase, transport: Transport, key: CryptoKey, docId: string, state: SyncState, options: { live?: boolean; now?: () => number } = {}) {
     this.doc = doc;
@@ -359,6 +363,18 @@ export class SyncEngine implements DocListener {
     void this.save();
   }
 
+  attachNotebooks(storage: NotebookStorage): void {
+    this.notebooks = new NotebookSync(storage, this.transport, this.key, this.docId, () => this.refuse());
+  }
+
+  refreshNotebook(week: string): void {
+    void this.notebooks?.refresh(week);
+  }
+
+  syncNotebooks(): Promise<void> {
+    return this.notebooks?.refreshAll() ?? Promise.resolve();
+  }
+
   /** The state's records for the batch being cut: whole when asked or when the head moved, else the tail. */
   private ride = (): MetaWrite[] => {
     if (this.whole || this.state.head !== this.wholeHead) {
@@ -377,7 +393,9 @@ export class SyncEngine implements DocListener {
   start(): void {
     if (this.running) return;
     this.running = true;
-    void this.sync();
+    this.notebooks?.start();
+    void this.syncNotebooks();
+    this.syncInBackground();
     if (this.options.live !== false) void this.listen();
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.onOnline);
@@ -388,6 +406,7 @@ export class SyncEngine implements DocListener {
 
   stop(): void {
     this.running = false;
+    this.notebooks?.stop();
     this.abort?.abort();
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
@@ -426,7 +445,7 @@ export class SyncEngine implements DocListener {
     this.saveTimer ??= setTimeout(() => void this.flush(), SAVE_DELAY);
     if (this.running && !this.pushTimer) this.pushTimer = setTimeout(() => {
       this.pushTimer = null;
-      void this.sync();
+      this.syncInBackground();
     }, PUSH_DELAY);
   }
 
@@ -613,10 +632,15 @@ export class SyncEngine implements DocListener {
     while (this.running && !this.refused) {
       this.abort = new AbortController();
       try {
+        let connected = false;
         await this.transport.events((head) => {
+          if (!connected) {
+            connected = true;
+            void this.syncNotebooks();
+          }
           delay = 1000;
-          if (head > this.state.head) void this.sync();
-        }, this.abort.signal);
+          if (head > this.state.head) this.syncInBackground();
+        }, this.abort.signal, (week) => this.refreshNotebook(week));
       } catch (e) {
         if (e instanceof HttpError && e.status === 401) return this.refuse();
         // Dropped: fall through to the retry.
@@ -629,11 +653,19 @@ export class SyncEngine implements DocListener {
 
   private refuse(): void {
     this.refused = true;
+    this.notebooks?.stop();
     this.set({ phase: 'error', refused: true, error: 'пароль сменили на другом устройстве' });
   }
 
-  private onOnline = () => void this.sync();
-  private onVisible = () => document.visibilityState === 'visible' && void this.sync();
+  private syncInBackground(): void {
+    void this.sync().catch(() => undefined); // exchange reports its own error in status
+  }
+
+  private onOnline = () => {
+    this.syncInBackground();
+    void this.syncNotebooks();
+  };
+  private onVisible = () => document.visibilityState === 'visible' && this.onOnline();
   private onHide = () => void this.flush();
 
   /** Writes the sync state (outbox included) now. */

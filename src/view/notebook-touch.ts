@@ -16,6 +16,8 @@ export class NotebookTouch {
   private coast?: { velocity: number; movedAt: number };
   private blocked = false;
 
+  get active() { return this.contacts.size > 0; }
+
   block() {
     this.blocked = this.contacts.size > 0;
     this.tap = undefined;

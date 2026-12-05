@@ -352,3 +352,62 @@ describe('deleting a document', () => {
     }
   });
 });
+
+describe('encrypted weekly notebooks', () => {
+  it('retains the committed notebook when publishing updated metadata fails', async () => {
+    await start();
+    const id = newId();
+    await create(id, 0);
+    const path = '/notebooks/root~calendar~y2026~0.11.0';
+    const initial = await call(id, path, { method: 'PUT', body: 'first' });
+    expect(initial.status).toBe(200);
+    const etag = initial.headers.get('etag')!;
+    const dir = join(dataDir, 'docs', id);
+    await mkdir(join(dir, 'meta.json.tmp'));
+    expect((await call(id, path, { method: 'PUT', headers: { 'If-Match': etag }, body: 'second' })).status).toBe(500);
+    await stop();
+    await start();
+    const restored = await call(id, path);
+    expect(restored.headers.get('etag')).toBe(etag);
+    expect(await restored.text()).toBe('first');
+    expect((await readdir(dir)).filter(name => name.startsWith('notebook-'))).toHaveLength(1);
+  });
+
+  it('publishes the blob independently of the tree and serializes conflicting updates', async () => {
+    await start();
+    const id = newId();
+    await create(id, 0);
+    const path = '/notebooks/root~calendar~y2026~0.11.0';
+    expect((await call(id, path)).status).toBe(404);
+    expect((await call(id, path, { method: 'PUT', body: 'x', headers: { Authorization: 'Bearer incorrect' } })).status).toBe(401);
+    const events = await call(id, '/events');
+    const reader = events.body!.getReader();
+    const decode = new TextDecoder();
+    expect(decode.decode((await reader.read()).value)).toContain('head: 0');
+    try {
+      const first = await call(id, path, { method: 'PUT', body: 'encrypted', headers: { 'If-None-Match': '*' } });
+      expect(first.status).toBe(200);
+      expect(decode.decode((await reader.read()).value)).toContain('notebook: root~calendar~y2026~0.11.0');
+      const entry = await first.json();
+      const unchanged = await call(id, path, { headers: { 'If-None-Match': entry.etag } });
+      expect(unchanged.status).toBe(304);
+      expect(await unchanged.text()).toBe('');
+      expect(entry).toMatchObject({ weekId: 'root~calendar~y2026~0.11.0', bytes: 9, etag: first.headers.get('etag') });
+      expect(await (await call(id, '/notebooks')).json()).toEqual({ notebooks: [entry] });
+      expect((await call(id, path, { method: 'PUT', body: 'late', headers: { 'If-None-Match': '*' } })).status).toBe(412);
+      const writes = await Promise.all(['one', 'two'].map(body => call(id, path, { method: 'PUT', headers: { 'If-Match': entry.etag }, body })));
+      expect(writes.map(r => r.status).sort()).toEqual([200, 412]);
+      expect((await ops(id)).head).toBe(0);
+      await reader.cancel();
+      await stop();
+      await start();
+      const blob = await call(id, path);
+      expect(await blob.text()).toBe(writes[0].ok ? 'one' : 'two');
+      expect((await call(id, path, { method: 'DELETE', headers: { 'If-Match': entry.etag } })).status).toBe(412);
+      expect((await call(id, path, { method: 'DELETE', headers: { 'If-Match': blob.headers.get('etag')! } })).status).toBe(200);
+      expect(await (await call(id, '/notebooks')).json()).toEqual({ notebooks: [] });
+    } finally {
+      await reader.cancel();
+    }
+  });
+});

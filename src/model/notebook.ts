@@ -26,7 +26,7 @@ const PORTAL_TOP = 16;
 
 export function normalizePortals(portals: NotebookPortal[]): NotebookPortal[] {
   let next = PORTAL_TOP;
-  return [...portals].sort((a, b) => a.y - b.y).map((portal) => {
+  return [...portals].sort((a, b) => a.y - b.y || compareIds(a, b)).map((portal) => {
     const y = Math.max(next, portal.y);
     next = y + PORTAL_STEP;
     return y === portal.y ? portal : { ...portal, y };
@@ -67,11 +67,14 @@ export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, previous
   const dx = sample.x - (previous?.[0] ?? sample.x);
   const dy = sample.y - (previous?.[1] ?? sample.y);
   const speed = Math.hypot(dx, dy) / Math.max(1, sample.time - previousTime);
-  const radius = ink === 'pen' ? (0.68 + 2.24 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  const isPen = ink === 'pen';
+  const radius = isPen ? (0.45 + 1.65 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  const smoothing = isPen ? 0.55 : 0.68;
+  const pressureSmoothing = isPen ? 0.5 : 0.65;
   return [
-    (previous?.[0] ?? sample.x) + dx * 0.68,
-    (previous?.[1] ?? sample.y) + dy * 0.68,
-    previous ? previous[2] * 0.35 + radius * 0.65 : radius,
+    (previous?.[0] ?? sample.x) + dx * smoothing,
+    (previous?.[1] ?? sample.y) + dy * smoothing,
+    previous ? previous[2] + (radius - previous[2]) * pressureSmoothing : radius,
   ];
 }
 
@@ -110,9 +113,11 @@ function crosses(a: InkPoint, b: InkPoint, c: InkPoint, d: InkPoint, radius: num
 
 export interface StrokeChange { add: Stroke[]; remove: Stroke[] }
 
+const compareIds = (a: { id: string }, b: { id: string }) => a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+
 export class NotebookInk {
   private readonly tiles = new Map<number, Set<Stroke>>();
-  private readonly strokes = new Set<Stroke>();
+  private readonly strokes = new Map<string, Stroke>();
   private readonly past: StrokeChange[] = [];
   private readonly future: StrokeChange[] = [];
   private sequence = 0;
@@ -124,17 +129,19 @@ export class NotebookInk {
 
   get end() {
     let end = 0;
-    for (const stroke of this.strokes) end = Math.max(end, stroke.maxY);
+    for (const stroke of this.strokes.values()) end = Math.max(end, stroke.maxY);
     return end;
   }
 
   at(tile: number): Stroke[] {
-    return [...this.tiles.get(tile) ?? []].sort((a, b) => a.order - b.order);
+    return [...this.tiles.get(tile) ?? []].sort((a, b) => a.order - b.order || compareIds(a, b));
   }
 
   private apply(change: StrokeChange): void {
-    for (const stroke of change.remove) {
-      this.strokes.delete(stroke);
+    for (const { id } of change.remove) {
+      const stroke = this.strokes.get(id);
+      if (!stroke) continue;
+      this.strokes.delete(id);
       for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
         const set = this.tiles.get(tile);
         set?.delete(stroke);
@@ -142,7 +149,8 @@ export class NotebookInk {
       }
     }
     for (const stroke of change.add) {
-      this.strokes.add(stroke);
+      if (this.strokes.has(stroke.id)) continue;
+      this.strokes.set(stroke.id, stroke);
       this.sequence = Math.max(this.sequence, stroke.order);
       for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
         const set = this.tiles.get(tile) ?? new Set<Stroke>();
@@ -151,6 +159,8 @@ export class NotebookInk {
       }
     }
   }
+
+  mergeRemote(change: StrokeChange): void { this.apply(change); }
 
   commit(change: StrokeChange): StrokeChange | undefined {
     if (!change.add.length && !change.remove.length) return;

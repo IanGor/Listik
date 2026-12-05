@@ -4,7 +4,7 @@ import { openDb } from '../persist/db';
 import type { Persistence } from '../persist/idb';
 import { HttpError, httpTransport, normalizeServer, type Transport } from './client';
 import { createKeyslot, dataKey, deriveKek, newDocId, openKeyslot, rewrapKeyslot, tokenFromKek, type Keyslot } from './crypto';
-import { SyncEngine, bootstrap, writeSyncState, type StateStore } from './engine';
+import { SyncEngine, bootstrap, writeSyncState } from './engine';
 import {
   forgetSecret, readKeyslot, readRestore, readSyncConfig, recallSecret, rememberSecret, writeKeyslot, writeRestore, writeSyncConfig,
   type Secret, type SyncConfig,
@@ -102,12 +102,13 @@ export interface SyncHandle {
   transport: Transport;
 }
 
-export async function startSync(doc: Doc, opened: Opened, store: StateStore): Promise<SyncHandle | null> {
+export async function startSync(doc: Doc, opened: Opened, store: Persistence): Promise<SyncHandle | null> {
   const { db, config, secret } = opened;
   if (!config || !secret) return null;
   const transport = httpTransport(config.server, config.docId, secret.token);
   const engine = await SyncEngine.open(doc, db, transport, await dataKey(secret.dek), config.docId);
   engine.attach(store);
+  engine.attachNotebooks(store.notebooks);
   engine.start();
   return { engine, config, secret, db, transport };
 }
@@ -142,6 +143,7 @@ export async function createSync(doc: Doc, opened: Opened, persistence: Persiste
   await persistence.recode(encryptedCodec(key));
   const engine = await SyncEngine.open(doc, opened.db, transport, key, docId);
   engine.attach(persistence);
+  engine.attachNotebooks(persistence.notebooks);
   await engine.uploadSnapshot();
   engine.start();
   return { engine, config, secret, db: opened.db, transport };
@@ -154,10 +156,10 @@ export async function createSync(doc: Doc, opened: Opened, persistence: Persiste
 export async function joinSync(opened: Opened, persistence: Persistence | null, server: string, docId: string, passphrase: string): Promise<void> {
   const { keyslot, dek, token, transport } = await fromServer(server, docId, passphrase);
   const key = await dataKey(dek);
-  await persistence?.flush();
+  await Promise.all([persistence?.flush(), persistence?.notebooks.flush()]);
   await writeSyncState(opened.db, undefined); // a fresh replica: nothing pending from before
-  await bootstrap(opened.db, encryptedCodec(key), key, docId, transport);
-  await persistence?.notebooks.rekey(key);
+  const replacingDocument = opened.config?.docId !== docId || opened.config.server !== normalizeServer(server);
+  await bootstrap(opened.db, encryptedCodec(key), key, docId, transport, replacingDocument);
   await writeKeyslot(opened.db, keyslot);
   await writeSyncConfig(opened.db, { server: normalizeServer(server), docId });
   await rememberSecret(opened.db, { dek, token });
@@ -203,7 +205,7 @@ export async function restoreFromServer(opened: Opened): Promise<void> {
 export async function requestRestore(handle: SyncHandle, persistence: Persistence, opened: Opened): Promise<void> {
   await handle.engine.flush();
   // What failed to reach the disk (the outbox among it) would be gone after the reload: not without it.
-  await persistence.settle();
+  await Promise.all([persistence.settle(), persistence.notebooks.flush()]);
   await writeRestore(opened.db, true);
 }
 

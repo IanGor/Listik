@@ -21,23 +21,31 @@ export function drawInk(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: 
     const a = points[Math.max(0, i - 1)];
     const b = points[Math.min(i + 1, points.length - 1)];
     const dx = b[0] - a[0], dy = b[1] - a[1];
-    const length = Math.hypot(dx, dy) || 1;
-    const taper = ink === 'pen' ? Math.min(1, 0.45 + i * 0.24, 0.3 + (points.length - 1 - i) * 0.26) : 1;
-    const nx = -dy / length * r * taper, ny = dx / length * r * taper;
+    const direction = dx || dy ? Math.atan2(dy, dx) : Math.atan2(py - a[1], px - a[0]);
+    const nx = -Math.sin(direction) * r, ny = Math.cos(direction) * r;
     left.push([px + nx, py + ny]);
     right.push([px - nx, py - ny]);
   }
   const edge = (side: [number, number][]) => {
-    for (let i = 1; i < side.length; i++) {
-      const [x, y] = side[i - 1];
-      ctx.quadraticCurveTo(x, y, (x + side[i][0]) / 2, (y + side[i][1]) / 2);
+    for (let i = 1; i < side.length - 1; i++) {
+      const [x, y] = side[i];
+      ctx.quadraticCurveTo(x, y, (x + side[i + 1][0]) / 2, (y + side[i + 1][1]) / 2);
     }
     ctx.lineTo(...side[side.length - 1]);
   };
+  const cap = ([x, y, radius]: InkPoint, from: [number, number], to: [number, number]) => {
+    if (ink === 'pen') {
+      const angle = Math.atan2(from[1] - y, from[0] - x);
+      ctx.arc(x, y, radius, angle, angle - Math.PI, true);
+    } else {
+      ctx.lineTo(...to);
+    }
+  };
   ctx.moveTo(...left[0]);
   edge(left);
-  ctx.lineTo(...right[right.length - 1]);
+  cap(last, left[left.length - 1], right[right.length - 1]);
   edge(right.reverse());
+  cap(points[0], right[right.length - 1], left[0]);
   ctx.closePath();
   ctx.fill();
 }

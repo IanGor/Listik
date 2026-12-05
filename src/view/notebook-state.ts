@@ -2,8 +2,8 @@ import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } fro
 import { nanoid } from 'nanoid';
 import { findPeriod, isoWeek, periodAt, periodText } from '../model/calendar';
 import { plainText } from '../model/format';
-import { normalizePortals, insertPortal } from '../model/notebook';
-import type { NotebookBacklink, NotebookPortal, NotebookSheet, Stroke, StrokeChange, WeekPeriod } from '../model/notebook';
+import { normalizePortals, insertPortal, NotebookInk } from '../model/notebook';
+import type { NotebookBacklink, NotebookPortal, NotebookSheet, StrokeChange, WeekPeriod } from '../model/notebook';
 import { searchable } from '../model/tags';
 import type { NodeId } from '../model/types';
 import { NotebookStorage } from '../persist/notebook';
@@ -11,18 +11,19 @@ import type { Outliner } from './outliner';
 
 const layoutSheet = (sheet: NotebookSheet): NotebookSheet => ({ ...sheet, portals: normalizePortals(sheet.portals) });
 
-interface OpenSheet { week: NodeId; strokes: Stroke[] }
+interface OpenSheet { week: NodeId; ink: NotebookInk }
 
 export function notebookState(o: Outliner, onOpen: () => void, onClose: () => void) {
   const storage = o.persistence?.notebooks ?? o.readonlyNotebooks ?? new NotebookStorage('');
   const [sheets, setSheets] = createSignal(new Map<NodeId, NotebookSheet>());
   const [ready, setReady] = createSignal(false);
   const [session, setSession] = createSignal<OpenSheet>();
+  const [inkRevision, redrawInk] = createSignal(0);
   const [position, setPosition] = createSignal<{ y?: number }>({});
   const [today, setToday] = createSignal(new Date());
   let opening = 0;
   let alive = true;
-  const save = (write: Promise<void>) => {
+  const save = (write: Promise<unknown>) => {
     void write.catch((error) => {
       if (alive) o.notify(`Не удалось сохранить лист: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -30,6 +31,23 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
 
   onMount(() => {
     const tick = setInterval(() => setToday(new Date()), 60_000);
+    const unsubscribe = storage.onRemoteChange(({ week, sheet, ink }) => {
+      batch(() => {
+        if (sheet) updateSheet(layoutSheet(sheet));
+        else setSheets((old) => {
+          const next = new Map(old);
+          next.delete(week);
+          return next;
+        });
+        const open = session();
+        if (open?.week !== week) return;
+        if (!sheet) close();
+        else {
+          open.ink.mergeRemote(ink);
+          if (ink.add.length || ink.remove.length) redrawInk((revision) => revision + 1);
+        }
+      });
+    });
     void storage.sheets().then((items) => {
       if (!alive) return;
       setSheets(new Map(items.map((sheet) => [sheet.week, layoutSheet(sheet)])));
@@ -37,6 +55,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     }, () => { if (alive) o.notify('Не удалось загрузить список листов'); });
     onCleanup(() => {
       clearInterval(tick);
+      unsubscribe();
       alive = false;
       if (!o.persistence) storage.close();
     });
@@ -83,6 +102,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
 
   async function open(id: NodeId, at: WeekPeriod, y?: number): Promise<void> {
     if (!ready() || !live(id)) return;
+    o.syncHandle?.engine.refreshNotebook(id);
     const token = ++opening;
     if (session()?.week === id) {
       setPosition({ y });
@@ -97,10 +117,10 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
         if (alive) updateSheet(layoutSheet(sheet));
       }
       const strokes = await storage.strokes(id);
-      if (!alive || token !== opening || !live(id)) return;
+      if (!alive || token !== opening || !live(id) || !sheets().has(id)) return;
       batch(() => {
         setPosition({ y });
-        setSession({ week: id, strokes });
+        setSession({ week: id, ink: new NotebookInk(strokes) });
         onOpen();
       });
     } catch {
@@ -143,9 +163,9 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
   const changePortals = (week: NodeId, change: (portals: NotebookPortal[]) => NotebookPortal[]) => {
     const sheet = sheets().get(week);
     if (!sheet || o.readOnly || !live(week)) return;
-    const next = { ...sheet, portals: change(sheet.portals) };
-    updateSheet(next);
-    save(storage.savePortals(next));
+    save(storage.changePortals(week, change).then((next) => {
+      if (next && alive) updateSheet(layoutSheet(next));
+    }));
   };
 
   const calendarSheet = (p: WeekPeriod) => {
@@ -154,7 +174,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
   };
 
   return {
-    ready, session, position, period, title, close, toggle, toggleCurrent, calendarSheet,
+    ready, session, inkRevision, position, period, title, close, toggle, toggleCurrent, calendarSheet,
     hasSheet: (week: NodeId) => sheets().has(week),
     currentHasSheet: () => !!calendarSheet(current(today())),
     currentIsOpen: () => session()?.week === lookup(current(today())),
@@ -174,7 +194,11 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     followPortal: ({ target }: NotebookPortal) => { if (visible(target)) o.jumpToNode(target); },
     addPortal: (week: NodeId, y: number, target: NodeId) => {
       if (target !== o.doc.root && visible(target)) {
-        changePortals(week, (portals) => insertPortal(portals, { id: nanoid(), y, target }));
+        const newPortal = { id: nanoid(), y, target };
+        changePortals(week, (portals) => {
+          const positioned = insertPortal(normalizePortals(portals), newPortal).find((portal) => portal.id === newPortal.id)!;
+          return [...portals, positioned];
+        });
       }
     },
     removePortal: (week: NodeId, portal: NotebookPortal) => changePortals(week, (all) => all.filter((p) => p.id !== portal.id)),

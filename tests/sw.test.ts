@@ -28,7 +28,7 @@ async function worker(answer: () => Promise<Response>) {
   /** A page load: the response the page gets. */
   const navigate = async (): Promise<Response | undefined> => {
     let responded: Promise<Response | undefined> | undefined;
-    handlers.get('fetch')!({ request: { method: 'GET', url: 'https://app.example/', mode: 'navigate' }, respondWith: (p: Promise<Response | undefined>) => (responded = p) });
+    handlers.get('fetch')!({ request: { method: 'GET', url: 'https://app.example/', mode: 'navigate', headers: new Headers() }, respondWith: (p: Promise<Response | undefined>) => (responded = p) });
     const response = await responded;
     await new Promise((resolve) => setTimeout(resolve, 0)); // the cache write runs after the answer
     return response;

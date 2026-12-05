@@ -310,3 +310,69 @@ test('a passphrase changed on one device: another is told, takes the new one, an
   await expect(b.locator('.row .text').first()).toHaveText('до смены, и после', { timeout: 30_000 });
   await expect.poll(() => rows(a), { timeout: 30_000 }).toEqual(['до смены, и после']);
 });
+
+test('two devices share weekly ink and portal edits while the sheet stays open', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  try {
+    const author = await a.newPage();
+    const reader = await b.newPage();
+    await author.goto('/?db=notebook-author&empty');
+    await author.locator('.row .text').click();
+    await author.locator('.row .text[contenteditable]').fill('Пункт для портала');
+    await author.keyboard.press('Escape');
+    const openSheet = (page: Page) => page.getByRole('button', { name: 'Лист текущей недели' }).click();
+    const hasInk = (page: Page) => page.locator('.notebook-tile').first().evaluate((tile: HTMLCanvasElement) => {
+      const scale = tile.width / tile.clientWidth;
+      const pixels = tile.getContext('2d')!.getImageData(165 * scale, 75 * scale, 30 * scale, 12 * scale).data;
+      return pixels.some((channel, index) => index % 4 === 3 && channel > 0);
+    });
+    await openSheet(author);
+    const paper = (await author.locator('.notebook-active').boundingBox())!;
+    await author.mouse.move(paper.x + 150, paper.y + 80);
+    await author.mouse.down();
+    await author.mouse.move(paper.x + 220, paper.y + 80, { steps: 10 });
+    await author.mouse.up();
+    await expect.poll(() => hasInk(author)).toBe(true);
+    await openSyncDialog(author);
+    await author.locator('.sync-dialog input[type="url"]').fill(SYNC);
+    for (const field of await author.locator('.sync-dialog input[type="password"]').all()) await field.fill(PASS);
+    await author.getByRole('button', { name: 'Создать и включить' }).click();
+    await expect(syncOn(author)).toBeVisible();
+    await openSyncDialog(author);
+    const code = (await author.locator('.doc-code').innerText()).trim();
+    await author.keyboard.press('Escape');
+    await reader.goto('/?db=notebook-reader&empty');
+    await openSyncDialog(reader);
+    await reader.getByRole('tab', { name: 'Подключиться к существующему' }).click();
+    await reader.locator('.sync-dialog input[type="url"]').fill(SYNC);
+    await reader.locator('.sync-dialog input[type="text"]').fill(code);
+    await reader.locator('.sync-dialog input[type="password"]').fill(PASS);
+    await reader.getByRole('button', { name: 'Подключиться' }).click();
+    await expect(syncOn(reader)).toBeVisible();
+    await openSheet(reader);
+    await expect.poll(() => hasInk(reader), { timeout: 20_000 }).toBe(true);
+    // Both devices edit the same revision, one without a connection.
+    await b.setOffline(true);
+    await author.getByRole('button', { name: 'Ластик штрихов' }).click();
+    await author.mouse.click(paper.x + 180, paper.y + 80);
+    await expect.poll(() => hasInk(author)).toBe(false);
+    const target = 'Пункт для портала';
+    const portal = (page: Page) => page.locator('.notebook-portal').filter({ hasText: target });
+    await reader.getByRole('button', { name: 'Поставить портал на полях' }).click();
+    const otherPaper = (await reader.locator('.notebook-active').boundingBox())!;
+    await reader.mouse.click(otherPaper.x + 18, otherPaper.y + 140);
+    const picker = reader.getByRole('dialog', { name: 'Выбрать узел для портала' }).getByRole('textbox');
+    await picker.fill(target);
+    await picker.press('Enter');
+    await expect(portal(reader)).toBeVisible();
+    await b.setOffline(false);
+    await expect(portal(author)).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => hasInk(reader), { timeout: 20_000 }).toBe(false);
+    await portal(author).getByRole('button', { name: 'Удалить портал' }).click();
+    await expect(portal(reader)).toHaveCount(0, { timeout: 20_000 });
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+});
