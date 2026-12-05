@@ -6,12 +6,30 @@ export function drawInk(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: 
   if (!points.length) return;
   ctx.fillStyle = palette[ink];
   ctx.globalCompositeOperation = ink !== 'pen' && !palette.dark ? 'multiply' : 'source-over';
+  ctx.beginPath();
+  let start = 0;
+  if (ink === 'pen') {
+    for (let i = 1; i < points.length - 1; i++) {
+      const [x, y] = points[i];
+      const dx = x - points[i - 1][0], dy = y - points[i - 1][1];
+      const nx = points[i + 1][0] - x, ny = points[i + 1][1] - y;
+      // Round a hairpin with overlapping caps before the two sides can cross.
+      if (dx * nx + dy * ny < -0.7 * Math.hypot(dx, dy) * Math.hypot(nx, ny)) {
+        outline(ctx, points.slice(start, i + 1), ink);
+        start = i;
+      }
+    }
+  }
+  outline(ctx, start ? points.slice(start) : points, ink);
+  ctx.fill();
+}
+
+function outline(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: Ink): void {
   const [x, y, radius] = points[0];
   const last = points[points.length - 1];
-  ctx.beginPath();
   if (points.length === 1 || (points.length === 2 && Math.hypot(last[0] - x, last[1] - y) < 0.1)) {
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x + radius, y);
+    ctx.arc(x, y, radius, 0, -Math.PI * 2, true);
     return;
   }
   const left: [number, number][] = [];
@@ -47,5 +65,4 @@ export function drawInk(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: 
   edge(right.reverse());
   cap(points[0], right[right.length - 1], left[0]);
   ctx.closePath();
-  ctx.fill();
 }

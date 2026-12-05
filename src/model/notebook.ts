@@ -63,14 +63,15 @@ export function tilesFor(top: number, bottom: number, buffer = 0): number[] {
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
 }
 
-export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, previousTime = sample.time): InkPoint {
+export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, lastSample = sample): InkPoint {
   const dx = sample.x - (previous?.[0] ?? sample.x);
   const dy = sample.y - (previous?.[1] ?? sample.y);
-  const speed = Math.hypot(dx, dy) / Math.max(1, sample.time - previousTime);
+  const elapsed = Math.max(1, sample.time - lastSample.time);
+  const speed = Math.hypot(sample.x - lastSample.x, sample.y - lastSample.y) / elapsed;
   const isPen = ink === 'pen';
-  const radius = isPen ? (0.45 + 1.65 * sample.pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  const radius = isPen ? (0.65 + 1.25 * sample.pressure) / (1 + Math.min(speed, 4) * 0.1) : 6.5;
   const smoothing = isPen ? 0.55 : 0.68;
-  const pressureSmoothing = isPen ? 0.5 : 0.65;
+  const pressureSmoothing = 1 - Math.exp(-elapsed / 14);
   return [
     (previous?.[0] ?? sample.x) + dx * smoothing,
     (previous?.[1] ?? sample.y) + dy * smoothing,

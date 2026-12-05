@@ -1,21 +1,24 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { nanoid } from 'nanoid';
-import { erases, inkPoint, makeStroke, NotebookInk, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Stroke, type StrokeChange } from '../model/notebook';
+import { erases, inkPoint, makeStroke, NotebookInk, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
 
 type Tool = Ink | 'eraser' | 'portal';
 type Gesture = {
   id: number;
+  pointerType: string;
   tool: Exclude<Tool, 'portal'>;
   points: InkPoint[];
   predicted: InkPoint[];
-  time: number;
+  lastSample?: Sample;
   erased: Set<Stroke>;
 };
 
 const MIN_COAST_SPEED = 0.06;
 const COAST_DECAY_MS = 140;
+const MAX_PREDICTION_MS = 24;
+const MAX_PREDICTION_DISTANCE = 16;
 
 const tools: { id: Tool; title: string; path: string }[] = [
   { id: 'pen', title: 'Перо', path: 'm4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3' },
@@ -259,6 +262,7 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   const append = (current: Gesture, event: PointerEvent, last = false) => {
     const sample = locate(event);
+    if (current.lastSample && sample.time < current.lastSample.time) return;
     const previous = current.points.at(-1);
     if (current.tool === 'eraser') {
       const point: InkPoint = [sample.x, sample.y, 7];
@@ -271,11 +275,11 @@ export function WeeklyNotebook(props: NotebookProps) {
       current.points[0] = point;
     } else {
       if (last && previous && Math.hypot(sample.x - previous[0], sample.y - previous[1]) < 0.4) return;
-      const point = inkPoint(sample, current.tool, previous, current.time);
+      const point = inkPoint(sample, current.tool, previous, current.lastSample);
       if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) > 0.08) current.points.push(point);
       if (sample.y + size().height * 0.45 > extent()) grow(sample.y + size().height + 160);
     }
-    current.time = sample.time;
+    current.lastSample = sample;
   };
 
   const placed = (event: PointerEvent) => {
@@ -344,38 +348,60 @@ export function WeeklyNotebook(props: NotebookProps) {
     const selected = tool();
     if (selected === 'portal') return placed(event);
     if (event.pointerType !== 'pen') overlay.setPointerCapture(event.pointerId);
-    gesture = { id: event.pointerId, tool: selected, points: [], predicted: [], time: event.timeStamp, erased: new Set() };
+    gesture = { id: event.pointerId, pointerType: event.pointerType, tool: selected, points: [], predicted: [], erased: new Set() };
     append(gesture, event);
     scheduleInk();
   };
 
   const pointerMove = (event: PointerEvent) => {
     const current = gesture;
-    if (current?.id !== event.pointerId) return;
+    if (current?.id !== event.pointerId || current.pointerType !== event.pointerType) return;
+    if (!(event.buttons & 1)) {
+      finish(event, false, false);
+      return;
+    }
     const events = event.getCoalescedEvents?.();
-    for (const sample of events?.length ? events : [event]) append(current, sample);
+    for (const sample of events?.length ? events : [event]) {
+      if (sample.pointerId === current.id && sample.pointerType === current.pointerType && (sample.buttons & 1)) append(current, sample);
+    }
     current.predicted = [];
-    if (current.tool !== 'eraser') {
+    const anchor = current.lastSample;
+    if (current.tool !== 'eraser' && anchor) {
       let previous = current.points.at(-1);
-      let time = current.time;
+      let lastSample = anchor;
       for (const predicted of event.getPredictedEvents?.() ?? []) {
+        if (predicted.pointerId !== current.id || predicted.pointerType !== current.pointerType) break;
         const sample = locate(predicted);
-        previous = inkPoint(sample, current.tool, previous, time);
+        if (sample.time <= lastSample.time || sample.time - anchor.time > MAX_PREDICTION_MS
+          || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) > MAX_PREDICTION_DISTANCE) break;
+        // Predicted pressure can jump as the pencil leaves the screen.
+        sample.pressure = anchor.pressure;
+        previous = inkPoint(sample, current.tool, previous, lastSample);
         current.predicted.push(previous);
-        time = sample.time;
+        lastSample = sample;
       }
     }
     scheduleInk();
   };
 
-  const finish = (event: PointerEvent, cancelled: boolean) => {
+  const finish = (event: PointerEvent, cancelled: boolean, includeRelease = event.pointerType !== 'pen') => {
     if (event.pointerId === penId) {
       penId = undefined;
       ignoreTouchUntil = event.timeStamp + 400;
     }
     const current = gesture;
-    if (current?.id !== event.pointerId) return;
-    if (!cancelled) append(current, event, true);
+    if (current?.id !== event.pointerId || current.pointerType !== event.pointerType) return;
+    if (!cancelled) {
+      if (includeRelease) append(current, event, true);
+      // Finish at the last measured contact. The release may already be outside it.
+      if (current.pointerType === 'pen' && current.tool !== 'eraser') {
+        const last = current.lastSample;
+        const tip = current.points.at(-1);
+        if (last && tip && Math.hypot(last.x - tip[0], last.y - tip[1]) >= 0.4) {
+          current.points.push([last.x, last.y, tip[2]]);
+        }
+      }
+    }
     gesture = undefined;
     if (!cancelled) {
       save(ink.commit(current.tool === 'eraser'

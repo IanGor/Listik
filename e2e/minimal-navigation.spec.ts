@@ -641,6 +641,58 @@ test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil dra
   }
 });
 
+test('weekly notebook leaves a gap between Pencil strokes during preview and after reload', async ({ page }) => {
+  await page.goto('/?db=notebook-ink-gap&empty');
+  const open = page.getByRole('button', { name: 'Лист текущей недели' });
+  await open.click();
+  const paper = page.locator('.notebook-active');
+  const tile = page.locator('.notebook-tile').first();
+  const pixel = (layer: typeof paper, x: number) => layer.evaluate((canvas: HTMLCanvasElement, x) => {
+    const scale = canvas.width / canvas.clientWidth;
+    return canvas.getContext('2d')!.getImageData(Math.round(x * scale), Math.round(80 * scale), 1, 1).data[3];
+  }, x);
+  const send = (type: string, x: number, buttons: number, forecast?: number) => paper.evaluate(
+    (canvas: HTMLCanvasElement, { type, x, buttons, forecast }) => {
+      // These deliberately malformed samples cannot be sent by CDP.
+      canvas.setPointerCapture = () => {};
+      const rect = canvas.getBoundingClientRect();
+      const point = (at: number) => ({ pointerId: 7, pointerType: 'pen', pressure: 0.6,
+        buttons, clientX: rect.left + at, clientY: rect.top + 80, bubbles: true });
+      const event = new PointerEvent(type, point(x));
+      if (forecast !== undefined) {
+        const prediction = new PointerEvent(type, point(forecast));
+        Object.defineProperty(prediction, 'timeStamp', { value: event.timeStamp + 8 });
+        Object.defineProperty(event, 'getPredictedEvents', {
+          value: () => [prediction],
+        });
+      }
+      canvas.dispatchEvent(event);
+    }, { type, x, buttons, forecast });
+
+  await send('pointerdown', 70, 1);
+  await send('pointermove', 82, 1, 96);
+  await expect.poll(() => pixel(paper, 86)).toBeGreaterThan(0);
+  await send('pointermove', 84, 1, 280);
+  await expect.poll(() => pixel(paper, 74)).toBeGreaterThan(0);
+  await expect.poll(() => pixel(paper, 86)).toBe(0);
+  expect(await pixel(paper, 130)).toBe(0);
+  await send('pointerup', 280, 0);
+  await send('pointerdown', 280, 1);
+  await send('pointermove', 296, 1);
+  await send('pointerup', 296, 0);
+
+  const checkInk = async () => {
+    await expect.poll(() => pixel(tile, 74)).toBeGreaterThan(0);
+    expect(await pixel(tile, 83)).toBeGreaterThan(0);
+    await expect.poll(() => pixel(tile, 284)).toBeGreaterThan(0);
+    expect(await pixel(tile, 130)).toBe(0);
+  };
+  await checkInk();
+  await page.reload();
+  await open.click();
+  await checkInk();
+});
+
 test('weekly notebook rejects palm contact and pairs of touches around Pencil strokes', async ({ page }) => {
   await page.goto('/?db=notebook-palm&empty');
   await page.getByRole('button', { name: 'Лист текущей недели' }).click();

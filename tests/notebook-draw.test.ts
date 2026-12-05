@@ -32,10 +32,17 @@ describe('notebook stroke outline', () => {
     expect(path.fill).toHaveBeenCalledTimes(1);
   });
 
+  it('rounds a sharp reversal on both passes in one fill', () => {
+    const { path, ctx } = context();
+    drawInk(ctx, [[10, 4, 1], [20, 4, 1.5], [13, 5, 1]], 'pen', palette);
+    expect(path.arc.mock.calls.filter(([x, y]) => x === 20 && y === 4)).toHaveLength(2);
+    expect(path.fill).toHaveBeenCalledTimes(1);
+  });
+
   it('draws a tap as one circle and keeps marker ends flat', () => {
     const tap = context();
     drawInk(tap.ctx, [[10, 4, 0.75]], 'pen', palette);
-    expect(tap.path.arc).toHaveBeenCalledExactlyOnceWith(10, 4, 0.75, 0, Math.PI * 2);
+    expect(tap.path.arc).toHaveBeenCalledExactlyOnceWith(10, 4, 0.75, 0, -Math.PI * 2, true);
 
     const marker = context();
     drawInk(marker.ctx, [[10, 4, 6.5], [30, 4, 6.5]], 'yellow', palette);
