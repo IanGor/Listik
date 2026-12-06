@@ -740,3 +740,61 @@ test('weekly notebook rejects palm contact and pairs of touches around Pencil st
   expect(await top()).toBe(initial);
   await expect.poll(async () => { await drag(3); return top(); }).toBeGreaterThan(initial);
 });
+
+test('weekly notebook preserves Pencil strokes across Safari cancel, missing down/up, and zero-buttons coalesced events', async ({ page }) => {
+  await page.goto('/?db=notebook-safari-resilience&empty');
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  const paper = page.locator('.notebook-active');
+  const tile = page.locator('.notebook-tile').first();
+  await expect(paper).toBeVisible();
+
+  const pixel = (x: number, y: number) => tile.evaluate((canvas: HTMLCanvasElement, pos) => {
+    const scale = canvas.width / canvas.clientWidth;
+    return canvas.getContext('2d')!.getImageData(Math.round(pos.x * scale), Math.round(pos.y * scale), 1, 1).data[3];
+  }, { x, y });
+
+  await paper.evaluate((canvas: HTMLCanvasElement) => {
+    canvas.setPointerCapture = () => {};
+    const rect = canvas.getBoundingClientRect();
+    const fire = (type: string, id: number, x: number, y: number, opts: Partial<PointerEventInit> = {}, coalesced?: [number, number][]) => {
+      const event = new PointerEvent(type, {
+        pointerId: id, pointerType: 'pen', pressure: 0.6, buttons: 0,
+        clientX: rect.left + x, clientY: rect.top + y, bubbles: true, ...opts,
+      });
+      if (coalesced) {
+        const list = coalesced.map(([cx, cy], i) => {
+          const sub = new PointerEvent(type, {
+            pointerId: 0, pointerType: 'pen', pressure: 0.6, buttons: 0,
+            clientX: rect.left + cx, clientY: rect.top + cy,
+          });
+          Object.defineProperty(sub, 'timeStamp', { value: event.timeStamp + i });
+          return sub;
+        });
+        Object.defineProperty(event, 'getCoalescedEvents', { value: () => list });
+      }
+      canvas.dispatchEvent(event);
+    };
+
+    // 1. Stroke with zero-buttons coalesced events terminated by pointercancel (must still save).
+    fire('pointerdown', 11, 70, 60, { buttons: 1 });
+    fire('pointermove', 11, 120, 60, { buttons: 0 }, [[95, 60], [120, 60]]);
+    fire('pointercancel', 11, 120, 60);
+
+    // 2. Stroke missing pointerup followed immediately by a new stroke (both must save).
+    fire('pointerdown', 12, 70, 100, { buttons: 1 });
+    fire('pointermove', 12, 120, 100, { buttons: 1 });
+    fire('pointerdown', 13, 70, 140, { buttons: 1 });
+    fire('pointermove', 13, 120, 140, { buttons: 1 });
+    fire('pointerup', 13, 120, 140);
+
+    // 3. Stroke missing pointerdown (starts directly on pointermove with pressure > 0).
+    fire('pointermove', 14, 70, 180, { buttons: 0, pressure: 0.5 });
+    fire('pointermove', 14, 120, 180, { buttons: 0, pressure: 0.5 });
+    fire('pointerup', 14, 120, 180);
+  });
+
+  await expect.poll(() => pixel(95, 60)).toBeGreaterThan(0);
+  await expect.poll(() => pixel(95, 100)).toBeGreaterThan(0);
+  await expect.poll(() => pixel(95, 140)).toBeGreaterThan(0);
+  await expect.poll(() => pixel(95, 180)).toBeGreaterThan(0);
+});

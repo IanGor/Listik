@@ -63,21 +63,11 @@ export function tilesFor(top: number, bottom: number, buffer = 0): number[] {
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
 }
 
-export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, lastSample = sample): InkPoint {
-  const dx = sample.x - (previous?.[0] ?? sample.x);
-  const dy = sample.y - (previous?.[1] ?? sample.y);
-  const elapsed = Math.max(1, sample.time - lastSample.time);
-  const speed = Math.hypot(sample.x - lastSample.x, sample.y - lastSample.y) / elapsed;
-  const isPen = ink === 'pen';
-  const pressure = Math.pow(Math.max(0.05, Math.min(1, sample.pressure)), 0.72);
-  const radius = isPen ? (0.55 + 1.55 * pressure) / (1 + Math.min(speed, 4) * 0.18) : 13;
-  const smoothing = isPen ? Math.min(0.97, 0.68 + Math.min(speed, 1.2) * 0.24) : 0.72;
-  const pressureSmoothing = 1 - Math.exp(-elapsed / 10);
-  return [
-    (previous?.[0] ?? sample.x) + dx * smoothing,
-    (previous?.[1] ?? sample.y) + dy * smoothing,
-    previous ? previous[2] + (radius - previous[2]) * pressureSmoothing : radius,
-  ];
+export const PEN_RADIUS = 1.25;
+export const MARKER_RADIUS = 13;
+
+export function inkPoint(sample: Sample, ink: Ink, _previous?: InkPoint, _lastSample = sample): InkPoint {
+  return [sample.x, sample.y, ink === 'pen' ? PEN_RADIUS : MARKER_RADIUS];
 }
 
 export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number): Stroke {

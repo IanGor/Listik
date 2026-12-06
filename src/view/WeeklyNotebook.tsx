@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { nanoid } from 'nanoid';
-import { erases, inkPoint, makeStroke, NotebookInk, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
+import { erases, inkPoint, makeStroke, NotebookInk, PEN_RADIUS, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
 
@@ -71,9 +71,10 @@ export function WeeklyNotebook(props: NotebookProps) {
   let margin!: HTMLDivElement;
   let probe!: HTMLDivElement;
   let gesture: Gesture | undefined;
-  let drawingFrame = 0;
   let penId: number | undefined;
   let ignoreTouchUntil = 0;
+  let overlayDirty: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+  let overlayState = { width: 0, height: 0, scale: 0, top: -1 };
   const touch = new NotebookTouch();
   let touchButton: HTMLButtonElement | null = null;
   let touchTop = 0;
@@ -221,7 +222,6 @@ export function WeeklyNotebook(props: NotebookProps) {
       document.removeEventListener('selectionchange', discardSelection);
       outline.classList.remove(openClass);
       unlock();
-      cancelAnimationFrame(drawingFrame);
       stopMomentum();
     });
   });
@@ -266,10 +266,14 @@ export function WeeklyNotebook(props: NotebookProps) {
       const currentSize = size();
       const colors = palette();
       const list = strokes();
+      const pixelsWide = Math.ceil(currentSize.width * currentSize.scale);
+      const pixelsHigh = Math.ceil(TILE_HEIGHT * currentSize.scale);
       const canAppend = renderedWidth > 0
         && renderedWidth === currentSize.width
         && renderedScale === currentSize.scale
         && renderedPalette === colors
+        && canvas.width === pixelsWide
+        && canvas.height === pixelsHigh
         && list.length >= rendered.length
         && rendered.every((stroke, i) => list[i] === stroke);
       if (canAppend) {
@@ -295,17 +299,59 @@ export function WeeklyNotebook(props: NotebookProps) {
     return <canvas ref={canvas} class="notebook-tile" style={{ top: `${y}px`, height: `${TILE_HEIGHT}px` }} aria-hidden="true" />;
   }
 
-  const renderActive = () => {
-    const ctx = prepare(overlay, size().height, top());
-    if (ctx && gesture && gesture.tool !== 'eraser') {
-      drawInk(ctx, [...gesture.points, ...gesture.predicted], gesture.tool, palette());
+  const renderActive = (fullClear = false) => {
+    const { width, height, scale } = size();
+    const currentTop = top();
+    const pixelsWide = Math.ceil(width * scale);
+    const pixelsHigh = Math.ceil(height * scale);
+    let ctx: CanvasRenderingContext2D | undefined;
+    if (
+      fullClear
+      || overlay.width !== pixelsWide
+      || overlay.height !== pixelsHigh
+      || overlayState.width !== width
+      || overlayState.height !== height
+      || overlayState.scale !== scale
+      || overlayState.top !== currentTop
+    ) {
+      ctx = prepare(overlay, height, currentTop);
+      overlayState = { width, height, scale, top: currentTop };
+      overlayDirty = null;
+    } else {
+      ctx = overlay.getContext('2d') ?? undefined;
+      if (ctx) {
+        ctx.setTransform(scale, 0, 0, scale, 0, -currentTop * scale);
+        if (overlayDirty) {
+          ctx.clearRect(
+            overlayDirty.minX,
+            overlayDirty.minY,
+            overlayDirty.maxX - overlayDirty.minX,
+            overlayDirty.maxY - overlayDirty.minY,
+          );
+          overlayDirty = null;
+        }
+      }
+    }
+    if (ctx && gesture && gesture.tool !== 'eraser' && gesture.points.length) {
+      const points = gesture.predicted.length ? [...gesture.points, ...gesture.predicted] : gesture.points;
+      drawInk(ctx, points, gesture.tool, palette());
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [px, py] of points) {
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+      const pad = (points[0][2] || PEN_RADIUS) * 2 + 6;
+      overlayDirty = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
     }
   };
-  createEffect(renderActive);
-  const scheduleInk = () => {
-    if (drawingFrame) return;
-    drawingFrame = requestAnimationFrame(() => { drawingFrame = 0; renderActive(); });
-  };
+  createEffect(() => {
+    size();
+    top();
+    palette();
+    renderActive(true);
+  });
 
   let gestureRect: DOMRect | undefined;
   const locate = (event: PointerEvent) => {
@@ -391,53 +437,79 @@ export function WeeklyNotebook(props: NotebookProps) {
     } else if (tool() === 'portal' && !props.readOnly) placed(event);
   };
 
-  const pointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || event.pointerType === 'touch') return;
-    event.preventDefault();
-    if (gesture) return;
-    if (event.pointerType === 'pen') {
-      penId = event.pointerId;
-      overlay.setPointerCapture(event.pointerId);
+  const commitGesture = (cancelled: boolean, releaseEvent?: PointerEvent) => {
+    const current = gesture;
+    if (!current) return;
+    gesture = undefined;
+    gestureRect = undefined;
+    if (releaseEvent && !cancelled && current.pointerType !== 'pen') {
+      append(current, releaseEvent, true);
     }
+    if (current.tool === 'eraser') {
+      if (!cancelled) save(ink.commit({ add: [], remove: [...current.erased] }));
+      setErased(new Set<Stroke>());
+    } else if (current.points.length > 0) {
+      // Always preserve ink already drawn, even if iPadOS Safari fires pointercancel or lostpointercapture.
+      save(ink.commit({ add: [makeStroke(nanoid(), current.tool, current.points, ink.nextOrder())], remove: [] }));
+    }
+    renderActive();
+  };
+
+  const startStroke = (event: PointerEvent) => {
+    if (gesture) commitGesture(false);
+    if (event.pointerType === 'pen') penId = event.pointerId;
+    try { overlay.setPointerCapture(event.pointerId); } catch { /* Safari may reject capture on rapid strokes */ }
     if (document.activeElement !== scroller) scroller.focus({ preventScroll: true });
     clearSelection();
     if (props.readOnly) return;
     const selected = tool();
     if (selected === 'portal') return placed(event);
-    if (event.pointerType !== 'pen') overlay.setPointerCapture(event.pointerId);
     gestureRect = scroller.getBoundingClientRect();
     gesture = { id: event.pointerId, pointerType: event.pointerType, tool: selected, points: [], predicted: [], erased: new Set() };
     append(gesture, event);
     renderActive();
   };
 
+  const pointerDown = (event: PointerEvent) => {
+    if (event.button !== 0 || event.pointerType === 'touch') return;
+    event.preventDefault();
+    startStroke(event);
+  };
+
   const pointerMove = (event: PointerEvent) => {
+    if (!gesture && event.pointerType === 'pen' && event.pressure > 0 && !props.readOnly && tool() !== 'portal') {
+      // Recover strokes if iPadOS Safari drops pointerdown during rapid handwriting.
+      startStroke(event);
+      return;
+    }
     const current = gesture;
     if (current?.id !== event.pointerId || current.pointerType !== event.pointerType) return;
-    if (!(event.buttons & 1)) {
+    if (current.pointerType !== 'pen' && !(event.buttons & 1)) {
       finish(event, false, false);
       return;
     }
-    const events = event.getCoalescedEvents?.();
-    for (const sample of events?.length ? events : [event]) {
-      if (sample.pointerId === current.id && sample.pointerType === current.pointerType && (sample.buttons & 1)) append(current, sample);
+    const raw = event.getCoalescedEvents?.();
+    const events = raw?.length ? raw : [event];
+    for (const sample of events) {
+      if (current.pointerType !== 'pen' && !(sample.buttons & 1)) continue;
+      if (sample.pointerId && sample.pointerId !== current.id) continue;
+      append(current, sample);
     }
     current.predicted = [];
     const anchor = current.lastSample;
     if (current.tool !== 'eraser' && anchor) {
-      const tipRadius = current.points.at(-1)?.[2] ?? 1.2;
+      const tipRadius = current.points.at(-1)?.[2] ?? PEN_RADIUS;
       let lastSample = anchor;
       for (const predicted of event.getPredictedEvents?.() ?? []) {
-        if (predicted.pointerId !== current.id || predicted.pointerType !== current.pointerType) break;
+        if (predicted.pointerId && predicted.pointerId !== current.id) break;
         const sample = locate(predicted);
         if (sample.time <= lastSample.time || sample.time - anchor.time > MAX_PREDICTION_MS
           || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) > MAX_PREDICTION_DISTANCE) break;
-        // Keep predicted points unsmoothed so ink visually meets the Pencil tip.
         current.predicted.push([sample.x, sample.y, tipRadius]);
         lastSample = sample;
       }
     }
-    scheduleInk();
+    renderActive();
   };
 
   const finish = (event: PointerEvent, cancelled: boolean, includeRelease = event.pointerType !== 'pen') => {
@@ -447,26 +519,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     }
     const current = gesture;
     if (current?.id !== event.pointerId || current.pointerType !== event.pointerType) return;
-    if (!cancelled) {
-      if (includeRelease) append(current, event, true);
-      // Finish at the last measured contact. The release may already be outside it.
-      if (current.pointerType === 'pen' && current.tool !== 'eraser') {
-        const last = current.lastSample;
-        const tip = current.points.at(-1);
-        if (last && tip && Math.hypot(last.x - tip[0], last.y - tip[1]) >= 0.4) {
-          current.points.push([last.x, last.y, current.tool === 'pen' ? tip[2] * 0.72 : tip[2]]);
-        }
-      }
-    }
-    gesture = undefined;
-    gestureRect = undefined;
-    if (!cancelled) {
-      save(ink.commit(current.tool === 'eraser'
-        ? { add: [], remove: [...current.erased] }
-        : { add: [makeStroke(nanoid(), current.tool, current.points, ink.nextOrder())], remove: [] }));
-    }
-    setErased(new Set<Stroke>());
-    renderActive();
+    commitGesture(cancelled, includeRelease ? event : undefined);
   };
 
   const history = (redo: boolean) => {
@@ -516,9 +569,9 @@ export function WeeklyNotebook(props: NotebookProps) {
           <canvas ref={overlay} class="notebook-active"
             classList={{ 'marker-light': tool() !== 'pen' && !palette().dark, 'place-portal': tool() === 'portal' }}
             style={{ top: `${top()}px`, height: `${size().height}px` }}
-            aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} onPointerMove={pointerMove}
-            onPointerUp={(e) => finish(e, false)} onPointerCancel={(e) => finish(e, true)}
-            onLostPointerCapture={(e) => finish(e, true)} />
+            aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} on:pointermove={pointerMove}
+            on:pointerup={(e) => finish(e, false)} on:pointercancel={(e) => finish(e, true)}
+            on:lostpointercapture={(e) => finish(e, true)} />
           <div ref={margin} class="notebook-portals" aria-label="Порталы листа">
             <For each={visiblePortals()}>{(portal) => {
               const title = () => props.portalTitle(portal);

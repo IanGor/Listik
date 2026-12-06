@@ -10,47 +10,51 @@ function context() {
     quadraticCurveTo: vi.fn(),
     lineTo: vi.fn(),
     arc: vi.fn(),
-    closePath: vi.fn(),
     fill: vi.fn(),
+    stroke: vi.fn(),
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 0,
+    lineCap: '',
+    lineJoin: '',
+    globalCompositeOperation: '',
   };
   return { path, ctx: path as unknown as CanvasRenderingContext2D };
 }
 
-describe('notebook stroke outline', () => {
-  it('draws a deterministic organic pencil outline with a graphite core and tapered ends', () => {
-    const first = context();
-    const second = context();
-    const points: [number, number, number][] = [[10, 4, 1], [20, 4, 2], [30, 4, 1.8], [40, 4, 1.5]];
-    drawInk(first.ctx, points, 'pen', palette);
-    drawInk(second.ctx, points, 'pen', palette);
-
-    expect(first.path.quadraticCurveTo.mock.calls).toEqual(second.path.quadraticCurveTo.mock.calls);
-    expect(first.path.arc.mock.calls).toEqual(second.path.arc.mock.calls);
-    expect(first.path.fill).toHaveBeenCalledTimes(2);
-    // Outer pass end cap tapers below the raw radius, and start cap tapers too.
-    expect(first.path.arc.mock.calls[0][2]).toBeCloseTo(1.5 * 0.65);
-    expect(first.path.arc.mock.calls[1][2]).toBeCloseTo(1 * 0.72);
-    expect(first.ctx.globalAlpha).toBe(1);
-  });
-
-  it('rounds a sharp reversal on both passes', () => {
+describe('notebook stroke renderer', () => {
+  it('draws a smooth single-pass monoline pen stroke with midpoint quadratic curves', () => {
     const { path, ctx } = context();
-    drawInk(ctx, [[10, 4, 1], [20, 4, 1.5], [13, 5, 1]], 'pen', palette);
-    expect(path.arc.mock.calls.filter(([x, y]) => x === 20 && y === 4)).toHaveLength(4);
-    expect(path.fill).toHaveBeenCalledTimes(2);
+    const points: [number, number, number][] = [[10, 4, 1.25], [20, 8, 1.25], [30, 4, 1.25], [40, 10, 1.25]];
+    drawInk(ctx, points, 'pen', palette);
+
+    expect(path.strokeStyle).toBe('#222');
+    expect(path.lineWidth).toBe(2.5);
+    expect(path.lineCap).toBe('round');
+    expect(path.lineJoin).toBe('round');
+    expect(path.globalCompositeOperation).toBe('source-over');
+    expect(path.moveTo).toHaveBeenCalledExactlyOnceWith(10, 4);
+    expect(path.quadraticCurveTo.mock.calls).toEqual([
+      [20, 8, 25, 6],
+      [30, 4, 35, 7],
+    ]);
+    expect(path.lineTo).toHaveBeenCalledExactlyOnceWith(40, 10);
+    expect(path.stroke).toHaveBeenCalledTimes(1);
+    expect(path.fill).not.toHaveBeenCalled();
   });
 
-  it('draws a tap as one circle and keeps marker ends flat', () => {
+  it('draws a tap as one filled circle and keeps marker ends flat with multiply blend', () => {
     const tap = context();
-    drawInk(tap.ctx, [[10, 4, 0.75]], 'pen', palette);
-    expect(tap.path.arc).toHaveBeenCalledExactlyOnceWith(10, 4, 0.75, 0, -Math.PI * 2, true);
+    drawInk(tap.ctx, [[10, 4, 1.25]], 'pen', palette);
+    expect(tap.path.arc).toHaveBeenCalledExactlyOnceWith(10, 4, 1.25, 0, Math.PI * 2);
     expect(tap.path.fill).toHaveBeenCalledTimes(1);
+    expect(tap.path.stroke).not.toHaveBeenCalled();
 
     const marker = context();
-    drawInk(marker.ctx, [[10, 4, 6.5], [30, 4, 6.5]], 'yellow', palette);
-    expect(marker.path.arc).not.toHaveBeenCalled();
-    expect(marker.path.lineTo).toHaveBeenCalledWith(30, -2.5);
-    expect(marker.ctx.globalCompositeOperation).toBe('multiply');
-    expect(marker.path.fill).toHaveBeenCalledTimes(1);
+    drawInk(marker.ctx, [[10, 4, 13], [30, 4, 13]], 'yellow', palette);
+    expect(marker.path.lineWidth).toBe(26);
+    expect(marker.path.lineCap).toBe('butt');
+    expect(marker.path.globalCompositeOperation).toBe('multiply');
+    expect(marker.path.stroke).toHaveBeenCalledTimes(1);
   });
 });
