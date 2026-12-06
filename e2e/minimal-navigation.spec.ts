@@ -513,8 +513,14 @@ test('notebook strokes cannot extend a native selection into the tree or header'
   await expect(paper).toBeVisible();
   const header = page.locator('.minimal-topbar');
   const selectionStyle = (el: HTMLElement) => getComputedStyle(el).userSelect;
+  const beginSelection = (el: HTMLElement) => el.dispatchEvent(new Event('selectstart', { cancelable: true, bubbles: true }));
   const startTouch = (el: HTMLElement) => el.dispatchEvent(new TouchEvent('touchstart', { cancelable: true, bubbles: true }));
   expect(await row.evaluate(startTouch)).toBe(true);
+  // Tree and header are non-selectable immediately while the notebook is open, before any stroke starts.
+  expect(await row.evaluate(selectionStyle)).toBe('none');
+  expect(await header.evaluate(selectionStyle)).toBe('none');
+  expect(await row.evaluate(beginSelection)).toBe(false);
+  expect(await header.evaluate(beginSelection)).toBe(false);
   const selectRow = () => row.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -523,6 +529,12 @@ test('notebook strokes cannot extend a native selection into the tree or header'
   });
   const nativeSelection = () => page.evaluate(() => window.getSelection()!.toString());
   await selectRow();
+  await expect.poll(nativeSelection).toBe('');
+  // Explicitly clicking a row opens its editor and allows selection inside it.
+  await row.click();
+  expect(await editor.evaluate(beginSelection)).toBe(true);
+  expect(await editor.evaluate(selectionStyle)).not.toBe('none');
+  await editor.press('Control+a');
   expect(await nativeSelection()).toBe('Текст для выделения');
   const box = (await paper.boundingBox())!;
   const x = Math.round(box.x + 180);
@@ -535,9 +547,9 @@ test('notebook strokes cannot extend a native selection into the tree or header'
     await page.mouse.down();
   }
   await expect.poll(nativeSelection).toBe('');
+  await expect(editor).toHaveCount(0);
   expect(await row.evaluate(selectionStyle)).toBe('none');
   expect(await header.evaluate(selectionStyle)).toBe('none');
-  const beginSelection = (el: HTMLElement) => el.dispatchEvent(new Event('selectstart', { cancelable: true, bubbles: true }));
   expect(await header.evaluate(beginSelection)).toBe(false);
   expect(await row.evaluate(beginSelection)).toBe(false);
   if (cdp) {

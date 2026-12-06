@@ -690,6 +690,7 @@ export function Outline(props: { o: Outliner }) {
                 onPlacePortal={(y) => placePortal(sheet.week, y)}
                 onFollowPortal={notebook.followPortal}
                 onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
+                onEngage={() => { if (o.focus()) o.setFocus(null); }}
                 onClose={notebook.close}
               />
             )}

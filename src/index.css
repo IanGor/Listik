@@ -5297,15 +5297,22 @@ body.is-dragging * {
   -webkit-tap-highlight-color: transparent;
 }
 
+.minimal-outline.notebook-open :is(.minimal-topbar, .minimal-topbar *, .desk > .main, .desk > .main *),
 .minimal-outline.notebook-contact :is(.minimal-topbar, .minimal-topbar *, .desk > .main, .desk > .main *) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
+.minimal-outline.notebook-open:not(.notebook-contact) .desk > .main :is([contenteditable], [contenteditable] *) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 .weekly-notebook {
   --notebook-margin: max(76px, 15%);
-  --notebook-grid: 22px;
+  --notebook-grid: 28px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -5416,7 +5423,7 @@ body.is-dragging * {
   overflow: hidden;
   background-color: var(--canvas);
   background-image:
-    radial-gradient(circle, color-mix(in srgb, var(--faint) 33%, transparent) .75px, transparent 1px),
+    radial-gradient(circle, color-mix(in srgb, var(--faint) 33%, transparent) .85px, transparent 1.1px),
     linear-gradient(to right, var(--sketch-margin) 0 var(--notebook-margin), var(--canvas) var(--notebook-margin));
   background-size: var(--notebook-grid) var(--notebook-grid), 100% 100%;
 }

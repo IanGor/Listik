@@ -13,13 +13,15 @@ const sampleStroke = makeStroke('stroke-1', 'pen', [[12, 1018, 2], [40, 1031, 3]
 const emptySheet: NotebookSheet = { week: 'original-week', period, portals: [] };
 
 describe('notebook ink', () => {
-  it('uses pressure and speed to shape the pen, while a marker keeps its width', () => {
+  it('uses pressure and speed to shape the pen, tracks fast strokes closely, and keeps marker width fixed', () => {
     const first = { x: 0, y: 0, time: 0, pressure: 0.3 };
     const start = inkPoint(first, 'pen');
+    const slow = inkPoint({ x: 2, y: 0, time: 20, pressure: 0.2 }, 'pen', start, first);
     const light = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.2 }, 'pen', start, first);
     const heavy = inkPoint({ x: 10, y: 0, time: 20, pressure: 0.8 }, 'pen', start, first);
     const fast = inkPoint({ x: 40, y: 0, time: 20, pressure: 0.8 }, 'pen', start, first);
-    expect(light[0]).toBeCloseTo(5.5);
+    expect(light[0]).toBeCloseTo(8);
+    expect(fast[0] / 40).toBeGreaterThan(slow[0] / 2);
     expect(heavy[2]).toBeGreaterThan(light[2]);
     expect(fast[2]).toBeLessThan(heavy[2]);
     expect(inkPoint({ x: 1, y: 2, time: 1, pressure: 0.8 }, 'yellow')[2])

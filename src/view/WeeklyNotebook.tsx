@@ -17,8 +17,8 @@ type Gesture = {
 
 const MIN_COAST_SPEED = 0.06;
 const COAST_DECAY_MS = 140;
-const MAX_PREDICTION_MS = 24;
-const MAX_PREDICTION_DISTANCE = 16;
+const MAX_PREDICTION_MS = 32;
+const MAX_PREDICTION_DISTANCE = 28;
 
 const tools: { id: Tool; title: string; path: string }[] = [
   { id: 'pen', title: 'Перо', path: 'm4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3' },
@@ -52,6 +52,7 @@ interface NotebookProps {
   onPlacePortal: (y: number) => void;
   onFollowPortal: (portal: NotebookPortal) => void;
   onRemovePortal: (portal: NotebookPortal) => void;
+  onEngage?: () => void;
   onClose: () => void;
 }
 
@@ -153,19 +154,36 @@ export function WeeklyNotebook(props: NotebookProps) {
     theme.addEventListener('change', readPalette);
     window.addEventListener('resize', measure);
     const outline = scroller.closest('.minimal-outline')!;
+    const openClass = 'notebook-open';
     const lockClass = 'notebook-contact';
+    outline.classList.add(openClass);
     const unlock = () => outline.classList.remove(lockClass);
     const isOnPaper = (event: Event) => event.target instanceof Node && scroller.contains(event.target);
-    // Keep WebKit from starting a selection during a stroke or its trailing native events.
-    // A fresh gesture in the tree restores text selection before its default action.
+    const blurOutsidePaper = () => {
+      props.onEngage?.();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && outline.contains(active) && !scroller.contains(active)) active.blur();
+    };
+    const isStaticChromeOrTree = (node: Node | null) => {
+      const el = node instanceof Element ? node : node?.parentElement;
+      return !!el && outline.contains(el) && !!el.closest('.minimal-topbar, .desk > .main') && !el.closest('[contenteditable]');
+    };
+    // Keep the tree read-only to native text selection while the notebook is open,
+    // allowing selection only inside an explicitly focused editor when the paper is idle.
     const onContact = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      if (isOnPaper(event)) outline.classList.add(lockClass);
-      else if (!surfaceInUse()) unlock();
+      if (isOnPaper(event)) {
+        outline.classList.add(lockClass);
+        blurOutsidePaper();
+        clearSelection();
+      } else if (!surfaceInUse() && (event.pointerType !== 'touch' || event.timeStamp >= ignoreTouchUntil)) {
+        unlock();
+      }
     };
     const onTouchStart = (event: TouchEvent) => {
       outline.classList.add(lockClass);
       event.preventDefault();
+      blurOutsidePaper();
       clearSelection();
     };
     const onKeyStart = (event: KeyboardEvent) => {
@@ -173,10 +191,20 @@ export function WeeklyNotebook(props: NotebookProps) {
     };
     const stopSelection = (event: Event) => {
       const target = event.target;
-      if (surfaceInUse() || (outline.classList.contains(lockClass) && target instanceof Element
-        && outline.contains(target) && target.closest('.minimal-topbar, .desk > .main'))) event.preventDefault();
+      if (!(target instanceof Element) || !outline.contains(target)) return;
+      if (surfaceInUse() || outline.classList.contains(lockClass) || isStaticChromeOrTree(target)) event.preventDefault();
     };
-    const discardSelection = () => { if (surfaceInUse()) clearSelection(); };
+    const discardSelection = () => {
+      if (surfaceInUse() || outline.classList.contains(lockClass)) {
+        clearSelection();
+        return;
+      }
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      if (isStaticChromeOrTree(selection.anchorNode) || isStaticChromeOrTree(selection.focusNode)) {
+        selection.removeAllRanges();
+      }
+    };
     document.addEventListener('pointerdown', onContact, true);
     document.addEventListener('keydown', onKeyStart, true);
     scroller.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -191,6 +219,7 @@ export function WeeklyNotebook(props: NotebookProps) {
       scroller.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('selectstart', stopSelection, true);
       document.removeEventListener('selectionchange', discardSelection);
+      outline.classList.remove(openClass);
       unlock();
       cancelAnimationFrame(drawingFrame);
       stopMomentum();
@@ -350,7 +379,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     if (event.pointerType !== 'pen') overlay.setPointerCapture(event.pointerId);
     gesture = { id: event.pointerId, pointerType: event.pointerType, tool: selected, points: [], predicted: [], erased: new Set() };
     append(gesture, event);
-    scheduleInk();
+    renderActive();
   };
 
   const pointerMove = (event: PointerEvent) => {
@@ -367,17 +396,15 @@ export function WeeklyNotebook(props: NotebookProps) {
     current.predicted = [];
     const anchor = current.lastSample;
     if (current.tool !== 'eraser' && anchor) {
-      let previous = current.points.at(-1);
+      const tipRadius = current.points.at(-1)?.[2] ?? 1.2;
       let lastSample = anchor;
       for (const predicted of event.getPredictedEvents?.() ?? []) {
         if (predicted.pointerId !== current.id || predicted.pointerType !== current.pointerType) break;
         const sample = locate(predicted);
         if (sample.time <= lastSample.time || sample.time - anchor.time > MAX_PREDICTION_MS
           || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) > MAX_PREDICTION_DISTANCE) break;
-        // Predicted pressure can jump as the pencil leaves the screen.
-        sample.pressure = anchor.pressure;
-        previous = inkPoint(sample, current.tool, previous, lastSample);
-        current.predicted.push(previous);
+        // Keep predicted points unsmoothed so ink visually meets the Pencil tip.
+        current.predicted.push([sample.x, sample.y, tipRadius]);
         lastSample = sample;
       }
     }
@@ -398,7 +425,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         const last = current.lastSample;
         const tip = current.points.at(-1);
         if (last && tip && Math.hypot(last.x - tip[0], last.y - tip[1]) >= 0.4) {
-          current.points.push([last.x, last.y, tip[2]]);
+          current.points.push([last.x, last.y, current.tool === 'pen' ? tip[2] * 0.72 : tip[2]]);
         }
       }
     }
