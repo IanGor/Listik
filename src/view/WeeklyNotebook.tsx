@@ -251,6 +251,10 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   function Tile({ tile }: { tile: number }) {
     let canvas!: HTMLCanvasElement;
+    let rendered: Stroke[] = [];
+    let renderedWidth = 0;
+    let renderedScale = 0;
+    let renderedPalette: InkPalette | undefined;
     const strokes = createMemo(() => {
       revision();
       props.inkRevision;
@@ -259,10 +263,33 @@ export function WeeklyNotebook(props: NotebookProps) {
     }, [], { equals: (a, b) => a.length === b.length && a.every((stroke, i) => stroke === b[i]) });
     const y = tile * TILE_HEIGHT;
     createEffect(() => {
-      const ctx = prepare(canvas, TILE_HEIGHT, y);
+      const currentSize = size();
       const colors = palette();
       const list = strokes();
+      const canAppend = renderedWidth > 0
+        && renderedWidth === currentSize.width
+        && renderedScale === currentSize.scale
+        && renderedPalette === colors
+        && list.length >= rendered.length
+        && rendered.every((stroke, i) => list[i] === stroke);
+      if (canAppend) {
+        if (list.length === rendered.length) return;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(currentSize.scale, 0, 0, currentSize.scale, 0, -y * currentSize.scale);
+          for (let i = rendered.length; i < list.length; i++) {
+            drawInk(ctx, list[i].points, list[i].ink, colors);
+          }
+          rendered = list;
+          return;
+        }
+      }
+      const ctx = prepare(canvas, TILE_HEIGHT, y);
       if (ctx) for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+      rendered = list;
+      renderedWidth = currentSize.width;
+      renderedScale = currentSize.scale;
+      renderedPalette = colors;
     });
     onCleanup(() => { canvas.width = canvas.height = 0; });
     return <canvas ref={canvas} class="notebook-tile" style={{ top: `${y}px`, height: `${TILE_HEIGHT}px` }} aria-hidden="true" />;
@@ -280,8 +307,9 @@ export function WeeklyNotebook(props: NotebookProps) {
     drawingFrame = requestAnimationFrame(() => { drawingFrame = 0; renderActive(); });
   };
 
+  let gestureRect: DOMRect | undefined;
   const locate = (event: PointerEvent) => {
-    const rect = scroller.getBoundingClientRect();
+    const rect = gestureRect ?? scroller.getBoundingClientRect();
     return {
       x: Math.max(0, Math.min(scroller.clientWidth, event.clientX - rect.left)),
       y: Math.max(0, event.clientY - rect.top + scroller.scrollTop),
@@ -371,12 +399,13 @@ export function WeeklyNotebook(props: NotebookProps) {
       penId = event.pointerId;
       overlay.setPointerCapture(event.pointerId);
     }
-    scroller.focus({ preventScroll: true });
+    if (document.activeElement !== scroller) scroller.focus({ preventScroll: true });
     clearSelection();
     if (props.readOnly) return;
     const selected = tool();
     if (selected === 'portal') return placed(event);
     if (event.pointerType !== 'pen') overlay.setPointerCapture(event.pointerId);
+    gestureRect = scroller.getBoundingClientRect();
     gesture = { id: event.pointerId, pointerType: event.pointerType, tool: selected, points: [], predicted: [], erased: new Set() };
     append(gesture, event);
     renderActive();
@@ -430,6 +459,7 @@ export function WeeklyNotebook(props: NotebookProps) {
       }
     }
     gesture = undefined;
+    gestureRect = undefined;
     if (!cancelled) {
       save(ink.commit(current.tool === 'eraser'
         ? { add: [], remove: [...current.erased] }

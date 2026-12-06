@@ -2,7 +2,7 @@ import type { Ink, InkPoint } from '../model/notebook';
 
 export type InkPalette = Record<Ink, string> & { dark: boolean };
 
-const GRAIN_SIZE = 128;
+const GRAIN_SIZE = 64;
 const patternCache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern | null>>();
 let grainField: Float32Array | null = null;
 
@@ -83,9 +83,6 @@ function pencilFill(ctx: CanvasRenderingContext2D, color: string): string | Canv
   }
   tctx.putImageData(img, 0, 0);
   const pattern = ctx.createPattern(tile, 'repeat');
-  if (pattern && typeof DOMMatrix !== 'undefined' && typeof pattern.setTransform === 'function') {
-    pattern.setTransform(new DOMMatrix().scale(0.5));
-  }
   byColor.set(color, pattern);
   return pattern ?? color;
 }

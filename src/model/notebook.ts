@@ -70,7 +70,7 @@ export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, lastSamp
   const speed = Math.hypot(sample.x - lastSample.x, sample.y - lastSample.y) / elapsed;
   const isPen = ink === 'pen';
   const pressure = Math.pow(Math.max(0.05, Math.min(1, sample.pressure)), 0.72);
-  const radius = isPen ? (0.55 + 1.55 * pressure) / (1 + Math.min(speed, 4) * 0.18) : 6.5;
+  const radius = isPen ? (0.55 + 1.55 * pressure) / (1 + Math.min(speed, 4) * 0.18) : 13;
   const smoothing = isPen ? Math.min(0.97, 0.68 + Math.min(speed, 1.2) * 0.24) : 0.72;
   const pressureSmoothing = 1 - Math.exp(-elapsed / 10);
   return [
