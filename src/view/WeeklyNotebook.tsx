@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { nanoid } from 'nanoid';
-import { erases, inkPoint, makeStroke, NotebookInk, PEN_RADIUS, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
+import { erases, inkPoint, makeStroke, NotebookInk, PEN_RADIUS, smoothStrokePoints, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
 
@@ -335,14 +335,15 @@ export function WeeklyNotebook(props: NotebookProps) {
     if (ctx && gesture && gesture.tool !== 'eraser' && gesture.points.length) {
       const points = gesture.predicted.length ? [...gesture.points, ...gesture.predicted] : gesture.points;
       drawInk(ctx, points, gesture.tool, palette());
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const [px, py] of points) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, maxR = PEN_RADIUS;
+      for (const [px, py, pr] of points) {
         if (px < minX) minX = px;
         if (py < minY) minY = py;
         if (px > maxX) maxX = px;
         if (py > maxY) maxY = py;
+        if (pr > maxR) maxR = pr;
       }
-      const pad = (points[0][2] || PEN_RADIUS) * 2 + 6;
+      const pad = maxR * 2 + 6;
       overlayDirty = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
     }
   };
@@ -377,9 +378,12 @@ export function WeeklyNotebook(props: NotebookProps) {
       if (current.erased.size !== before) setErased(new Set(current.erased));
       current.points[0] = point;
     } else {
-      if (last && previous && Math.hypot(sample.x - previous[0], sample.y - previous[1]) < 0.4) return;
+      const minStep = last ? 0.4 : current.tool === 'pen' ? 1.15 : 2;
+      if (previous && Math.hypot(sample.x - previous[0], sample.y - previous[1]) < minStep) return;
       const point = inkPoint(sample, current.tool, previous, current.lastSample);
-      if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) > 0.08) current.points.push(point);
+      if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) >= (last ? 0.3 : 0.7)) {
+        current.points.push(point);
+      }
       if (sample.y + size().height * 0.45 > extent()) grow(sample.y + size().height + 160);
     }
     current.lastSample = sample;
@@ -449,8 +453,14 @@ export function WeeklyNotebook(props: NotebookProps) {
       if (!cancelled) save(ink.commit({ add: [], remove: [...current.erased] }));
       setErased(new Set<Stroke>());
     } else if (current.points.length > 0) {
+      // Catch up EMA lag to the last valid move sample so short strokes end where the stylus lifted.
+      const tail = current.points[current.points.length - 1];
+      if (current.lastSample && Math.hypot(current.lastSample.x - tail[0], current.lastSample.y - tail[1]) > 0.4) {
+        current.points.push([current.lastSample.x, current.lastSample.y, tail[2]]);
+      }
       // Always preserve ink already drawn, even if iPadOS Safari fires pointercancel or lostpointercapture.
-      save(ink.commit({ add: [makeStroke(nanoid(), current.tool, current.points, ink.nextOrder())], remove: [] }));
+      const smoothed = smoothStrokePoints(current.points, current.tool);
+      save(ink.commit({ add: [makeStroke(nanoid(), current.tool, smoothed, ink.nextOrder())], remove: [] }));
     }
     renderActive();
   };

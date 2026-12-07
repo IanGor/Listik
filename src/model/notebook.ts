@@ -63,11 +63,69 @@ export function tilesFor(top: number, bottom: number, buffer = 0): number[] {
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
 }
 
-export const PEN_RADIUS = 1.25;
+export const PEN_RADIUS = 1.45;
 export const MARKER_RADIUS = 13;
 
-export function inkPoint(sample: Sample, ink: Ink, _previous?: InkPoint, _lastSample = sample): InkPoint {
-  return [sample.x, sample.y, ink === 'pen' ? PEN_RADIUS : MARKER_RADIUS];
+const MIN_PEN_RADIUS = 0.95;
+const MAX_PEN_RADIUS = 2.05;
+
+export function inkPoint(sample: Sample, ink: Ink, previous?: InkPoint, lastSample = sample): InkPoint {
+  if (ink !== 'pen') {
+    if (!previous) return [sample.x, sample.y, MARKER_RADIUS];
+    const alpha = 0.72;
+    return [
+      previous[0] + (sample.x - previous[0]) * alpha,
+      previous[1] + (sample.y - previous[1]) * alpha,
+      MARKER_RADIUS,
+    ];
+  }
+
+  const elapsed = Math.max(1, sample.time - lastSample.time);
+  const speed = Math.hypot(sample.x - lastSample.x, sample.y - lastSample.y) / elapsed;
+  const clampedPressure = Math.max(0.05, Math.min(1, sample.pressure));
+  const pressureFactor = 0.78 + 0.44 * Math.pow(clampedPressure, 0.65);
+  const speedFactor = 1 / (1 + Math.min(speed, 2.5) * 0.14);
+  const targetRadius = Math.max(MIN_PEN_RADIUS, Math.min(MAX_PEN_RADIUS, PEN_RADIUS * pressureFactor * speedFactor));
+
+  if (!previous) return [sample.x, sample.y, targetRadius];
+
+  const posAlpha = Math.min(0.92, 0.62 + Math.min(speed, 1.2) * 0.25);
+  const radiusAlpha = Math.max(0.12, Math.min(0.45, 1 - Math.exp(-elapsed / 18)));
+  return [
+    previous[0] + (sample.x - previous[0]) * posAlpha,
+    previous[1] + (sample.y - previous[1]) * posAlpha,
+    previous[2] + (targetRadius - previous[2]) * radiusAlpha,
+  ];
+}
+
+// One gentle corner-preserving smoothing pass after lift to polish micro-jitter without shifting endpoints.
+export function smoothStrokePoints(points: InkPoint[], ink: Ink): InkPoint[] {
+  if (ink !== 'pen' || points.length < 4) return points;
+  const result: InkPoint[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+    const ax = curr[0] - prev[0];
+    const ay = curr[1] - prev[1];
+    const bx = next[0] - curr[0];
+    const by = next[1] - curr[1];
+    const al = Math.hypot(ax, ay);
+    const bl = Math.hypot(bx, by);
+    const cos = al > 1e-4 && bl > 1e-4 ? (ax * bx + ay * by) / (al * bl) : 1;
+    // Keep sharp corners crisp (e.g. peaks in "л", "м", "т", "к").
+    if (cos < 0.25) {
+      result.push(curr);
+    } else {
+      result.push([
+        prev[0] * 0.2 + curr[0] * 0.6 + next[0] * 0.2,
+        prev[1] * 0.2 + curr[1] * 0.6 + next[1] * 0.2,
+        prev[2] * 0.25 + curr[2] * 0.5 + next[2] * 0.25,
+      ]);
+    }
+  }
+  result.push(points[points.length - 1]);
+  return result;
 }
 
 export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number): Stroke {

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isoWeek } from '../src/model/calendar';
-import { erases, inkPoint, insertPortal, normalizePortals, makeStroke, NotebookInk, tilesFor, type NotebookSheet, type WeekPeriod } from '../src/model/notebook';
+import { erases, inkPoint, insertPortal, normalizePortals, makeStroke, NotebookInk, smoothStrokePoints, tilesFor, type NotebookSheet, type WeekPeriod } from '../src/model/notebook';
 import { openDb, putMeta, getMeta, request } from '../src/persist/db';
 import { NotebookStorage } from '../src/persist/notebook';
 import { Persistence } from '../src/persist/idb';
@@ -13,15 +13,32 @@ const sampleStroke = makeStroke('stroke-1', 'pen', [[12, 1018, 2], [40, 1031, 3]
 const emptySheet: NotebookSheet = { week: 'original-week', period, portals: [] };
 
 describe('notebook ink', () => {
-  it('tracks raw coordinates immediately with fixed pen and marker widths', () => {
+  it('smooths coordinates and modulates pen width gently by pressure and speed while keeping marker fixed', () => {
     const first = { x: 0, y: 0, time: 0, pressure: 0.3 };
     const start = inkPoint(first, 'pen');
+    expect(start[0]).toBe(0);
+    expect(start[1]).toBe(0);
+
     const light = inkPoint({ x: 10, y: 4, time: 20, pressure: 0.2 }, 'pen', start, first);
-    const heavy = inkPoint({ x: 10, y: 4, time: 20, pressure: 0.8 }, 'pen', start, first);
-    const fast = inkPoint({ x: 40, y: 8, time: 20, pressure: 0.8 }, 'pen', start, first);
-    expect(light).toEqual([10, 4, start[2]]);
-    expect(heavy[2]).toBe(light[2]);
-    expect(fast).toEqual([40, 8, start[2]]);
+    const heavy = inkPoint({ x: 10, y: 4, time: 20, pressure: 0.85 }, 'pen', start, first);
+    const fast = inkPoint({ x: 40, y: 8, time: 20, pressure: 0.85 }, 'pen', start, first);
+    expect(light[0]).toBeGreaterThan(0);
+    expect(light[0]).toBeLessThan(10);
+    expect(heavy[2]).toBeGreaterThan(light[2]);
+    expect(fast[2]).toBeLessThan(heavy[2]);
+
+    const raw: [number, number, number][] = [
+      [0, 0, 1.4], [10, 2, 1.5], [20, 0, 1.6], [30, 2, 1.5], [40, 0, 1.4],
+    ];
+    const smoothed = smoothStrokePoints(raw, 'pen');
+    expect(smoothed[0]).toEqual(raw[0]);
+    expect(smoothed.at(-1)).toEqual(raw.at(-1));
+    expect(smoothed[2][1]).toBeGreaterThan(0);
+
+    // Sharp corners stay anchored.
+    const corner: [number, number, number][] = [[0, 0, 1.5], [10, 0, 1.5], [20, 0, 1.5], [10, 10, 1.5]];
+    expect(smoothStrokePoints(corner, 'pen')[2]).toEqual([20, 0, 1.5]);
+
     expect(inkPoint({ x: 1, y: 2, time: 1, pressure: 0.8 }, 'yellow')[2])
       .toBe(inkPoint({ x: 7, y: 2, time: 8, pressure: 0.1 }, 'yellow')[2]);
     expect(inkPoint({ x: 1, y: 2, time: 1, pressure: 0.5 }, 'yellow')[2]).toBeGreaterThan(start[2] * 5);
