@@ -19,7 +19,8 @@ export interface OmniboxRequest {
 type Entry =
   | { kind: 'filter'; count: number }
   | { kind: 'favorite'; hit: OmniboxHit }
-  | { kind: 'node'; hit: OmniboxHit };
+  | { kind: 'node'; hit: OmniboxHit }
+  | { kind: 'create'; text: string };
 
 const shortPath = (path: string[]) => (path.length > 2 ? ['…', ...path.slice(-2)] : path).join(' › ');
 const viewportHeight = () => window.visualViewport?.height ?? window.innerHeight;
@@ -135,6 +136,13 @@ export function MinimalOmnibox(props: {
     return favoriteOmniboxNodes(o.doc, ids, 3);
   });
 
+  const canCreate = () => !o.readOnly && query().trim().length > 0;
+  const hasResultHits = () => {
+    const r = results();
+    return !!r && (r.inScope.length > 0 || r.outside.length > 0);
+  };
+  const showFilterRow = () => !pickOnly() && (hasResultHits() || !canCreate());
+
   const entries = createMemo<Entry[]>(() => {
     const r = results();
     if (!r) {
@@ -143,17 +151,12 @@ export function MinimalOmnibox(props: {
         ...recents().map((hit): Entry => ({ kind: 'favorite', hit })),
       ];
     }
-    if (pickOnly()) {
-      return [
-        ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
-        ...r.outside.map((hit): Entry => ({ kind: 'node', hit })),
-      ];
-    }
-    return [
-      { kind: 'filter', count: r.scopeTotal },
-      ...r.inScope.map((hit): Entry => ({ kind: 'node', hit })),
-      ...r.outside.map((hit): Entry => ({ kind: 'node', hit })),
-    ];
+    const list: Entry[] = [];
+    if (showFilterRow()) list.push({ kind: 'filter', count: r.scopeTotal });
+    for (const hit of r.inScope) list.push({ kind: 'node', hit });
+    for (const hit of r.outside) list.push({ kind: 'node', hit });
+    if (canCreate()) list.push({ kind: 'create', text: query().trim() });
+    return list;
   });
 
   createEffect(() => {
@@ -207,9 +210,18 @@ export function MinimalOmnibox(props: {
     else openFavorite(id);
   };
 
+  const createInInbox = () => {
+    const text = query().trim();
+    if (!text || o.readOnly) return;
+    const id = o.createInInbox(text);
+    if (!id) return;
+    pickTarget(id, 'node');
+  };
+
   const activate = (entry: Entry | undefined) => {
     if (!entry) return;
     if (entry.kind === 'filter') applyFilter();
+    else if (entry.kind === 'create') createInInbox();
     else pickTarget(entry.hit.id, entry.kind === 'favorite' ? 'favorite' : 'node');
   };
 
@@ -243,7 +255,7 @@ export function MinimalOmnibox(props: {
     }
     if (e.key === 'Tab' && !e.shiftKey && !pickOnly()) {
       const cur = list[active()];
-      if (cur && cur.kind !== 'filter') {
+      if (cur && cur.kind !== 'filter' && cur.kind !== 'create') {
         e.preventDefault();
         scopeInto(cur.hit.id);
       }
@@ -387,7 +399,7 @@ export function MinimalOmnibox(props: {
             }>
               {(r) => (
                 <>
-                  <Show when={!pickOnly()}>
+                  <Show when={showFilterRow()}>
                     <div
                       role="option"
                       class="omnibox-item omnibox-action"
@@ -412,17 +424,44 @@ export function MinimalOmnibox(props: {
                     <Show when={!pickOnly()}>
                       <div class="omnibox-section">{scopeTitle() ? `Внутри «${scopeTitle()}»` : 'Перейти к узлу'}</div>
                     </Show>
-                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => (pickOnly() ? i() : i() + 1))}</For>
+                    <For each={r().inScope}>{(hit, i) => renderNodeRow(hit, () => (showFilterRow() ? i() + 1 : i()))}</For>
                   </Show>
 
                   <Show when={r().outside.length}>
                     <Show when={!pickOnly()}>
                       <div class="omnibox-section">В остальном документе</div>
                     </Show>
-                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => (pickOnly() ? i() + r().inScope.length : i() + 1 + r().inScope.length))}</For>
+                    <For each={r().outside}>{(hit, i) => renderNodeRow(hit, () => (showFilterRow() ? i() + 1 + r().inScope.length : i() + r().inScope.length))}</For>
                   </Show>
 
-                  <Show when={!r().inScope.length && !r().outside.length}>
+                  <Show when={canCreate()}>
+                    {(() => {
+                      const idx = () => (showFilterRow() ? 1 : 0) + r().inScope.length + r().outside.length;
+                      return (
+                        <>
+                          <Show when={hasResultHits()}>
+                            <div class="omnibox-divider" role="separator" />
+                          </Show>
+                          <div
+                            role="option"
+                            class="omnibox-item omnibox-action omnibox-create"
+                            classList={{ active: active() === idx() }}
+                            aria-selected={active() === idx()}
+                            onPointerMove={() => active() !== idx() && setActive(idx())}
+                            onClick={createInInbox}
+                          >
+                            <svg class="omnibox-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                            <span class="omnibox-action-label">Создать «{query().trim()}»</span>
+                            <span class="omnibox-count">в Inbox</span>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </Show>
+
+                  <Show when={!hasResultHits() && !canCreate()}>
                     <p class="omnibox-empty">Ничего не найдено</p>
                   </Show>
                 </>

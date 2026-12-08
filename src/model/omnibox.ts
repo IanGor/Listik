@@ -1,3 +1,4 @@
+import { findPeriod, isoWeek, periodAt } from './calendar';
 import type { Doc } from './doc';
 import { plainText } from './format';
 import { findMatches, isEmptyQuery, normalize, parseQuery, type TextIndex } from './search';
@@ -12,6 +13,10 @@ export interface OmniboxHit {
   hasChildren: boolean;
   inScope: boolean;
   score: number;
+  /** Calendar proximity to today: 4 = today, 3 = current week, 2 = current month, 1 = current year, 0 = rest. */
+  proximity?: number;
+  /** Distance in days from today when inside a calendar period (smaller is closer). */
+  dayDistance?: number;
 }
 
 export interface OmniboxResult {
@@ -68,7 +73,62 @@ function scoreNode(doc: Doc, id: NodeId, rawNorm: string, terms: string[], tags:
   return score;
 }
 
+interface CalendarAnchors {
+  todayId: NodeId | null;
+  weekId: NodeId | null;
+  monthId: NodeId | null;
+  yearId: NodeId | null;
+  todayDay: number;
+  hasAny: boolean;
+}
+
+const utcDay = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+
+function calendarAnchors(doc: Doc, tags: TagIndex, now: Date): CalendarAnchors {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  const w = isoWeek(y, m, d);
+  const todayId = findPeriod(doc, tags, { kind: 'day', y, m, d });
+  const weekId = findPeriod(doc, tags, { kind: 'week', y, m, w });
+  const monthId = findPeriod(doc, tags, { kind: 'month', y, m });
+  const yearId = findPeriod(doc, tags, { kind: 'year', y });
+  return {
+    todayId,
+    weekId,
+    monthId,
+    yearId,
+    todayDay: utcDay(y, m, d),
+    hasAny: !!(todayId || weekId || monthId || yearId),
+  };
+}
+
+function calendarProximity(doc: Doc, id: NodeId, anchors: CalendarAnchors): { proximity: number; dayDistance: number } {
+  if (!anchors.hasAny) return { proximity: 0, dayDistance: Infinity };
+  let dayDistance = Infinity;
+  for (let cur: NodeId | null = id; cur !== null && cur !== doc.root; cur = doc.get(cur).parent) {
+    if (cur === anchors.todayId) return { proximity: 4, dayDistance: 0 };
+    if (dayDistance === Infinity) {
+      const p = periodAt(doc, cur);
+      if (p?.kind === 'day') {
+        dayDistance = Math.abs(utcDay(p.y, p.m, p.d) - anchors.todayDay);
+        if (dayDistance === 0) return { proximity: 4, dayDistance: 0 };
+      }
+    }
+    if (cur === anchors.weekId) return { proximity: 3, dayDistance: dayDistance === Infinity ? 0.5 : dayDistance };
+    if (cur === anchors.monthId) return { proximity: 2, dayDistance: dayDistance === Infinity ? 15 : dayDistance };
+    if (cur === anchors.yearId) return { proximity: 1, dayDistance };
+  }
+  return { proximity: 0, dayDistance: Infinity };
+}
+
 function compareHits(a: OmniboxHit, b: OmniboxHit): number {
+  const pa = a.proximity ?? 0;
+  const pb = b.proximity ?? 0;
+  if (pb !== pa) return pb - pa;
+  const da = a.dayDistance ?? Infinity;
+  const db = b.dayDistance ?? Infinity;
+  if (da !== db) return da - db;
   return b.score - a.score || Number(b.hasChildren) - Number(a.hasChildren) || a.path.length - b.path.length || a.title.localeCompare(b.title);
 }
 
@@ -76,6 +136,7 @@ function compareHits(a: OmniboxHit, b: OmniboxHit): number {
  * Searches all nodes for the minimal omnibox. When `scope` is set, splits
  * ranked hits into those inside `scope` and those in the rest of the document
  * so the user can filter inside the scope or jump to any node anywhere.
+ * Prioritizes nodes closest to today in the calendar tree (today → current week → month → year → rest).
  */
 export function searchOmnibox(
   doc: Doc,
@@ -84,6 +145,7 @@ export function searchOmnibox(
   rawQuery: string,
   scope: NodeId | null,
   limit = 10,
+  now = new Date(),
 ): OmniboxResult {
   const trimmed = rawQuery.trim();
   const query = parseQuery(trimmed);
@@ -92,6 +154,7 @@ export function searchOmnibox(
   const matches = findMatches(query, tags, text, doc);
   const rawNorm = normalize(trimmed);
   const stop = scope ?? doc.root;
+  const anchors = calendarAnchors(doc, tags, now);
   const inScopeAll: OmniboxHit[] = [];
   const outsideAll: OmniboxHit[] = [];
 
@@ -100,6 +163,7 @@ export function searchOmnibox(
     if (scope !== null && id === scope) continue;
     const inScope = scope === null || doc.within(id, scope);
     const title = plainText(doc.content(id).text, true).trim() || 'Без названия';
+    const { proximity, dayDistance } = calendarProximity(doc, id, anchors);
     const hit: OmniboxHit = {
       id,
       title,
@@ -107,6 +171,8 @@ export function searchOmnibox(
       hasChildren: (doc.host(id)?.children.length ?? 0) > 0,
       inScope,
       score: scoreNode(doc, id, rawNorm, query.terms, query.tags),
+      proximity,
+      dayDistance,
     };
     if (inScope) inScopeAll.push(hit);
     else outsideAll.push(hit);

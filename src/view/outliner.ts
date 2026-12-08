@@ -1269,6 +1269,23 @@ export class Outliner {
    * step; the place in the outline stays as it was. The toast can take it
    * back.
    */
+  /** Creates a new bullet at the top of Inbox (creating Inbox if missing) and returns its ID. */
+  createInInbox(text: string): NodeId | null {
+    const t = text.trim();
+    if (!t || this.readOnly) return null;
+    let made: NodeId | null = null;
+    const ops = this.transact(() => {
+      let inbox = findInbox(this.doc);
+      if (inbox === null) {
+        appendTrees(this.ctx, this.doc.root, [{ text: '📥 Inbox', children: [] }]);
+        inbox = findInbox(this.doc)!;
+      }
+      made = placeTrees(this.ctx, inbox, 0, [{ text: t, children: [] }])!.id;
+    });
+    this.history.record({ ops, before: null, after: null });
+    return made;
+  }
+
   capture(text: string): void {
     const t = text.trim();
     if (!t || this.readOnly) return;

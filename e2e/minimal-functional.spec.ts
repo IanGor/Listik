@@ -331,6 +331,53 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики', 'Обычная задача']);
 });
 
+test('omnibox prioritizes matches near today and offers creating new nodes in Inbox even with partial matches', async ({ page }) => {
+  await page.goto('/?db=minimal-omnibox-create&empty');
+
+  // Create a root-level exact match and a today-level match for the same query.
+  const firstRow = page.locator('.row .text').first();
+  await firstRow.click();
+  const editor = page.locator('.row .text[contenteditable]');
+  await editor.fill('Релиз');
+  await editor.press('Escape');
+
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
+  const dayNote = page.locator('.row .text').first();
+  await dayNote.click();
+  await page.locator('.row .text[contenteditable]').fill('Релиз сегодня с командой');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Главная' }).click();
+
+  // 1. Today's match ranks above the root-level match; partial matches still show "Создать ... в Inbox".
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Поиск и переход' });
+  const input = dialog.getByRole('textbox', { name: 'Поиск и переход к узлу' });
+  await input.fill('Релиз');
+  await expect(dialog.locator('.omnibox-title')).toHaveText(['Релиз сегодня с командой', 'Релиз']);
+  const createPartial = dialog.locator('.omnibox-create');
+  await expect(createPartial).toBeVisible();
+  await expect(createPartial).toContainText('Создать «Релиз»');
+  await expect(createPartial).toContainText('в Inbox');
+
+  // 2. When no node matches, "Создать ... в Inbox" replaces "Ничего не найдено" and Enter creates it in Inbox.
+  await input.fill('Новая мысль из омнибокса');
+  await expect(dialog.locator('.omnibox-empty')).toHaveCount(0);
+  const createOnly = dialog.locator('.omnibox-create');
+  await expect(createOnly).toBeVisible();
+  await expect(createOnly).toContainText('Создать «Новая мысль из омнибокса»');
+  await input.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.minimal-branch-title')).toContainText('Inbox');
+  await expect(page.locator('.row .text').first()).toHaveText('Новая мысль из омнибокса');
+
+  // 3. Clicking "Создать ... в Inbox" even when a partial match exists also creates a new node in Inbox.
+  await page.keyboard.press('Control+k');
+  await input.fill('Релиз');
+  await dialog.locator('.omnibox-create').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.row .text').first()).toHaveText('Релиз');
+});
+
 test('empty omnibox shows 5 to 10 favorites based on viewport height and switches via keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openStoredOutline(page, 'minimal-omnibox-favorites', {

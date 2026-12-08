@@ -96,4 +96,41 @@ describe('omnibox search and ranking', () => {
       ['Второй', []],
     ]);
   });
+
+  it('prioritizes matches closest to today in the calendar tree (today -> week -> month -> year -> rest)', () => {
+    // 2026-12-08 is Tuesday in ISO week 50 (@w50), December (@m12), @y26.
+    const doc = build([
+      'Calendar',
+      '  @y26',
+      '    @m11',
+      '      @w46',
+      '        @d10 @m11 @y26 @вторник',
+      '          Встреча ноябрь',
+      '    @m12',
+      '      @w49',
+      '        @d02 @m12 @y26 @среда',
+      '          Встреча прошлая неделя',
+      '      @w50',
+      '        @d07 @m12 @y26 @понедельник',
+      '          Встреча вчера',
+      '        @d08 @m12 @y26 @вторник',
+      '          Встреча сегодня',
+      '        @d11 @m12 @y26 @пятница',
+      '          Встреча пятница',
+      'Встреча',
+    ]);
+    const tags = new TagIndex(doc);
+    const text = new TextIndex(doc);
+    const now = new Date(2026, 11, 8, 12, 0, 0);
+
+    const res = searchOmnibox(doc, tags, text, 'встреча', null, 10, now);
+    expect(res.inScope.map((h) => h.title)).toEqual([
+      'Встреча сегодня',
+      'Встреча вчера',
+      'Встреча пятница',
+      'Встреча прошлая неделя',
+      'Встреча ноябрь',
+      'Встреча',
+    ]);
+  });
 });
