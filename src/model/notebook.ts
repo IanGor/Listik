@@ -11,6 +11,8 @@ export interface Stroke {
   ink: Ink;
   order: number;
   points: InkPoint[];
+  minX?: number;
+  maxX?: number;
   minY: number;
   maxY: number;
 }
@@ -55,12 +57,34 @@ export interface NotebookBacklink extends NotebookPortal {
   week: NodeId;
 }
 
+export const TILE_WIDTH = 1024;
 export const TILE_HEIGHT = 1024;
+export const NOTEBOOK_MARGIN = 112;
+export const NOTEBOOK_COLUMN_RIGHT = 812;
 
 export function tilesFor(top: number, bottom: number, buffer = 0): number[] {
   const first = Math.max(0, Math.floor(top / TILE_HEIGHT) - buffer);
   const last = Math.floor(bottom / TILE_HEIGHT) + buffer;
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+}
+
+export function tilesForX(left: number, right: number, buffer = 0): number[] {
+  const first = Math.floor(left / TILE_WIDTH) - buffer;
+  const last = Math.floor(right / TILE_WIDTH) + buffer;
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+}
+
+export const tileKey = (tx: number, ty: number) => `${tx}:${ty}`;
+
+export function strokeBoundsX(stroke: Stroke): [minX: number, maxX: number] {
+  if (stroke.minX !== undefined && stroke.maxX !== undefined) return [stroke.minX, stroke.maxX];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const [x, , radius] of stroke.points) {
+    minX = Math.min(minX, x - radius);
+    maxX = Math.max(maxX, x + radius);
+  }
+  return [minX, maxX];
 }
 
 export const PEN_RADIUS = 1.45;
@@ -129,13 +153,17 @@ export function smoothStrokePoints(points: InkPoint[], ink: Ink): InkPoint[] {
 }
 
 export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number): Stroke {
+  let minX = Infinity;
+  let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const [, y, radius] of points) {
+  for (const [x, y, radius] of points) {
+    minX = Math.min(minX, x - radius);
+    maxX = Math.max(maxX, x + radius);
     minY = Math.min(minY, y - radius);
     maxY = Math.max(maxY, y + radius);
   }
-  return { id, ink, points, order, minY, maxY };
+  return { id, ink, points, order, minX, maxX, minY, maxY };
 }
 
 const distanceToSegment = (p: InkPoint, a: InkPoint, b: InkPoint): number => {
@@ -166,7 +194,7 @@ export interface StrokeChange { add: Stroke[]; remove: Stroke[] }
 const compareIds = (a: { id: string }, b: { id: string }) => a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
 
 export class NotebookInk {
-  private readonly tiles = new Map<number, Set<Stroke>>();
+  private readonly tiles = new Map<string, Set<Stroke>>();
   private readonly strokes = new Map<string, Stroke>();
   private readonly past: StrokeChange[] = [];
   private readonly future: StrokeChange[] = [];
@@ -183,8 +211,12 @@ export class NotebookInk {
     return end;
   }
 
-  at(tile: number): Stroke[] {
-    return [...this.tiles.get(tile) ?? []].sort((a, b) => a.order - b.order || compareIds(a, b));
+  has(tx: number, ty: number): boolean {
+    return (this.tiles.get(tileKey(tx, ty))?.size ?? 0) > 0;
+  }
+
+  at(tx: number, ty: number): Stroke[] {
+    return [...this.tiles.get(tileKey(tx, ty)) ?? []].sort((a, b) => a.order - b.order || compareIds(a, b));
   }
 
   private apply(change: StrokeChange): void {
@@ -192,20 +224,28 @@ export class NotebookInk {
       const stroke = this.strokes.get(id);
       if (!stroke) continue;
       this.strokes.delete(id);
-      for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
-        const set = this.tiles.get(tile);
-        set?.delete(stroke);
-        if (!set?.size) this.tiles.delete(tile);
+      const [minX, maxX] = strokeBoundsX(stroke);
+      for (const ty of tilesFor(stroke.minY, stroke.maxY)) {
+        for (const tx of tilesForX(minX, maxX)) {
+          const key = tileKey(tx, ty);
+          const set = this.tiles.get(key);
+          set?.delete(stroke);
+          if (!set?.size) this.tiles.delete(key);
+        }
       }
     }
     for (const stroke of change.add) {
       if (this.strokes.has(stroke.id)) continue;
       this.strokes.set(stroke.id, stroke);
       this.sequence = Math.max(this.sequence, stroke.order);
-      for (const tile of tilesFor(stroke.minY, stroke.maxY)) {
-        const set = this.tiles.get(tile) ?? new Set<Stroke>();
-        set.add(stroke);
-        this.tiles.set(tile, set);
+      const [minX, maxX] = strokeBoundsX(stroke);
+      for (const ty of tilesFor(stroke.minY, stroke.maxY)) {
+        for (const tx of tilesForX(minX, maxX)) {
+          const key = tileKey(tx, ty);
+          const set = this.tiles.get(key) ?? new Set<Stroke>();
+          set.add(stroke);
+          this.tiles.set(key, set);
+        }
       }
     }
   }

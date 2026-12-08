@@ -1,7 +1,11 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isoWeek } from '../src/model/calendar';
-import { erases, inkPoint, insertPortal, normalizePortals, makeStroke, NotebookInk, smoothStrokePoints, tilesFor, type NotebookSheet, type WeekPeriod } from '../src/model/notebook';
+import {
+  erases, inkPoint, insertPortal, normalizePortals, makeStroke,
+  NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, smoothStrokePoints, tilesFor, tilesForX,
+  type NotebookSheet, type Stroke, type WeekPeriod,
+} from '../src/model/notebook';
 import { openDb, putMeta, getMeta, request } from '../src/persist/db';
 import { NotebookStorage } from '../src/persist/notebook';
 import { Persistence } from '../src/persist/idb';
@@ -44,14 +48,26 @@ describe('notebook ink', () => {
     expect(inkPoint({ x: 1, y: 2, time: 1, pressure: 0.5 }, 'yellow')[2]).toBeGreaterThan(start[2] * 5);
   });
 
-  it('routes a stroke across both tiles and keeps one overscan tile at each edge', () => {
+  it('routes strokes across 2D tiles including negative X and legacy strokes without minX/maxX', () => {
     expect(tilesFor(0, 575, 1)).toEqual([0, 1]);
     expect(tilesFor(4096, 5200, 1)).toEqual([3, 4, 5, 6]);
-    expect(sampleStroke).toMatchObject({ minY: 1016, maxY: 1034 });
-    const ink = new NotebookInk([sampleStroke]);
-    expect(ink.at(0)).toEqual([sampleStroke]);
-    expect(ink.at(1)).toEqual([sampleStroke]);
-    expect(ink.at(2)).toEqual([]);
+    expect(tilesForX(-120, 1100, 0)).toEqual([-1, 0, 1]);
+    expect(NOTEBOOK_MARGIN).toBe(112);
+    expect(NOTEBOOK_COLUMN_RIGHT).toBeLessThan(834); // Fits 11" iPad Pro M4 portrait width (834 CSS px)
+    expect(sampleStroke).toMatchObject({ minX: 10, maxX: 43, minY: 1016, maxY: 1034 });
+
+    const crossingX = makeStroke('cross-x', 'pen', [[-30, 50, 2], [20, 50, 2]], 2);
+    const legacy = { id: 'legacy', ink: 'pen', order: 3, points: [[1050, 60, 2]], minY: 58, maxY: 62 } as Stroke;
+    const ink = new NotebookInk([sampleStroke, crossingX, legacy]);
+    expect(ink.has(0, 0)).toBe(true);
+    expect(ink.has(-1, 0)).toBe(true);
+    expect(ink.has(1, 0)).toBe(true);
+    expect(ink.has(0, 2)).toBe(false);
+    expect(ink.at(-1, 0)).toEqual([crossingX]);
+    expect(ink.at(0, 0)).toEqual([sampleStroke, crossingX]);
+    expect(ink.at(0, 1)).toEqual([sampleStroke]);
+    expect(ink.at(1, 0)).toEqual([legacy]);
+    expect(ink.at(0, 2)).toEqual([]);
   });
 
   it('erases an entire crossing stroke and restores its stacking order on undo', () => {
@@ -60,11 +76,11 @@ describe('notebook ink', () => {
     const upper = makeStroke('mark', 'green', [[12, 1026, 5]], 2);
     const ink = new NotebookInk([sampleStroke, upper]);
     ink.commit({ add: [], remove: [sampleStroke] });
-    expect(ink.at(1)).toEqual([upper]);
+    expect(ink.at(0, 1)).toEqual([upper]);
     expect(ink.undo()).toEqual({ add: [sampleStroke], remove: [] });
-    expect(ink.at(1)).toEqual([sampleStroke, upper]);
+    expect(ink.at(0, 1)).toEqual([sampleStroke, upper]);
     ink.redo();
-    expect(ink.at(0)).not.toContain(sampleStroke);
+    expect(ink.at(0, 0)).not.toContain(sampleStroke);
     ink.undo();
     ink.commit({ add: [makeStroke('new', 'pen', [[20, 3028, 2]], ink.nextOrder())], remove: [] });
     expect(ink.canRedo).toBe(false);

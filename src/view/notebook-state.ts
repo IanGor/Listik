@@ -100,6 +100,17 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     if (sheet && !live(sheet.week)) close();
   });
 
+  let openZoom: NodeId | null | undefined;
+  createEffect(() => {
+    const z = o.zoom();
+    if (!session()) {
+      openZoom = undefined;
+      return;
+    }
+    if (openZoom === undefined) openZoom = z;
+    else if (z !== openZoom) close();
+  });
+
   async function open(id: NodeId, at: WeekPeriod, y?: number): Promise<void> {
     if (!ready() || !live(id)) return;
     o.syncHandle?.engine.refreshNotebook(id);
@@ -191,7 +202,12 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
       o.docVersion();
       return visible(target) ? title(target) : null;
     },
-    followPortal: ({ target }: NotebookPortal) => { if (visible(target)) o.jumpToNode(target); },
+    followPortal: ({ target }: NotebookPortal) => {
+      if (visible(target)) {
+        close();
+        o.jumpToNode(target);
+      }
+    },
     addPortal: (week: NodeId, y: number, target: NodeId) => {
       if (target !== o.doc.root && visible(target)) {
         const newPortal = { id: nanoid(), y, target };

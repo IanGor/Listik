@@ -1,6 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { nanoid } from 'nanoid';
-import { erases, inkPoint, makeStroke, NotebookInk, PEN_RADIUS, smoothStrokePoints, TILE_HEIGHT, tilesFor, type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange } from '../model/notebook';
+import {
+  erases, inkPoint, makeStroke, NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, PEN_RADIUS,
+  smoothStrokePoints, TILE_HEIGHT, TILE_WIDTH, tilesFor, tilesForX, tileKey,
+  type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange,
+} from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
 
@@ -14,11 +18,17 @@ type Gesture = {
   lastSample?: Sample;
   erased: Set<Stroke>;
 };
+type PanDrag = { id: number; lastX: number; lastY: number };
 
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 1;
+const GRID_STEP = 28;
 const MIN_COAST_SPEED = 0.06;
 const COAST_DECAY_MS = 140;
 const MAX_PREDICTION_MS = 32;
 const MAX_PREDICTION_DISTANCE = 28;
+
+const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 
 const tools: { id: Tool; title: string; path: string }[] = [
   { id: 'pen', title: 'Перо', path: 'm4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3' },
@@ -62,28 +72,37 @@ export function WeeklyNotebook(props: NotebookProps) {
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
   const [size, setSize] = createSignal({ width: 0, height: 0, scale: 1 });
-  const [top, setTop] = createSignal(0);
-  const [extent, setExtent] = createSignal(0);
+  const [panX, setPanX] = createSignal(0);
+  const [panY, setPanY] = createSignal(0);
+  const [zoom, setZoom] = createSignal(1);
+  const [spacePan, setSpacePan] = createSignal(false);
   const theme = matchMedia('(prefers-color-scheme: dark)');
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: theme.matches });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
-  let margin!: HTMLDivElement;
   let probe!: HTMLDivElement;
   let gesture: Gesture | undefined;
+  let panDrag: PanDrag | undefined;
   let penId: number | undefined;
   let ignoreTouchUntil = 0;
   let overlayDirty: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
-  let overlayState = { width: 0, height: 0, scale: 0, top: -1 };
+  let overlayState = { width: 0, height: 0, scale: 0, panX: NaN, panY: NaN, zoom: 0 };
   const touch = new NotebookTouch();
   let touchButton: HTMLButtonElement | null = null;
-  let touchTop = 0;
   let momentumFrame = 0;
 
-  const surfaceInUse = () => penId !== undefined || !!gesture || touch.active;
+  const surfaceInUse = () => penId !== undefined || !!gesture || !!panDrag || touch.active;
   const clearSelection = () => {
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) selection.removeAllRanges();
+  };
+
+  const setCamera = (x: number, y: number, z: number) => {
+    batch(() => {
+      setPanX(x);
+      setPanY(Math.max(0, y));
+      setZoom(clampZoom(z));
+    });
   };
 
   const end = createMemo(() => {
@@ -91,53 +110,99 @@ export function WeeklyNotebook(props: NotebookProps) {
     props.inkRevision;
     return props.portals.reduce((max, portal) => Math.max(max, portal.y), ink.end);
   });
-  const visibleTiles = createMemo(() => tilesFor(top(), Math.min(extent(), top() + size().height) - 1, 1)
-    .filter((tile) => tile * TILE_HEIGHT < extent()));
-  const visiblePortals = createMemo(() => {
-    const first = visibleTiles()[0];
-    const limit = (visibleTiles().at(-1)! + 1) * TILE_HEIGHT;
-    return props.portals.filter((portal) => portal.y >= first * TILE_HEIGHT && portal.y < limit);
-  });
-  const grow = (y: number) => setExtent((current) => Math.max(current, Math.ceil(y / TILE_HEIGHT) * TILE_HEIGHT));
-  createEffect(() => {
-    const last = props.portals.at(-1);
-    if (last) grow(last.y + 20);
-  });
-  createEffect(() => {
+
+  const visibleTileKeys = createMemo(() => {
+    revision();
     props.inkRevision;
-    grow(ink.end + size().height + 160);
+    const { width, height } = size();
+    if (!width || !height) return [] as string[];
+    const z = zoom();
+    const x0 = panX();
+    const y0 = panY();
+    const xs = tilesForX(x0, x0 + width / z, 1);
+    const ys = tilesFor(y0, y0 + height / z, 1);
+    const keys: string[] = [];
+    for (const ty of ys) {
+      for (const tx of xs) {
+        if (ink.has(tx, ty)) keys.push(tileKey(tx, ty));
+      }
+    }
+    return keys;
+  }, [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
+
+  const visiblePortals = createMemo(() => {
+    const { height } = size();
+    if (!height) return props.portals;
+    const z = zoom();
+    const y0 = panY();
+    const min = Math.max(0, y0 - TILE_HEIGHT);
+    const max = y0 + height / z + TILE_HEIGHT;
+    return props.portals.filter((portal) => portal.y >= min && portal.y <= max);
   });
-  const refreshScroll = () => setTop(scroller.scrollTop);
-  const scrollTo = (y: number) => {
-    scroller.scrollTop = y;
-    refreshScroll();
-  };
+
+  const guideBounds = createMemo(() => {
+    const z = zoom();
+    const top = Math.max(0, Math.floor(panY() / 512) * 512 - 512);
+    const height = Math.ceil((size().height / z) / 512) * 512 + 1536;
+    return { top, height };
+  });
+
+  const isZoomedOut = () => zoom() < 0.999;
+  const isAwayFromMargin = () => Math.abs(panX()) > 24 || isZoomedOut();
+
   const stopMomentum = () => {
     cancelAnimationFrame(momentumFrame);
     momentumFrame = 0;
   };
-  const scrollWithMomentum = (velocity: number) => {
-    let position = scroller.scrollTop;
+
+  const coastWithMomentum = (vx: number, vy: number) => {
+    let curVx = vx;
+    let curVy = vy;
     let previous = performance.now();
     const tick = (time: number) => {
       momentumFrame = 0;
       const elapsed = Math.min(32, Math.max(0, time - previous));
       previous = time;
-      position += velocity * elapsed;
-      const limit = scroller.scrollHeight - scroller.clientHeight;
-      scrollTo(Math.max(0, Math.min(limit, position)));
-      velocity *= Math.exp(-elapsed / COAST_DECAY_MS);
-      const hasRoom = velocity > 0 ? position < limit : position > 0;
-      if (hasRoom && Math.abs(velocity) >= MIN_COAST_SPEED) {
+      const z = zoom();
+      const nextX = panX() + (curVx * elapsed) / z;
+      const rawY = panY() + (curVy * elapsed) / z;
+      const nextY = Math.max(0, rawY);
+      if (rawY <= 0 && curVy < 0) curVy = 0;
+      setCamera(nextX, nextY, z);
+      const decay = Math.exp(-elapsed / COAST_DECAY_MS);
+      curVx *= decay;
+      curVy *= decay;
+      if (Math.hypot(curVx, curVy) >= MIN_COAST_SPEED) {
         momentumFrame = requestAnimationFrame(tick);
       }
     };
-    if (Math.abs(velocity) >= MIN_COAST_SPEED) momentumFrame = requestAnimationFrame(tick);
+    if (Math.hypot(curVx, curVy) >= MIN_COAST_SPEED) {
+      momentumFrame = requestAnimationFrame(tick);
+    }
   };
+
+  const zoomAt = (screenX: number, screenY: number, factor: number) => {
+    const z0 = zoom();
+    const z1 = clampZoom(z0 * factor);
+    if (z1 === z0) return;
+    const wx = panX() + screenX / z0;
+    const wy = panY() + screenY / z0;
+    setCamera(wx - screenX / z1, wy - screenY / z1, z1);
+  };
+
+  const resetZoom = () => {
+    stopMomentum();
+    const { width, height } = size();
+    zoomAt(width / 2, height / 2, 1 / zoom());
+  };
+
+  const goHome = () => {
+    stopMomentum();
+    setCamera(0, Math.max(0, end() - 52), 1);
+  };
+
   const measure = () => {
-    const height = scroller.clientHeight;
-    setSize({ width: scroller.clientWidth, height, scale: window.devicePixelRatio || 1 });
-    grow(end() + height + 160);
+    setSize({ width: scroller.clientWidth, height: scroller.clientHeight, scale: window.devicePixelRatio || 1 });
   };
   const readPalette = () => {
     const colors = probe.children;
@@ -169,8 +234,6 @@ export function WeeklyNotebook(props: NotebookProps) {
       const el = node instanceof Element ? node : node?.parentElement;
       return !!el && outline.contains(el) && !!el.closest('.minimal-topbar, .desk > .main') && !el.closest('[contenteditable]');
     };
-    // Keep the tree read-only to native text selection while the notebook is open,
-    // allowing selection only inside an explicitly focused editor when the paper is idle.
     const onContact = (event: PointerEvent) => {
       if (event.button !== 0) return;
       if (isOnPaper(event)) {
@@ -187,9 +250,14 @@ export function WeeklyNotebook(props: NotebookProps) {
       blurOutsidePaper();
       clearSelection();
     };
+    const preventGesture = (event: Event) => event.preventDefault();
     const onKeyStart = (event: KeyboardEvent) => {
       if (!isOnPaper(event) && !surfaceInUse()) unlock();
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') setSpacePan(false);
+    };
+    const onBlurWindow = () => setSpacePan(false);
     const stopSelection = (event: Event) => {
       const target = event.target;
       if (!(target instanceof Element) || !outline.contains(target)) return;
@@ -208,7 +276,11 @@ export function WeeklyNotebook(props: NotebookProps) {
     };
     document.addEventListener('pointerdown', onContact, true);
     document.addEventListener('keydown', onKeyStart, true);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlurWindow);
     scroller.addEventListener('touchstart', onTouchStart, { passive: false });
+    scroller.addEventListener('gesturestart', preventGesture, { passive: false });
+    scroller.addEventListener('gesturechange', preventGesture, { passive: false });
     document.addEventListener('selectstart', stopSelection, true);
     document.addEventListener('selectionchange', discardSelection);
     onCleanup(() => {
@@ -217,7 +289,11 @@ export function WeeklyNotebook(props: NotebookProps) {
       window.removeEventListener('resize', measure);
       document.removeEventListener('pointerdown', onContact, true);
       document.removeEventListener('keydown', onKeyStart, true);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlurWindow);
       scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('gesturestart', preventGesture);
+      scroller.removeEventListener('gesturechange', preventGesture);
       document.removeEventListener('selectstart', stopSelection, true);
       document.removeEventListener('selectionchange', discardSelection);
       outline.classList.remove(openClass);
@@ -231,46 +307,35 @@ export function WeeklyNotebook(props: NotebookProps) {
     queueMicrotask(() => {
       if (!scroller.isConnected || position !== props.position) return;
       stopMomentum();
-      scrollTo(position.y === undefined ? Math.max(0, end() - 52) : Math.max(0, position.y - scroller.clientHeight * 0.3));
+      const targetY = position.y === undefined
+        ? Math.max(0, end() - 52)
+        : Math.max(0, position.y - scroller.clientHeight * 0.3);
+      setCamera(0, targetY, 1);
     });
   });
 
-  function prepare(canvas: HTMLCanvasElement, height: number, y: number) {
-    const { width, scale } = size();
-    const pixelsWide = Math.ceil(width * scale);
-    const pixelsHigh = Math.ceil(height * scale);
-    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
-    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.resetTransform();
-    ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
-    ctx.setTransform(scale, 0, 0, scale, 0, -y * scale);
-    return ctx;
-  }
-
-  function Tile({ tile }: { tile: number }) {
+  function Tile(tileProps: { key: string }) {
+    const [tx, ty] = tileProps.key.split(':').map(Number);
+    const x = tx * TILE_WIDTH;
+    const y = ty * TILE_HEIGHT;
     let canvas!: HTMLCanvasElement;
     let rendered: Stroke[] = [];
-    let renderedWidth = 0;
     let renderedScale = 0;
     let renderedPalette: InkPalette | undefined;
     const strokes = createMemo(() => {
       revision();
       props.inkRevision;
       const hidden = erased();
-      return ink.at(tile).filter((stroke) => !hidden.has(stroke));
+      return ink.at(tx, ty).filter((stroke) => !hidden.has(stroke));
     }, [], { equals: (a, b) => a.length === b.length && a.every((stroke, i) => stroke === b[i]) });
-    const y = tile * TILE_HEIGHT;
+
     createEffect(() => {
-      const currentSize = size();
+      const { scale } = size();
       const colors = palette();
       const list = strokes();
-      const pixelsWide = Math.ceil(currentSize.width * currentSize.scale);
-      const pixelsHigh = Math.ceil(TILE_HEIGHT * currentSize.scale);
-      const canAppend = renderedWidth > 0
-        && renderedWidth === currentSize.width
-        && renderedScale === currentSize.scale
+      const pixelsWide = Math.ceil(TILE_WIDTH * scale);
+      const pixelsHigh = Math.ceil(TILE_HEIGHT * scale);
+      const canAppend = renderedScale === scale
         && renderedPalette === colors
         && canvas.width === pixelsWide
         && canvas.height === pixelsHigh
@@ -280,7 +345,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         if (list.length === rendered.length) return;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.setTransform(currentSize.scale, 0, 0, currentSize.scale, 0, -y * currentSize.scale);
+          ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
           for (let i = rendered.length; i < list.length; i++) {
             drawInk(ctx, list[i].points, list[i].ink, colors);
           }
@@ -288,20 +353,32 @@ export function WeeklyNotebook(props: NotebookProps) {
           return;
         }
       }
-      const ctx = prepare(canvas, TILE_HEIGHT, y);
-      if (ctx) for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+      if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+      if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
+        ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+        for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+      }
       rendered = list;
-      renderedWidth = currentSize.width;
-      renderedScale = currentSize.scale;
+      renderedScale = scale;
       renderedPalette = colors;
     });
     onCleanup(() => { canvas.width = canvas.height = 0; });
-    return <canvas ref={canvas} class="notebook-tile" style={{ top: `${y}px`, height: `${TILE_HEIGHT}px` }} aria-hidden="true" />;
+    return (
+      <canvas ref={canvas} class="notebook-tile" data-tile={tileProps.key}
+        style={{ left: `${x}px`, top: `${y}px`, width: `${TILE_WIDTH}px`, height: `${TILE_HEIGHT}px` }}
+        aria-hidden="true" />
+    );
   }
 
   const renderActive = (fullClear = false) => {
     const { width, height, scale } = size();
-    const currentTop = top();
+    const curPanX = panX();
+    const curPanY = panY();
+    const curZoom = zoom();
     const pixelsWide = Math.ceil(width * scale);
     const pixelsHigh = Math.ceil(height * scale);
     let ctx: CanvasRenderingContext2D | undefined;
@@ -312,15 +389,24 @@ export function WeeklyNotebook(props: NotebookProps) {
       || overlayState.width !== width
       || overlayState.height !== height
       || overlayState.scale !== scale
-      || overlayState.top !== currentTop
+      || overlayState.panX !== curPanX
+      || overlayState.panY !== curPanY
+      || overlayState.zoom !== curZoom
     ) {
-      ctx = prepare(overlay, height, currentTop);
-      overlayState = { width, height, scale, top: currentTop };
+      if (overlay.width !== pixelsWide) overlay.width = pixelsWide;
+      if (overlay.height !== pixelsHigh) overlay.height = pixelsHigh;
+      ctx = overlay.getContext('2d') ?? undefined;
+      if (ctx) {
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
+        ctx.setTransform(scale * curZoom, 0, 0, scale * curZoom, -curPanX * curZoom * scale, -curPanY * curZoom * scale);
+      }
+      overlayState = { width, height, scale, panX: curPanX, panY: curPanY, zoom: curZoom };
       overlayDirty = null;
     } else {
       ctx = overlay.getContext('2d') ?? undefined;
       if (ctx) {
-        ctx.setTransform(scale, 0, 0, scale, 0, -currentTop * scale);
+        ctx.setTransform(scale * curZoom, 0, 0, scale * curZoom, -curPanX * curZoom * scale, -curPanY * curZoom * scale);
         if (overlayDirty) {
           ctx.clearRect(
             overlayDirty.minX,
@@ -343,13 +429,15 @@ export function WeeklyNotebook(props: NotebookProps) {
         if (py > maxY) maxY = py;
         if (pr > maxR) maxR = pr;
       }
-      const pad = maxR * 2 + 6;
+      const pad = maxR * 2 + 6 / curZoom;
       overlayDirty = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
     }
   };
   createEffect(() => {
     size();
-    top();
+    panX();
+    panY();
+    zoom();
     palette();
     renderActive(true);
   });
@@ -357,9 +445,10 @@ export function WeeklyNotebook(props: NotebookProps) {
   let gestureRect: DOMRect | undefined;
   const locate = (event: PointerEvent) => {
     const rect = gestureRect ?? scroller.getBoundingClientRect();
+    const z = zoom();
     return {
-      x: Math.max(0, Math.min(scroller.clientWidth, event.clientX - rect.left)),
-      y: Math.max(0, event.clientY - rect.top + scroller.scrollTop),
+      x: panX() + (event.clientX - rect.left) / z,
+      y: Math.max(0, panY() + (event.clientY - rect.top) / z),
       time: event.timeStamp, pressure: event.pointerType === 'pen' ? event.pressure : 0.5,
     };
   };
@@ -369,11 +458,18 @@ export function WeeklyNotebook(props: NotebookProps) {
     if (current.lastSample && sample.time < current.lastSample.time) return;
     const previous = current.points.at(-1);
     if (current.tool === 'eraser') {
-      const point: InkPoint = [sample.x, sample.y, 7];
+      const eraserRadius = 7 / zoom();
+      const point: InkPoint = [sample.x, sample.y, eraserRadius];
       const from = previous ?? point;
       const before = current.erased.size;
-      for (const tile of tilesFor(Math.min(from[1], point[1]) - 7, Math.max(from[1], point[1]) + 7)) {
-        for (const stroke of ink.at(tile)) if (!current.erased.has(stroke) && erases(stroke, from, point)) current.erased.add(stroke);
+      const ys = tilesFor(Math.min(from[1], point[1]) - eraserRadius, Math.max(from[1], point[1]) + eraserRadius);
+      const xs = tilesForX(Math.min(from[0], point[0]) - eraserRadius, Math.max(from[0], point[0]) + eraserRadius);
+      for (const ty of ys) {
+        for (const tx of xs) {
+          for (const stroke of ink.at(tx, ty)) {
+            if (!current.erased.has(stroke) && erases(stroke, from, point)) current.erased.add(stroke);
+          }
+        }
       }
       if (current.erased.size !== before) setErased(new Set(current.erased));
       current.points[0] = point;
@@ -384,14 +480,13 @@ export function WeeklyNotebook(props: NotebookProps) {
       if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) >= (last ? 0.3 : 0.7)) {
         current.points.push(point);
       }
-      if (sample.y + size().height * 0.45 > extent()) grow(sample.y + size().height + 160);
     }
     current.lastSample = sample;
   };
 
   const placed = (event: PointerEvent) => {
     const { x, y } = locate(event);
-    if (x <= margin.clientWidth) {
+    if (x >= 0 && x <= NOTEBOOK_MARGIN) {
       props.onPlacePortal(y);
       setTool('pen');
     }
@@ -408,6 +503,13 @@ export function WeeklyNotebook(props: NotebookProps) {
   });
 
   const surfaceDown = (event: PointerEvent) => {
+    if (event.button === 1) {
+      event.preventDefault();
+      stopMomentum();
+      scroller.setPointerCapture(event.pointerId);
+      panDrag = { id: event.pointerId, lastX: event.clientX, lastY: event.clientY };
+      return;
+    }
     if (event.button !== 0) return;
     stopMomentum();
     if (event.pointerType !== 'touch') {
@@ -416,29 +518,65 @@ export function WeeklyNotebook(props: NotebookProps) {
     }
     event.preventDefault();
     clearSelection();
-    // Capture on the scroller so a drag across a portal cannot become a native button click.
     scroller.setPointerCapture(event.pointerId);
     touchButton = (event.target as Element).closest('button');
-    touchTop = scroller.scrollTop;
     touch.start(contact(event), penId !== undefined || !!gesture || event.timeStamp < ignoreTouchUntil);
   };
+
   const touchMove = (event: PointerEvent) => {
+    if (panDrag && panDrag.id === event.pointerId) {
+      const dx = panDrag.lastX - event.clientX;
+      const dy = panDrag.lastY - event.clientY;
+      panDrag.lastX = event.clientX;
+      panDrag.lastY = event.clientY;
+      setCamera(panX() + dx / zoom(), panY() + dy / zoom(), zoom());
+      return;
+    }
     if (event.pointerType !== 'touch') return;
     const delta = touch.move(contact(event));
     if (!delta) return;
-    touchTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, touchTop + delta));
-    scrollTo(touchTop);
+    const rect = scroller.getBoundingClientRect();
+    const z0 = zoom();
+    const z1 = clampZoom(z0 * delta.scale);
+    const ax0 = delta.prevX - rect.left;
+    const ay0 = delta.prevY - rect.top;
+    const ax1 = delta.x - rect.left;
+    const ay1 = delta.y - rect.top;
+    const wx = panX() + ax0 / z0;
+    const wy = panY() + ay0 / z0;
+    setCamera(wx - ax1 / z1, wy - ay1 / z1, z1);
   };
+
   const finishTouch = (event: PointerEvent, cancelled: boolean) => {
+    if (panDrag && panDrag.id === event.pointerId) {
+      panDrag = undefined;
+      return;
+    }
     if (event.pointerType !== 'touch') return;
     const result = touch.finish(contact(event), cancelled);
     if (!result) return;
     if (cancelled) stopMomentum();
-    if (result.velocity) scrollWithMomentum(result.velocity);
+    if (result.vx || result.vy) coastWithMomentum(result.vx, result.vy);
     if (!result.tap) return;
     if (touchButton) {
       if (touchButton.contains(document.elementFromPoint(event.clientX, event.clientY))) touchButton.click();
     } else if (tool() === 'portal' && !props.readOnly) placed(event);
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    stopMomentum();
+    if (event.ctrlKey || event.metaKey) {
+      const rect = scroller.getBoundingClientRect();
+      const factor = Math.exp(-event.deltaY * 0.004);
+      zoomAt(event.clientX - rect.left, event.clientY - rect.top, factor);
+      return;
+    }
+    const z = zoom();
+    const horizontalOnly = event.shiftKey && event.deltaX === 0;
+    const dx = horizontalOnly ? event.deltaY : event.deltaX;
+    const dy = horizontalOnly ? 0 : event.deltaY;
+    setCamera(panX() + dx / z, panY() + dy / z, z);
   };
 
   const commitGesture = (cancelled: boolean, releaseEvent?: PointerEvent) => {
@@ -453,12 +591,10 @@ export function WeeklyNotebook(props: NotebookProps) {
       if (!cancelled) save(ink.commit({ add: [], remove: [...current.erased] }));
       setErased(new Set<Stroke>());
     } else if (current.points.length > 0) {
-      // Catch up EMA lag to the last valid move sample so short strokes end where the stylus lifted.
       const tail = current.points[current.points.length - 1];
       if (current.lastSample && Math.hypot(current.lastSample.x - tail[0], current.lastSample.y - tail[1]) > 0.4) {
         current.points.push([current.lastSample.x, current.lastSample.y, tail[2]]);
       }
-      // Always preserve ink already drawn, even if iPadOS Safari fires pointercancel or lostpointercapture.
       const smoothed = smoothStrokePoints(current.points, current.tool);
       save(ink.commit({ add: [makeStroke(nanoid(), current.tool, smoothed, ink.nextOrder())], remove: [] }));
     }
@@ -481,14 +617,29 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const pointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch') return;
+    if (event.button === 1 || (event.button === 0 && spacePan())) {
+      event.preventDefault();
+      stopMomentum();
+      try { overlay.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      panDrag = { id: event.pointerId, lastX: event.clientX, lastY: event.clientY };
+      return;
+    }
+    if (event.button !== 0) return;
     event.preventDefault();
     startStroke(event);
   };
 
   const pointerMove = (event: PointerEvent) => {
+    if (panDrag && panDrag.id === event.pointerId) {
+      const dx = panDrag.lastX - event.clientX;
+      const dy = panDrag.lastY - event.clientY;
+      panDrag.lastX = event.clientX;
+      panDrag.lastY = event.clientY;
+      setCamera(panX() + dx / zoom(), panY() + dy / zoom(), zoom());
+      return;
+    }
     if (!gesture && event.pointerType === 'pen' && event.pressure > 0 && !props.readOnly && tool() !== 'portal') {
-      // Recover strokes if iPadOS Safari drops pointerdown during rapid handwriting.
       startStroke(event);
       return;
     }
@@ -510,11 +661,12 @@ export function WeeklyNotebook(props: NotebookProps) {
     if (current.tool !== 'eraser' && anchor) {
       const tipRadius = current.points.at(-1)?.[2] ?? PEN_RADIUS;
       let lastSample = anchor;
+      const maxDist = MAX_PREDICTION_DISTANCE / zoom();
       for (const predicted of event.getPredictedEvents?.() ?? []) {
         if (predicted.pointerId && predicted.pointerId !== current.id) break;
         const sample = locate(predicted);
         if (sample.time <= lastSample.time || sample.time - anchor.time > MAX_PREDICTION_MS
-          || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) > MAX_PREDICTION_DISTANCE) break;
+          || Math.hypot(sample.x - anchor.x, sample.y - anchor.y) > maxDist) break;
         current.predicted.push([sample.x, sample.y, tipRadius]);
         lastSample = sample;
       }
@@ -523,6 +675,10 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const finish = (event: PointerEvent, cancelled: boolean, includeRelease = event.pointerType !== 'pen') => {
+    if (panDrag && panDrag.id === event.pointerId) {
+      panDrag = undefined;
+      return;
+    }
     if (event.pointerId === penId) {
       penId = undefined;
       ignoreTouchUntil = event.timeStamp + 400;
@@ -537,6 +693,17 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
   const onKey = (event: KeyboardEvent) => {
     stopMomentum();
+    if (event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      setSpacePan(true);
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === 'Digit0') {
+      event.preventDefault();
+      event.stopPropagation();
+      resetZoom();
+      return;
+    }
     if (!(event.metaKey || event.ctrlKey) || event.altKey || !['KeyZ', 'KeyY'].includes(event.code)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -549,10 +716,28 @@ export function WeeklyNotebook(props: NotebookProps) {
     </button>
   );
 
+  const worldTransform = () => `translate3d(${-panX() * zoom()}px, ${-panY() * zoom()}px, 0) scale(${zoom()})`;
+  const gridStyle = () => {
+    const z = zoom();
+    const step = GRID_STEP * z;
+    return {
+      'background-size': `${step}px ${step}px`,
+      'background-position': `${-panX() * z}px ${-panY() * z}px`,
+    };
+  };
+
   return (
     <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
       <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
         <span class="notebook-title" title={props.title}>{props.title}</span>
+        <Show when={isZoomedOut()}>
+          <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+            {Math.round(zoom() * 100)}%
+          </button>
+        </Show>
+        <Show when={isAwayFromMargin()}>
+          {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+        </Show>
         <Show when={!props.readOnly}>
           <div class="notebook-tools">
             <For each={tools}>{(item) =>
@@ -569,20 +754,34 @@ export function WeeklyNotebook(props: NotebookProps) {
         {action('Закрыть лист', 'm6 6 12 12M18 6 6 18', props.onClose)}
       </div>
       <div ref={probe} class="notebook-colors" aria-hidden="true"><i /><i /><i /><i /></div>
-      <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа" onScroll={refreshScroll} onWheel={stopMomentum}
+      <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа"
+        data-pan-x={Math.round(panX())} data-pan-y={Math.round(panY())} data-zoom={zoom().toFixed(3)}
+        style={gridStyle()}
+        onWheel={onWheel}
         on:pointerdown={surfaceDown} on:pointermove={touchMove}
         on:pointerup={(e) => finishTouch(e, false)} onPointerCancel={(e) => finishTouch(e, true)}
         onLostPointerCapture={(e) => { if (e.target === scroller) finishTouch(e, true); }}
         onContextMenu={(event) => event.preventDefault()} on:selectstart={(event) => event.preventDefault()}>
-        <div class="notebook-paper" style={{ height: `${extent()}px` }}>
-          <For each={visibleTiles()}>{(tile) => <Tile tile={tile} />}</For>
-          <canvas ref={overlay} class="notebook-active"
-            classList={{ 'marker-light': tool() !== 'pen' && !palette().dark, 'place-portal': tool() === 'portal' }}
-            style={{ top: `${top()}px`, height: `${size().height}px` }}
-            aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} on:pointermove={pointerMove}
-            on:pointerup={(e) => finish(e, false)} on:pointercancel={(e) => finish(e, true)}
-            on:lostpointercapture={(e) => finish(e, true)} />
-          <div ref={margin} class="notebook-portals" aria-label="Порталы листа">
+        <div class="notebook-world" style={{ transform: worldTransform() }}>
+          <div class="notebook-margin-band" classList={{ 'place-portal': tool() === 'portal' }}
+            style={{ width: `${NOTEBOOK_MARGIN}px`, top: `${guideBounds().top}px`, height: `${guideBounds().height}px` }}
+            aria-hidden="true" />
+          <div class="notebook-right-guide"
+            style={{ left: `${NOTEBOOK_COLUMN_RIGHT}px`, top: `${guideBounds().top}px`, height: `${guideBounds().height}px` }}
+            aria-hidden="true" />
+          <For each={visibleTileKeys()}>{(key) => <Tile key={key} />}</For>
+        </div>
+        <canvas ref={overlay} class="notebook-active"
+          classList={{
+            'marker-light': tool() !== 'pen' && !palette().dark,
+            'place-portal': tool() === 'portal',
+            'pan-mode': spacePan(),
+          }}
+          aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} on:pointermove={pointerMove}
+          on:pointerup={(e) => finish(e, false)} on:pointercancel={(e) => finish(e, true)}
+          on:lostpointercapture={(e) => finish(e, true)} />
+        <div class="notebook-world notebook-portals-layer" style={{ transform: worldTransform() }}>
+          <div class="notebook-portals" style={{ width: `${NOTEBOOK_MARGIN}px` }} aria-label="Порталы листа">
             <For each={visiblePortals()}>{(portal) => {
               const title = () => props.portalTitle(portal);
               return (
