@@ -380,14 +380,28 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await expect.poll(panX).toBe(0);
   await expect.poll(panY).toBeGreaterThan(y);
 
-  // Navigate back to the portal and erase it.
-  await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
-  await page.getByRole('button', { name: 'Связи: 1' }).click();
-  await page.getByRole('button', { name: /Лист · @w\d+/ }).click();
+  // Table of contents lists active portals and jumps straight to the chosen portal (resetting panX and zoom).
+  await page.mouse.move(box.x + 400, box.y + 200);
+  await page.mouse.wheel(-350, 0);
+  await scroll.dispatchEvent('wheel', { deltaY: 140, ctrlKey: true, clientX: box.x + 400, clientY: box.y + 200 });
+  await expect.poll(zoomLevel).toBeLessThan(0.9);
+  const tocBtn = notebook.getByRole('button', { name: 'Оглавление листа' });
+  await expect(tocBtn).toBeVisible();
+  await tocBtn.click();
+  const tocMenu = notebook.getByRole('menu', { name: 'Оглавление листа' });
+  await expect(tocMenu).toBeVisible();
+  await tocMenu.getByRole('menuitem', { name: 'Замысел проекта' }).click();
+  await expect(tocMenu).toHaveCount(0);
+  await expect.poll(panX).toBe(0);
+  await expect.poll(zoomLevel).toBe(1);
+  await expect.poll(() => scroll.evaluate((el) => Number(el.dataset.panY) + el.clientHeight * 0.3)).toBeCloseTo(y, 0);
   await expect(portal).toBeInViewport();
+
+  // Navigate back to the portal and erase it.
   await notebook.getByRole('button', { name: 'Ластик штрихов' }).click();
   await portal.click();
   await expect(portal).toHaveCount(0);
+  await expect(tocBtn).toHaveCount(0);
   await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toHaveCount(0);
 

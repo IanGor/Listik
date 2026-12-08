@@ -76,11 +76,14 @@ export function WeeklyNotebook(props: NotebookProps) {
   const [panY, setPanY] = createSignal(0);
   const [zoom, setZoom] = createSignal(1);
   const [spacePan, setSpacePan] = createSignal(false);
+  const [tocOpen, setTocOpen] = createSignal(false);
   const theme = matchMedia('(prefers-color-scheme: dark)');
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: theme.matches });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
   let probe!: HTMLDivElement;
+  let tocButton: HTMLButtonElement | undefined;
+  let tocPopover: HTMLDivElement | undefined;
   let gesture: Gesture | undefined;
   let panDrag: PanDrag | undefined;
   let penId: number | undefined;
@@ -129,6 +132,19 @@ export function WeeklyNotebook(props: NotebookProps) {
     }
     return keys;
   }, [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
+
+  const tocItems = createMemo(() => {
+    const items: { portal: NotebookPortal; title: string }[] = [];
+    for (const portal of props.portals) {
+      const label = props.portalTitle(portal);
+      if (label) items.push({ portal, title: label });
+    }
+    return items;
+  });
+
+  createEffect(() => {
+    if (!tocItems().length && tocOpen()) setTocOpen(false);
+  });
 
   const visiblePortals = createMemo(() => {
     const { height } = size();
@@ -198,7 +214,14 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   const goHome = () => {
     stopMomentum();
+    setTocOpen(false);
     setCamera(0, Math.max(0, end() - 52), 1);
+  };
+
+  const jumpToPortal = (portal: NotebookPortal) => {
+    stopMomentum();
+    setTocOpen(false);
+    setCamera(0, Math.max(0, portal.y - scroller.clientHeight * 0.3), 1);
   };
 
   const measure = () => {
@@ -235,6 +258,12 @@ export function WeeklyNotebook(props: NotebookProps) {
       return !!el && outline.contains(el) && !!el.closest('.minimal-topbar, .desk > .main') && !el.closest('[contenteditable]');
     };
     const onContact = (event: PointerEvent) => {
+      if (tocOpen()) {
+        const target = event.target as Node | null;
+        if (target && !tocPopover?.contains(target) && !tocButton?.contains(target)) {
+          setTocOpen(false);
+        }
+      }
       if (event.button !== 0) return;
       if (isOnPaper(event)) {
         outline.classList.add(lockClass);
@@ -693,6 +722,12 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
   const onKey = (event: KeyboardEvent) => {
     stopMomentum();
+    if (event.key === 'Escape' && tocOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      setTocOpen(false);
+      return;
+    }
     if (event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       setSpacePan(true);
@@ -730,6 +765,23 @@ export function WeeklyNotebook(props: NotebookProps) {
     <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
       <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
         <span class="notebook-title" title={props.title}>{props.title}</span>
+        <Show when={tocItems().length > 0}>
+          <button
+            ref={tocButton}
+            type="button"
+            class="notebook-toc-toggle"
+            aria-label="Оглавление листа"
+            title="Оглавление листа"
+            aria-expanded={tocOpen()}
+            aria-pressed={tocOpen()}
+            onClick={() => setTocOpen((open) => !open)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+            </svg>
+            <span class="notebook-toc-count">{tocItems().length}</span>
+          </button>
+        </Show>
         <Show when={isZoomedOut()}>
           <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
             {Math.round(zoom() * 100)}%
@@ -753,6 +805,16 @@ export function WeeklyNotebook(props: NotebookProps) {
         </Show>
         {action('Закрыть лист', 'm6 6 12 12M18 6 6 18', props.onClose)}
       </div>
+      <Show when={tocOpen() && tocItems().length > 0}>
+        <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>
+          <For each={tocItems()}>{(item) => (
+            <button type="button" role="menuitem" class="notebook-toc-item" title={item.title} onClick={() => jumpToPortal(item.portal)}>
+              <span class="notebook-toc-dot" aria-hidden="true">↗</span>
+              <span class="notebook-toc-label">{item.title}</span>
+            </button>
+          )}</For>
+        </div>
+      </Show>
       <div ref={probe} class="notebook-colors" aria-hidden="true"><i /><i /><i /><i /></div>
       <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа"
         data-pan-x={Math.round(panX())} data-pan-y={Math.round(panY())} data-zoom={zoom().toFixed(3)}
