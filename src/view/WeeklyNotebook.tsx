@@ -785,17 +785,19 @@ export function WeeklyNotebook(props: NotebookProps) {
             <For each={visiblePortals()}>{(portal) => {
               const title = () => props.portalTitle(portal);
               return (
-                <div class="notebook-portal" style={{ top: `${portal.y}px` }}>
-                  <Show when={title()}>
-                    <button class="notebook-portal-link" type="button" title={title()!}
-                      onClick={() => tool() === 'eraser' && !props.readOnly ? props.onRemovePortal(portal) : props.onFollowPortal(portal)}>
-                      <span aria-hidden="true">↗</span><span>{title()}</span>
-                    </button>
-                  </Show>
-                  <Show when={!props.readOnly}>
-                    <button class="notebook-portal-delete" type="button" aria-label="Удалить портал" title="Удалить портал" onClick={() => props.onRemovePortal(portal)}>×</button>
-                  </Show>
-                </div>
+                <Show when={title()}>
+                  {(label) => (
+                    <div class="notebook-portal" style={{ top: `${portal.y}px` }}>
+                      <button class="notebook-portal-link" type="button" title={label()}
+                        onClick={() => tool() === 'eraser' && !props.readOnly ? props.onRemovePortal(portal) : props.onFollowPortal(portal)}>
+                        <span aria-hidden="true">↗</span><span>{label()}</span>
+                      </button>
+                      <Show when={!props.readOnly}>
+                        <button class="notebook-portal-delete" type="button" aria-label="Удалить портал" title="Удалить портал" onClick={() => props.onRemovePortal(portal)}>×</button>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
               );
             }}</For>
           </div>

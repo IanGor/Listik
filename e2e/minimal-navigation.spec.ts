@@ -390,6 +390,28 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await expect(portal).toHaveCount(0);
   await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toHaveCount(0);
+
+  // Deleting a portal's target node removes the entire portal (no orphan delete button).
+  await quick.click();
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await page.mouse.click(margin.x + 18, margin.y + 125);
+  await picker.getByRole('textbox').fill('Ветка звонка');
+  await picker.getByRole('textbox').press('Enter');
+  await expect(notebook.locator('.notebook-portal')).toHaveCount(1);
+  await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
+  await page.getByRole('button', { name: 'Главная' }).click();
+  const deletedTarget = page.locator('.row .text', { hasText: 'Ветка звонка' });
+  await deletedTarget.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await expect(deletedTarget).toHaveCount(0);
+  await quick.click();
+  await expect(notebook.locator('.notebook-portal')).toHaveCount(0);
+  await expect(notebook.getByRole('button', { name: 'Удалить портал' })).toHaveCount(0);
+  await page.reload();
+  await quick.click();
+  await expect(notebook.locator('.notebook-portal')).toHaveCount(0);
 });
 
 test('weekly notebook follows its week through rename, trash and restore', async ({ page }) => {

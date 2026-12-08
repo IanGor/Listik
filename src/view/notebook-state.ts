@@ -100,6 +100,21 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     if (sheet && !live(sheet.week)) close();
   });
 
+  // Remove portals whose target node was deleted so no orphaned portals or delete buttons remain.
+  const pruning = new Set<NodeId>();
+  createEffect(() => {
+    o.docVersion();
+    if (!ready() || o.readOnly) return;
+    for (const [week, sheet] of sheets()) {
+      if (pruning.has(week) || !live(week)) continue;
+      if (!sheet.portals.some((p) => !live(p.target))) continue;
+      pruning.add(week);
+      save(storage.changePortals(week, (all) => all.filter((p) => live(p.target))).then((next) => {
+        if (next && alive) updateSheet(layoutSheet(next));
+      }).finally(() => { pruning.delete(week); }));
+    }
+  });
+
   let openZoom: NodeId | null | undefined;
   createEffect(() => {
     const z = o.zoom();
