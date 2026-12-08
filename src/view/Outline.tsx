@@ -683,6 +683,7 @@ export function Outline(props: { o: Outliner }) {
                 ink={sheet.ink}
                 inkRevision={notebook.inkRevision()}
                 portals={notebook.portals(sheet.week)}
+                toc={notebook.toc(sheet.week)}
                 readOnly={o.readOnly}
                 position={notebook.position()}
                 portalTitle={notebook.portalTitle}

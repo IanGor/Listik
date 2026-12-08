@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import {
   erases, inkPoint, makeStroke, NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, PEN_RADIUS,
   smoothStrokePoints, TILE_HEIGHT, TILE_WIDTH, tilesFor, tilesForX, tileKey,
-  type Ink, type InkPoint, type NotebookPortal, type Sample, type Stroke, type StrokeChange,
+  type Ink, type InkPoint, type NotebookPortal, type NotebookTocItem, type Sample, type Stroke, type StrokeChange,
 } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
@@ -55,6 +55,7 @@ interface NotebookProps {
   ink: NotebookInk;
   inkRevision: number;
   portals: NotebookPortal[];
+  toc: NotebookTocItem[];
   readOnly: boolean;
   position: { y?: number };
   portalTitle: (portal: NotebookPortal) => string | null;
@@ -133,14 +134,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     return keys;
   }, [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
 
-  const tocItems = createMemo(() => {
-    const items: { portal: NotebookPortal; title: string }[] = [];
-    for (const portal of props.portals) {
-      const label = props.portalTitle(portal);
-      if (label) items.push({ portal, title: label });
-    }
-    return items;
-  });
+  const tocItems = () => props.toc;
 
   createEffect(() => {
     if (!tocItems().length && tocOpen()) setTocOpen(false);
@@ -808,7 +802,16 @@ export function WeeklyNotebook(props: NotebookProps) {
       <Show when={tocOpen() && tocItems().length > 0}>
         <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>
           <For each={tocItems()}>{(item) => (
-            <button type="button" role="menuitem" class="notebook-toc-item" title={item.title} onClick={() => jumpToPortal(item.portal)}>
+            <button
+              type="button"
+              role="menuitem"
+              class="notebook-toc-item"
+              classList={{ sub: item.depth > 0 }}
+              data-depth={item.depth}
+              style={{ 'padding-left': `${8 + Math.min(item.depth, 5) * 14}px` }}
+              title={item.title}
+              onClick={() => jumpToPortal(item.portal)}
+            >
               <span class="notebook-toc-dot" aria-hidden="true">↗</span>
               <span class="notebook-toc-label">{item.title}</span>
             </button>

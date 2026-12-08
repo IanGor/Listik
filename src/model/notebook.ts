@@ -23,6 +23,68 @@ export interface NotebookPortal {
   y: number;
 }
 
+export interface NotebookTocItem {
+  portal: NotebookPortal;
+  title: string;
+  depth: number;
+}
+
+/**
+ * Builds a book-style hierarchical table of contents from the active portals on a sheet.
+ * Each portal nests under its nearest ancestor that also has a portal on the sheet,
+ * keeping top-to-bottom sheet order (`y`) among siblings.
+ */
+export function buildNotebookToc(
+  portals: readonly NotebookPortal[],
+  resolve: (portal: NotebookPortal) => { title: string; origin: NodeId; ancestors: NodeId[] } | null,
+): NotebookTocItem[] {
+  const active: { portal: NotebookPortal; title: string; origin: NodeId; ancestors: NodeId[] }[] = [];
+  for (const portal of portals) {
+    const info = resolve(portal);
+    if (info) active.push({ portal, ...info });
+  }
+  if (!active.length) return [];
+
+  const firstByOrigin = new Map<NodeId, number>();
+  for (let i = 0; i < active.length; i++) {
+    if (!firstByOrigin.has(active[i].origin)) firstByOrigin.set(active[i].origin, i);
+  }
+
+  const children = new Map<number, number[]>();
+  const roots: number[] = [];
+  for (let i = 0; i < active.length; i++) {
+    const item = active[i];
+    let parentIdx: number | undefined;
+    for (const anc of item.ancestors) {
+      const idx = firstByOrigin.get(anc);
+      if (idx !== undefined && idx !== i && anc !== item.origin) {
+        parentIdx = idx;
+        break;
+      }
+    }
+    if (parentIdx === undefined) {
+      roots.push(i);
+    } else {
+      const list = children.get(parentIdx);
+      if (list) list.push(i);
+      else children.set(parentIdx, [i]);
+    }
+  }
+
+  const out: NotebookTocItem[] = [];
+  const visited = new Set<number>();
+  const visit = (idx: number, depth: number) => {
+    if (visited.has(idx)) return;
+    visited.add(idx);
+    out.push({ portal: active[idx].portal, title: active[idx].title, depth });
+    for (const child of children.get(idx) ?? []) visit(child, depth + 1);
+  };
+  for (const root of roots) visit(root, 0);
+  // Defensive fallback in case of unexpected cycles.
+  for (let i = 0; i < active.length; i++) visit(i, 0);
+  return out;
+}
+
 const PORTAL_STEP = 40;
 const PORTAL_TOP = 16;
 

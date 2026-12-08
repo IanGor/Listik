@@ -2,8 +2,8 @@ import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } fro
 import { nanoid } from 'nanoid';
 import { findPeriod, isoWeek, periodAt, periodText } from '../model/calendar';
 import { plainText } from '../model/format';
-import { normalizePortals, insertPortal, NotebookInk } from '../model/notebook';
-import type { NotebookBacklink, NotebookPortal, NotebookSheet, StrokeChange, WeekPeriod } from '../model/notebook';
+import { buildNotebookToc, normalizePortals, insertPortal, NotebookInk } from '../model/notebook';
+import type { NotebookBacklink, NotebookPortal, NotebookSheet, NotebookTocItem, StrokeChange, WeekPeriod } from '../model/notebook';
 import { searchable } from '../model/tags';
 import type { NodeId } from '../model/types';
 import { NotebookStorage } from '../persist/notebook';
@@ -205,6 +205,20 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     currentHasSheet: () => !!calendarSheet(current(today())),
     currentIsOpen: () => session()?.week === lookup(current(today())),
     portals: (week: NodeId) => sheets().get(week)?.portals ?? [],
+    toc: (week: NodeId): NotebookTocItem[] => {
+      o.docVersion();
+      const list = sheets().get(week)?.portals ?? [];
+      return buildNotebookToc(list, ({ target }) => {
+        if (!visible(target)) return null;
+        const label = title(target);
+        if (!label) return null;
+        const ancestors: NodeId[] = [];
+        for (let p = o.doc.get(target).parent; p !== null && p !== o.doc.root; p = o.doc.get(p).parent) {
+          ancestors.push(o.doc.origin(p));
+        }
+        return { title: label, origin: o.doc.origin(target), ancestors };
+      });
+    },
     backlinks: (id: NodeId) => {
       o.docVersion();
       return visible(id) ? portalIndex().get(o.doc.origin(id)) ?? [] : [];

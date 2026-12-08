@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isoWeek } from '../src/model/calendar';
 import {
-  erases, inkPoint, insertPortal, normalizePortals, makeStroke,
+  buildNotebookToc, erases, inkPoint, insertPortal, normalizePortals, makeStroke,
   NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, smoothStrokePoints, tilesFor, tilesForX,
   type NotebookSheet, type Stroke, type WeekPeriod,
 } from '../src/model/notebook';
@@ -97,6 +97,45 @@ it('lays out older overlapping portals and inserts at the nearest free position 
   expect(insertPortal(layout, portal('new', 80)).map((p) => p.y)).toEqual([100, 140, 180, 220, 300]);
   expect(insertPortal(layout, portal('new', 60))[0].y).toBe(60);
   expect(insertPortal(layout, portal('new', 0))[0].y).toBe(16);
+});
+
+it('builds a hierarchical book-style TOC from active portals based on node ancestry', () => {
+  // Tree: week -> day1 -> task1; week -> day2; inbox -> note
+  const info: Record<string, { title: string; origin: string; ancestors: string[] }> = {
+    week: { title: '@w50', origin: 'week', ancestors: ['month', 'year'] },
+    day1: { title: '@d08', origin: 'day1', ancestors: ['week', 'month', 'year'] },
+    task1: { title: 'Задача 1', origin: 'task1', ancestors: ['day1', 'week', 'month', 'year'] },
+    day2: { title: '@d09', origin: 'day2', ancestors: ['week', 'month', 'year'] },
+    note: { title: 'Заметка', origin: 'note', ancestors: ['inbox'] },
+  };
+  // Even if interleaved on the canvas (day1 after note, task1 without day1),
+  // children group under their nearest present ancestor while siblings preserve sheet order.
+  const portals = [
+    { id: 'p1', target: 'week', y: 100 },
+    { id: 'p2', target: 'note', y: 200 },
+    { id: 'p3', target: 'day2', y: 300 },
+    { id: 'p4', target: 'task1', y: 400 },
+    { id: 'p5', target: 'day1', y: 500 },
+    { id: 'p6', target: 'deleted', y: 600 },
+  ];
+  const toc = buildNotebookToc(portals, (p) => info[p.target] ?? null);
+  expect(toc.map(({ title, depth }) => [title, depth])).toEqual([
+    ['@w50', 0],
+    ['@d09', 1],
+    ['@d08', 1],
+    ['Задача 1', 2],
+    ['Заметка', 0],
+  ]);
+
+  // Transitive nesting: if week is present and day1 is absent, task1 nests directly at depth 1 under week.
+  const transitive = buildNotebookToc(
+    [{ id: 'a', target: 'week', y: 50 }, { id: 'b', target: 'task1', y: 150 }],
+    (p) => info[p.target] ?? null,
+  );
+  expect(transitive.map(({ title, depth }) => [title, depth])).toEqual([
+    ['@w50', 0],
+    ['Задача 1', 1],
+  ]);
 });
 
 describe('notebook storage', () => {
