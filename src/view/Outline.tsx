@@ -42,6 +42,8 @@ const BULLET_GAP = 26;
 const FOLD_COLUMN = 32;
 /** Air kept between the caret's line and the edge it nears, in lines: room for descenders (р, у, д). */
 const CARET_ROOM = 0.6;
+/** Keep the active editing line in the upper 2/3 of the viewport while typing or stepping down. */
+const BOTTOM_CUSHION = 1 / 3;
 
 const MINIMAL_NAV_KEY = 'listik-minimal-nav-open';
 function readMinimalNavPref(): boolean {
@@ -431,9 +433,10 @@ export function Outline(props: { o: Outliner }) {
     const bottom = y + v.heightOf(i);
     const st = scroller.scrollTop;
     const vh = scroller.clientHeight;
+    const bottomRoom = Math.max(PAD, Math.round(vh * BOTTOM_CUSHION));
     let next = st;
     if (y < st) next = y - PAD;
-    else if (bottom > st + vh) next = bottom - vh + PAD;
+    else if (bottom > st + vh - bottomRoom) next = Math.min(bottom - (vh - bottomRoom), y - PAD);
     if (next === st) return;
     scroller.scrollTop = next;
     setScrollTop(scroller.scrollTop);
@@ -447,11 +450,16 @@ export function Outline(props: { o: Outliner }) {
     if (!r?.height) r = el.getBoundingClientRect();
     const box = scroller.getBoundingClientRect();
     const room = (parseFloat(getComputedStyle(el).lineHeight) || 24) * CARET_ROOM;
-    const below = r.bottom + room - box.bottom;
+    const bottomRoom = Math.max(room, box.height * BOTTOM_CUSHION);
+    const below = r.bottom + bottomRoom - box.bottom;
     const above = box.top - (r.top - room);
-    if (below > 0) scroller.scrollTop += below;
-    else if (above > 0) scroller.scrollTop -= above;
-    else return;
+    if (below > 0) {
+      const delta = Math.min(below, Math.max(0, r.top - (box.top + room)));
+      if (delta <= 0) return;
+      scroller.scrollTop += delta;
+    } else if (above > 0) {
+      scroller.scrollTop -= above;
+    } else return;
     setScrollTop(scroller.scrollTop);
   };
 
@@ -505,6 +513,7 @@ export function Outline(props: { o: Outliner }) {
     o.rowsVersion();
     const i = o.rows.indexOf(id);
     if (i >= 0) ensureVisible(i);
+    if (focus) requestAnimationFrame(revealCaret);
   });
 
   return (

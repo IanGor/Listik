@@ -1145,3 +1145,43 @@ test('editor text size stepper adjusts paper font size in 5% steps, persists per
   expect(resetTextSize).toBeCloseTo(initialTextSize, 1);
   expect(await page.evaluate(() => localStorage.getItem('listik-text-scale'))).toBeNull();
 });
+
+test('typing long text and adding bullets keeps the active line within the top two-thirds of the scroller', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 480 });
+  await page.goto('/?db=minimal-typewriter-scroll&empty');
+
+  const scroller = page.locator('.scroller');
+  const firstRow = page.locator('.row .text').first();
+  await firstRow.click();
+
+  const caretOffsetFromBottom = () => scroller.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const sel = getSelection();
+    const rect = sel?.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+    const active = (rect && rect.height > 0) ? rect : (document.activeElement as HTMLElement).getBoundingClientRect();
+    return { height: box.height, marginBelow: box.bottom - active.bottom, scrollTop: el.scrollTop };
+  });
+
+  // 1. Adding many bullets with Enter scrolls so the active line keeps >= ~1/3 below it.
+  for (let i = 1; i <= 18; i++) {
+    await page.keyboard.type(`Строка ${i}`);
+    await page.keyboard.press('Enter');
+  }
+  await page.keyboard.type('Последняя строка');
+
+  await expect.poll(async () => {
+    const m = await caretOffsetFromBottom();
+    return m.scrollTop > 0 && m.marginBelow >= m.height / 3 - 4;
+  }).toBe(true);
+
+  // 2. Writing a tall multiline bullet with Shift+Enter also keeps the caret above the bottom third.
+  for (let i = 1; i <= 12; i++) {
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type(`Абзац ${i}`);
+  }
+
+  await expect.poll(async () => {
+    const m = await caretOffsetFromBottom();
+    return m.marginBelow >= m.height / 3 - 4;
+  }).toBe(true);
+});
