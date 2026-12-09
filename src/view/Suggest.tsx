@@ -163,7 +163,7 @@ export function Suggest(props: { o: Outliner }) {
         return null;
       }
       const mirror = t.kind === '((';
-      const items: Item[] = findTargets(o.doc, o.text, t.query, o.contentOf(id).id, limit)
+      const items: Item[] = findTargets(o.doc, o.text, t.query, o.contentOf(id).id, limit, false, o.tags)
         // A bullet cannot mirror itself or the bullet it already mirrors.
         .filter((target) => !mirror || o.doc.origin(target.id) !== o.doc.origin(nodeOf(id)))
         .map((target) => ({

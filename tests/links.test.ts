@@ -6,6 +6,7 @@ import { VisibleRows } from '../src/model/rows';
 import { plainText } from '../src/model/format';
 import { backlinks, closesLink, compareOrder, findTargets, linkBefore, linkEnd, opensLink, resolveLink, titleOf } from '../src/model/links';
 import { TextIndex, decorate, firstLine, normalize } from '../src/model/search';
+import { TagIndex } from '../src/model/tags';
 import type { NodeId } from '../src/model/types';
 import { build } from './helpers';
 
@@ -165,6 +166,82 @@ describe('findTargets', () => {
     add(doc, doc.root, 'dup', 'Новый', 0);
     expect(titles(doc, '', '', 2)).toEqual(['Новый', 'Средний']);
     expect(titles(doc, '  ')).toEqual(['Новый', 'Средний', 'Старый']);
+  });
+
+  it('orders empty-query suggestions from today nested nodes, today itself, and outward through calendar', () => {
+    const doc = build([
+      'Calendar',
+      '  @y26',
+      '    @m11',
+      '      @w46',
+      '        @d10 @m11 @y26 @вторник',
+      '          Запись ноябрь',
+      '    @m12',
+      '      @w50',
+      '        @d07 @m12 @y26 @понедельник',
+      '          Запись вчера',
+      '        @d08 @m12 @y26 @вторник',
+      '          Запись сегодня 1',
+      '          Запись сегодня 2',
+      'Внешняя свежая',
+    ]);
+    // Make outside node newer than today's nodes to verify calendar proximity wins.
+    const outsideId = 'Внешняя свежая';
+    doc.get(outsideId).updated = 9999;
+    doc.get('Запись вчера').updated = 15;
+    doc.get('Запись сегодня 1').updated = 10;
+    doc.get('Запись сегодня 2').updated = 20;
+    doc.get('@d08 @m12 @y26 @вторник').updated = 5;
+
+    const tags = new TagIndex(doc);
+    const text = new TextIndex(doc);
+    const now = new Date(2026, 11, 8, 12, 0, 0);
+
+    const res = findTargets(doc, text, '', '', 6, false, tags, now).map((t) => t.title);
+    expect(res).toEqual([
+      'Запись сегодня 2',
+      'Запись сегодня 1',
+      '@d08 @m12 @y26 @вторник',
+      '@w50',
+      'Запись вчера',
+      '@d07 @m12 @y26 @понедельник',
+    ]);
+  });
+
+  it('prioritizes query matches in today nested nodes, then today, then outward in calendar over exact outside matches', () => {
+    const doc = build([
+      'Calendar',
+      '  @y26',
+      '    @m11',
+      '      @w46',
+      '        @d10 @m11 @y26 @вторник',
+      '          Встреча ноябрь',
+      '    @m12',
+      '      @w49',
+      '        @d02 @m12 @y26 @среда',
+      '          Встреча прошлая неделя',
+      '      @w50',
+      '        @d07 @m12 @y26 @понедельник',
+      '          Встреча вчера',
+      '        @d08 @m12 @y26 @вторник',
+      '          План встреча сегодня',
+      '        @d11 @m12 @y26 @пятница',
+      '          Встреча пятница',
+      'Встреча',
+    ]);
+    const tags = new TagIndex(doc);
+    const text = new TextIndex(doc);
+    const now = new Date(2026, 11, 8, 12, 0, 0);
+
+    const res = findTargets(doc, text, 'встреча', '', 10, false, tags, now).map((t) => t.title);
+    expect(res).toEqual([
+      'План встреча сегодня',
+      'Встреча вчера',
+      'Встреча пятница',
+      'Встреча прошлая неделя',
+      'Встреча ноябрь',
+      'Встреча',
+    ]);
   });
 });
 

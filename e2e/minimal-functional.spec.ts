@@ -378,6 +378,46 @@ test('omnibox prioritizes matches near today and offers creating new nodes in In
   await expect(page.locator('.row .text').first()).toHaveText('Релиз');
 });
 
+test('[[ and (( autocomplete prioritizes today nested nodes, today itself, and outward calendar nodes', async ({ page }) => {
+  await page.goto('/?db=minimal-suggest-calendar-order&empty');
+
+  // Create a root-level exact match outside the calendar.
+  await page.locator('.row .text').first().click();
+  await page.locator('.row .text[contenteditable]').fill('Релиз');
+  await page.keyboard.press('Escape');
+
+  // Navigate to today and add a nested match inside today.
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
+  const dayTitle = (await page.locator('.minimal-branch-title').textContent())?.trim() ?? '';
+  await page.locator('.row .text').first().click();
+  await page.locator('.row .text[contenteditable]').fill('План релиз на сегодня');
+  await page.keyboard.press('Enter');
+
+  // On empty [[ query, today's nested node comes first, followed by today itself before outside nodes.
+  await page.keyboard.type('[[');
+  const linkSuggest = page.getByRole('listbox', { name: 'Ссылки' });
+  await expect(linkSuggest).toBeVisible();
+  const emptyLinkLabels = await linkSuggest.locator('.suggest-label').allTextContents();
+  expect(emptyLinkLabels.slice(0, 2)).toEqual(['План релиз на сегодня', dayTitle]);
+
+  // With query 'Релиз', today's nested match still beats the root-level exact match.
+  await page.keyboard.type('Релиз');
+  await expect(linkSuggest.locator('.suggest-label')).toHaveText(['План релиз на сегодня', 'Релиз']);
+  await page.keyboard.press('Escape');
+
+  // Same ordering applies for (( mirror suggestions.
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('((');
+  const mirrorSuggest = page.getByRole('listbox', { name: 'Зеркала' });
+  await expect(mirrorSuggest).toBeVisible();
+  const emptyMirrorLabels = await mirrorSuggest.locator('.suggest-label').allTextContents();
+  expect(emptyMirrorLabels.slice(0, 2)).toEqual(['План релиз на сегодня', dayTitle]);
+
+  await page.keyboard.type('Релиз');
+  await expect(mirrorSuggest.locator('.suggest-label')).toHaveText(['План релиз на сегодня', 'Релиз']);
+});
+
 test('empty omnibox shows 5 to 10 favorites based on viewport height and switches via keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openStoredOutline(page, 'minimal-omnibox-favorites', {

@@ -1,7 +1,8 @@
+import { calendarAnchors, calendarProximity, type CalendarAnchors } from './calendar-proximity';
 import type { Doc } from './doc';
 import { LINK_RE, titleOf } from './format';
 import { firstLine, normalize, type TextIndex } from './search';
-import { searchable } from './tags';
+import { searchable, type TagIndex } from './tags';
 import type { NodeId } from './types';
 
 /**
@@ -165,6 +166,10 @@ export interface Target {
 
 interface Candidate {
   id: NodeId;
+  /** Calendar proximity to today (5 = inside today, 4 = today, 3 = current week, 2 = month, 1 = year, 0 = rest). */
+  proximity: number;
+  /** Distance in days from today inside a calendar period (smaller is closer). */
+  dayDistance: number;
   /** 0: title starts with the query, 1: a word does, 2: substring, 3: separate words. */
   rank: number;
   /** The title's length; 0 when nothing is typed, so only recency counts. */
@@ -202,13 +207,28 @@ const shifts = (text: string, i: number) => {
  * place to go to, model/places.ts: every day's "todo"), not where a link
  * with it would lead.
  */
-export function findTargets(doc: Doc, index: TextIndex, query: string, self: NodeId, limit: number, every = false): Target[] {
+export function findTargets(
+  doc: Doc,
+  index: TextIndex,
+  query: string,
+  self: NodeId,
+  limit: number,
+  every = false,
+  tags?: TagIndex,
+  now = new Date(),
+): Target[] {
   const q = normalize(query.trim());
   const words = every ? q.split(/\s+/u) : [q];
+  const anchors: CalendarAnchors | null = tags ? calendarAnchors(doc, tags, now) : null;
+  const useProximity = !!anchors?.hasAny;
   const best: Candidate[] = [];
   const updated = (c: Candidate) => (c.updated ??= doc.get(c.id).updated);
   const better = (a: Candidate, b: Candidate) =>
-    a.rank !== b.rank ? a.rank < b.rank : a.length !== b.length ? a.length < b.length : updated(a) > updated(b);
+    a.proximity !== b.proximity ? a.proximity > b.proximity
+      : a.dayDistance !== b.dayDistance ? a.dayDistance < b.dayDistance
+      : a.rank !== b.rank ? a.rank < b.rank
+      : a.length !== b.length ? a.length < b.length
+      : updated(a) > updated(b);
   /** Keeps `c` if it is among the best, and only the better of two with one title. */
   const offer = (c: Candidate, text: () => string) => {
     if (best.length === limit && !better(c, best[limit - 1])) return;
@@ -256,16 +276,18 @@ export function findTargets(doc: Doc, index: TextIndex, query: string, self: Nod
         if (pos < 0 || (words.length > 1 && words.some((word) => !key.includes(word)))) continue;
       }
       // Cheap test first: with the best few all starting with the query, nothing else gets in.
-      if (pos > 0 && best.length === limit && best[limit - 1].rank === 0) continue;
+      if (!useProximity && pos > 0 && best.length === limit && best[limit - 1].rank === 0) continue;
       const rank = phrase < 0 ? 3 : phrase === 0 ? 0 : WORD_START.test(before) ? 1 : 2;
-      offer({ id, rank, length, updated: null, key: '' }, () => t.slice(0, end));
+      const { proximity, dayDistance } = useProximity ? calendarProximity(doc, id, anchors!) : { proximity: 0, dayDistance: Infinity };
+      offer({ id, proximity, dayDistance, rank, length, updated: null, key: '' }, () => t.slice(0, end));
     }
   } else {
     // By recency alone, straight from the doc's nodes: the trash, `#secret` and the root are checked only for those kept.
     for (const n of doc.nodes.values()) {
-      if (best.length === limit && n.updated <= best[limit - 1].updated!) continue;
+      if (best.length === limit && best[limit - 1].proximity === (useProximity ? 5 : 0) && n.updated <= best[limit - 1].updated!) continue;
       if (n.id === self || n.id === doc.root || !n.text || !searchable(doc, n.id)) continue;
-      offer({ id: n.id, rank: 0, length: 0, updated: n.updated, key: '' }, () => normalize(n.text));
+      const { proximity, dayDistance } = useProximity ? calendarProximity(doc, n.id, anchors!) : { proximity: 0, dayDistance: Infinity };
+      offer({ id: n.id, proximity, dayDistance, rank: 0, length: 0, updated: n.updated, key: '' }, () => normalize(n.text));
     }
   }
   if (!best.length) return [];
