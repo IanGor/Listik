@@ -323,15 +323,19 @@ test('two devices share weekly ink and portal edits while the sheet stays open',
     await author.locator('.row .text[contenteditable]').fill('Пункт для портала');
     await author.keyboard.press('Escape');
     const openSheet = (page: Page) => page.getByRole('button', { name: 'Лист текущей недели' }).click();
-    const hasInk = async (page: Page) => {
-      const tile = page.locator('.notebook-tile[data-tile="0:0"]');
-      if (await tile.count() === 0) return false;
-      return tile.evaluate((canvas: HTMLCanvasElement) => {
-        const scale = canvas.width / canvas.clientWidth;
-        const pixels = canvas.getContext('2d')!.getImageData(165 * scale, 75 * scale, 30 * scale, 12 * scale).data;
-        return pixels.some((channel, index) => index % 4 === 3 && channel > 0);
-      });
-    };
+    const hasInk = (page: Page) => page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.notebook-tile[data-tile="0:0"]');
+      if (!canvas || !canvas.width || !canvas.clientWidth) return false;
+      const scale = canvas.width / canvas.clientWidth;
+      if (!Number.isFinite(scale) || scale <= 0) return false;
+      const pixels = canvas.getContext('2d')!.getImageData(
+        Math.round(165 * scale),
+        Math.round(75 * scale),
+        Math.max(1, Math.round(30 * scale)),
+        Math.max(1, Math.round(12 * scale)),
+      ).data;
+      return pixels.some((channel, index) => index % 4 === 3 && channel > 0);
+    });
     await openSheet(author);
     const paper = (await author.locator('.notebook-active').boundingBox())!;
     await author.mouse.move(paper.x + 150, paper.y + 80);
