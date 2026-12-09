@@ -28,6 +28,7 @@ import { SyncDialog } from './SyncDialog';
 import { Crumbs, MinimalBranchTitle } from './ZoomHeader';
 import { syncZoomWithHash } from './zoom-hash';
 import { Virtualizer } from './virtualizer';
+import { textScalePercent } from './textsize';
 
 /** Space above the first and below the last row, px; zoomed in, above the title. */
 const PAD = 14;
@@ -310,6 +311,10 @@ export function Outline(props: { o: Outliner }) {
     setViewport(scroller.clientHeight);
     bumpLayout();
   };
+
+  createEffect(on(textScalePercent, () => {
+    if (windowEl && probe && indentProbe) updateMetrics();
+  }, { defer: true }));
 
   onMount(() => {
     updateMetrics();

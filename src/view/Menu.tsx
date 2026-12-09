@@ -4,6 +4,7 @@ import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
 import { describeSync } from './SyncDialog';
 import { downloadBranchHtml } from './export-html';
+import { TEXT_SCALE_DEFAULT, TEXT_SCALE_MAX, TEXT_SCALE_MIN, resetTextScale, stepTextScale, textScalePercent } from './textsize';
 
 /**
  * A menu item's symbol, at the end of its line as in Apple's menus: thin
@@ -160,6 +161,40 @@ export function DocumentMenu(props: {
             <Show when={!phone()}><span class="hint">{MOD}+Shift+O</span></Show>
             <Show when={o.hideCompleted()}><CHECK /></Show>
           </button>
+          <div class="menu-stepper" role="group" aria-label="Размер текста">
+            <span class="menu-stepper-label">Размер текста</span>
+            <button
+              type="button"
+              class="step"
+              data-action="minimal.text-smaller"
+              aria-label="Уменьшить текст"
+              disabled={textScalePercent() <= TEXT_SCALE_MIN}
+              onClick={() => stepTextScale(-1)}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              class="step step-value"
+              classList={{ custom: textScalePercent() !== TEXT_SCALE_DEFAULT }}
+              data-action="minimal.text-reset"
+              aria-label="Сбросить размер текста на 100%"
+              title="Сбросить на 100%"
+              onClick={() => resetTextScale()}
+            >
+              {textScalePercent()}%
+            </button>
+            <button
+              type="button"
+              class="step"
+              data-action="minimal.text-larger"
+              aria-label="Увеличить текст"
+              disabled={textScalePercent() >= TEXT_SCALE_MAX}
+              onClick={() => stepTextScale(1)}
+            >
+              +
+            </button>
+          </div>
           <button
             type="button"
             role="menuitem"

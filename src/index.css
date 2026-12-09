@@ -1575,10 +1575,26 @@ mark,
 }
 
 .step-value {
+  width: auto;
   min-width: 5ch;
+  padding: 0 4px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.menu .step.step-value {
+  width: auto;
+  min-width: 5ch;
+  padding: 0 4px;
+}
+
+.menu .step.step-value.custom {
+  color: var(--text);
+}
+
+:where(:root.mouse) .menu .step.step-value:hover {
+  color: var(--text);
 }
 
 /* A row's menu of actions (RowMenu.tsx): the document menu's look, where it
@@ -3632,6 +3648,7 @@ body.is-dragging * {
 .navigation-collapse-all, .touch-navigation .navigation-collapse-all { width: 34px; height: 34px; }
 .menu button { min-height: 38px; padding-block: 8px; }
 .menu .step, :root.touch-capable .menu .step { width: 32px; height: 32px; min-height: 0; padding: 0; }
+.menu .step.step-value, :root.touch-capable .menu .step.step-value { width: auto; min-width: 5ch; padding: 0 4px; }
 .saved-search-run, :root.touch-capable .saved-search-run { height: 36px; min-height: 36px; }
 .saved-search-remove, :root.touch-capable .saved-search-remove { width: 28px; height: 28px; min-height: 0; }
 .goto-place { height: 36px; }

@@ -1104,3 +1104,44 @@ test('exported HTML is a standalone read-only branch with folding, local links a
     expect(errors).toEqual([]);
   } finally { await context.setOffline(false); await exported.close(); }
 });
+
+test('editor text size stepper adjusts paper font size in 5% steps, persists per device, and resets on tap', async ({ page }) => {
+  await page.goto('/?db=minimal-text-size&empty');
+
+  const rowText = page.locator('.row .text').first();
+  await rowText.click();
+  await page.locator('.row .text[contenteditable]').fill('Проверка размера текста');
+  await page.keyboard.press('Escape');
+
+  const initialTextSize = await rowText.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const initialCrumbsSize = await page.locator('.crumbs').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  const menu = page.getByRole('menu');
+  const resetBtn = menu.locator('[data-action="minimal.text-reset"]');
+  const plusBtn = menu.locator('[data-action="minimal.text-larger"]');
+  await expect(resetBtn).toHaveText('100%');
+
+  await plusBtn.click();
+  await plusBtn.click();
+  await expect(menu).toBeVisible();
+  await expect(resetBtn).toHaveText('110%');
+
+  const scaledTextSize = await rowText.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const scaledCrumbsSize = await page.locator('.crumbs').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(scaledTextSize).toBeCloseTo(initialTextSize * 1.1, 1);
+  expect(scaledCrumbsSize).toBe(initialCrumbsSize);
+
+  await page.reload();
+  const persistedTextSize = await page.locator('.row .text').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(persistedTextSize).toBeCloseTo(initialTextSize * 1.1, 1);
+
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await expect(page.locator('[data-action="minimal.text-reset"]')).toHaveText('110%');
+  await page.locator('[data-action="minimal.text-reset"]').click();
+  await expect(page.locator('[data-action="minimal.text-reset"]')).toHaveText('100%');
+
+  const resetTextSize = await page.locator('.row .text').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(resetTextSize).toBeCloseTo(initialTextSize, 1);
+  expect(await page.evaluate(() => localStorage.getItem('listik-text-scale'))).toBeNull();
+});
