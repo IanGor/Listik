@@ -29,6 +29,8 @@ import { Crumbs, MinimalBranchTitle } from './ZoomHeader';
 import { syncZoomWithHash } from './zoom-hash';
 import { Virtualizer } from './virtualizer';
 import { textScalePercent } from './textsize';
+import { TabBar } from './TabBar';
+import { createTabsStore, type TabEntry } from './tabs';
 
 /** Space above the first and below the last row, px; zoomed in, above the title. */
 const PAD = 14;
@@ -381,6 +383,31 @@ export function Outline(props: { o: Outliner }) {
         if (moved) e.preventDefault();
         return;
       }
+      if (!target.closest('input, textarea, .menu')) {
+        const modOnly = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+        const altOnly = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+        if ((modOnly || altOnly) && e.code === 'KeyT') {
+          e.preventDefault();
+          openNewTab();
+          return;
+        }
+        if ((modOnly || altOnly) && e.code === 'KeyW' && tabs.tabs().length > 1) {
+          e.preventDefault();
+          closeTab(tabs.activeId());
+          return;
+        }
+        if ((modOnly || altOnly) && /^Digit[1-9]$/.test(e.code) && tabs.tabs().length > 1) {
+          const digit = Number(e.code.slice(5));
+          const list = tabs.tabs();
+          const idx = digit === 9 ? list.length - 1 : digit - 1;
+          if (idx >= 0 && idx < list.length) {
+            e.preventDefault();
+            const next = tabs.activateByIndex(digit, scroller?.scrollTop ?? 0);
+            if (next) applyTab(next);
+            return;
+          }
+        }
+      }
       if (omnibox()) return;
       if (emptyEditable() && !e.isComposing && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
           target === scroller && (e.key === 'Enter' || e.key === ' ')) {
@@ -466,13 +493,63 @@ export function Outline(props: { o: Outliner }) {
   /** Room under the last row: half the outline's height, so the end of a list can be worked on mid-screen. */
   const tail = () => Math.max(PAD, Math.round(viewport() / 2));
 
+  let applyingTab = false;
+  let pendingTabScroll: number | null = null;
+
   createEffect(on(o.zoom, () => {
+    if (pendingTabScroll !== null) return;
     scroller.scrollTop = 0;
     setScrollTop(0);
   }, { defer: true }));
 
   const again = reloaded();
   syncZoomWithHash(o, () => true, true);
+  const tabs = createTabsStore({ zoom: o.zoom(), query: o.query() });
+  const applyTab = (tab: TabEntry) => {
+    applyingTab = true;
+    pendingTabScroll = tab.scrollTop;
+    try {
+      const validZoom = tab.zoom && o.doc.has(tab.zoom) && o.doc.inOutline(tab.zoom) ? tab.zoom : null;
+      o.zoomTo(validZoom, false);
+      o.setQuery(tab.query, true, true);
+    } finally {
+      applyingTab = false;
+    }
+    requestAnimationFrame(() => {
+      if (pendingTabScroll === null) return;
+      const target = pendingTabScroll;
+      pendingTabScroll = null;
+      if (scroller) {
+        scroller.scrollTop = target;
+        setScrollTop(scroller.scrollTop);
+      }
+    });
+  };
+  const selectTab = (id: string) => {
+    const next = tabs.activate(id, scroller?.scrollTop ?? 0);
+    if (next) applyTab(next);
+  };
+  const openNewTab = () => {
+    const created = tabs.openNew(scroller?.scrollTop ?? 0);
+    applyTab(created);
+  };
+  const closeTab = (id: string) => {
+    const { nextActive } = tabs.close(id, scroller?.scrollTop ?? 0);
+    if (nextActive) applyTab(nextActive);
+  };
+  const initialActive = tabs.activeTab();
+  if (o.zoom() === null && o.query() === '' && (initialActive.zoom !== null || initialActive.query !== '')) {
+    applyTab(initialActive);
+  }
+  createEffect(() => {
+    const zoom = o.zoom();
+    const query = o.query();
+    if (!applyingTab) tabs.syncActive({ zoom, query });
+  });
+  createEffect(on(o.docVersion, () => {
+    tabs.pruneDeleted((id) => o.doc.has(id) && o.doc.inOutline(id));
+  }, { defer: true }));
+
   const spot = again ? takeSpot() : null;
   const same = spot !== null && spot.zoom === o.zoom();
   onMount(() => {
@@ -486,6 +563,7 @@ export function Outline(props: { o: Outliner }) {
     });
   });
   const onLeave = () => {
+    tabs.saveActiveScroll(scroller.scrollTop);
     const y = scroller.scrollTop - top();
     const i = v.indexAt(Math.max(0, y));
     const row = o.rows.ids[i] ?? null;
@@ -500,7 +578,7 @@ export function Outline(props: { o: Outliner }) {
   }, { defer: true }));
 
   createEffect(on(o.filter, (f) => {
-    if (!f) return;
+    if (!f || pendingTabScroll !== null) return;
     scroller.scrollTop = 0;
     setScrollTop(0);
   }, { defer: true }));
@@ -572,6 +650,7 @@ export function Outline(props: { o: Outliner }) {
         <MinimalSidebar notebook={notebook} o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         <div class="desk">
           <div class="main">
+            <TabBar o={o} tabs={tabs} onSelect={selectTab} onNew={openNewTab} onClose={closeTab} />
             <div ref={scroller} class="scroller" classList={{ 'file-drop': fileDrop() }}
               role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
               aria-label={emptyEditable() ? 'Новый пункт' : undefined}

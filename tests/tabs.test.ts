@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { NodeId } from '../src/model/types';
+import { createTabsStore, readStoredTabs, TABS_STORAGE_KEY } from '../src/view/tabs';
+
+describe('local tabs store', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('starts with a single tab and persists it locally', () => {
+    const store = createTabsStore({ zoom: null, query: '' });
+    expect(store.tabs()).toHaveLength(1);
+    expect(store.activeTab().zoom).toBeNull();
+    expect(store.activeTab().query).toBe('');
+    expect(readStoredTabs()?.tabs).toHaveLength(1);
+  });
+
+  it('opens new tabs on Home, saves scrollTop, and switches between tabs', () => {
+    const store = createTabsStore({ zoom: 'n1' as NodeId, query: '#work' });
+    const firstId = store.activeId();
+
+    const second = store.openNew(340);
+    expect(store.tabs()).toHaveLength(2);
+    expect(store.activeId()).toBe(second.id);
+    expect(second.zoom).toBeNull();
+    expect(second.query).toBe('');
+    expect(store.tabs()[0].scrollTop).toBe(340);
+
+    store.syncActive({ zoom: 'n2' as NodeId, query: '@igor' });
+    expect(store.activeTab().zoom).toBe('n2');
+    expect(store.activeTab().query).toBe('@igor');
+
+    const back = store.activate(firstId, 120);
+    expect(back?.id).toBe(firstId);
+    expect(back?.zoom).toBe('n1');
+    expect(back?.query).toBe('#work');
+    expect(back?.scrollTop).toBe(340);
+    expect(store.tabs()[1].scrollTop).toBe(120);
+  });
+
+  it('supports 1-based index switching with 9 jumping to the last tab', () => {
+    const store = createTabsStore({ zoom: null, query: '' });
+    const t2 = store.openNew();
+    const t3 = store.openNew();
+    const t4 = store.openNew();
+
+    expect(store.activateByIndex(1)?.id).toBe(store.tabs()[0].id);
+    expect(store.activateByIndex(2)?.id).toBe(t2.id);
+    expect(store.activateByIndex(9)?.id).toBe(t4.id);
+    expect(store.activateByIndex(3)?.id).toBe(t3.id);
+    expect(store.activateByIndex(8)).toBeNull();
+  });
+
+  it('protects the last tab from closing and activates neighbor when active tab closes', () => {
+    const store = createTabsStore({ zoom: null, query: '' });
+    const t1 = store.activeId();
+    expect(store.close(t1)).toEqual({ closed: false, nextActive: null });
+
+    const t2 = store.openNew();
+    const t3 = store.openNew();
+    expect(store.activeId()).toBe(t3.id);
+
+    // Close inactive tab: active stays unchanged
+    const res1 = store.close(t1);
+    expect(res1.closed).toBe(true);
+    expect(res1.nextActive).toBeNull();
+    expect(store.activeId()).toBe(t3.id);
+
+    // Close active last tab: falls back to previous neighbor
+    const res2 = store.close(t3.id);
+    expect(res2.closed).toBe(true);
+    expect(res2.nextActive?.id).toBe(t2.id);
+    expect(store.activeId()).toBe(t2.id);
+    expect(store.tabs()).toHaveLength(1);
+  });
+
+  it('prunes deleted node ids back to Home and recovers from malformed storage', () => {
+    const store = createTabsStore({ zoom: 'alive' as NodeId, query: '' });
+    store.openNew();
+    store.syncActive({ zoom: 'deleted' as NodeId });
+
+    store.pruneDeleted((id) => id === 'alive');
+    expect(store.tabs()[0].zoom).toBe('alive');
+    expect(store.tabs()[1].zoom).toBeNull();
+
+    // Restore persisted tabs in a new store instance
+    const restored = createTabsStore({ zoom: null, query: '' });
+    expect(restored.tabs()).toHaveLength(2);
+    expect(restored.tabs()[0].zoom).toBe('alive');
+
+    // Recover cleanly from corrupt JSON
+    localStorage.setItem(TABS_STORAGE_KEY, '{broken');
+    const recovered = createTabsStore({ zoom: 'n5' as NodeId, query: '' });
+    expect(recovered.tabs()).toHaveLength(1);
+    expect(recovered.activeTab().zoom).toBe('n5');
+  });
+});

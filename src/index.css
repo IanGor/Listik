@@ -5570,3 +5570,258 @@ body.is-dragging * {
 :root.touch-capable .notebook-toolbar button { width: 37px; height: 38px; }
 :root.touch-capable .notebook-toolbar button.notebook-zoom-pill,
 :root.touch-capable .notebook-toolbar button.notebook-toc-toggle { width: auto; }
+
+/* --- Minimal Tabs (.minimal-tabbar inside .main) --- */
+.minimal-outline .minimal-tabbar {
+  position: relative;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 33px;
+  padding: 0 12px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--hairline);
+  gap: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.minimal-outline .minimal-tab-scroll-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  gap: 4px;
+}
+
+.minimal-outline .minimal-tab-list {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+.minimal-outline .minimal-tab-list::-webkit-scrollbar { display: none; }
+
+.minimal-outline .minimal-tab-list.fade-left:not(.fade-right) {
+  mask-image: linear-gradient(to right, transparent, #000 20px);
+}
+.minimal-outline .minimal-tab-list.fade-right:not(.fade-left) {
+  mask-image: linear-gradient(to left, transparent, #000 20px);
+}
+.minimal-outline .minimal-tab-list.fade-left.fade-right {
+  mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+
+.minimal-outline .minimal-tab-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 180px;
+  min-width: 96px;
+  height: 24px;
+  padding: 0 5px 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+:where(:root.mouse) .minimal-outline .minimal-tab-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text);
+}
+
+.minimal-outline .minimal-tab-item.active {
+  background: var(--surface);
+  border-color: var(--hairline);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.minimal-outline .minimal-tab-list.single-tab .minimal-tab-item {
+  flex: 0 1 auto;
+  max-width: 210px;
+  padding-right: 9px;
+}
+
+.minimal-outline .minimal-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.minimal-outline .minimal-tab-home-icon {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.minimal-outline .minimal-tab-item.active .minimal-tab-home-icon {
+  color: var(--primary);
+  opacity: 1;
+}
+
+.minimal-outline .minimal-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-outline .minimal-tab-filter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  max-width: 60px;
+  padding: 1.5px 4px;
+  border-radius: 4px;
+  background: var(--tag-chip);
+  color: var(--tag);
+  font-family: var(--font-text);
+  font-size: 10px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.minimal-outline .minimal-tab-filter.is-at {
+  background: var(--tag-at-chip);
+  color: var(--tag-at);
+}
+
+.minimal-outline .minimal-tab-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.minimal-outline .minimal-tab-item.active .minimal-tab-close {
+  opacity: 0.6;
+}
+
+:where(:root.mouse) .minimal-outline .minimal-tab-item:hover .minimal-tab-close,
+.minimal-outline .minimal-tab-close:focus-visible {
+  opacity: 0.85;
+}
+
+:where(:root.mouse) .minimal-outline .minimal-tab-close:hover {
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.minimal-outline .minimal-tab-add-wrap {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.minimal-outline .minimal-tab-list.overflowing + .minimal-tab-add-wrap {
+  padding-left: 4px;
+  border-left: 1px solid var(--hairline);
+}
+
+.minimal-outline .minimal-tab-add {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+:where(:root.mouse) .minimal-outline .minimal-tab-add:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.minimal-outline .minimal-tab-add:active {
+  background: var(--surface-2);
+}
+
+@media (max-width: 720px) {
+  .minimal-outline .minimal-tabbar {
+    height: 36px;
+    padding: 0 8px;
+  }
+  .minimal-outline .minimal-tab-item {
+    flex: 0 0 auto;
+    min-width: 92px;
+    max-width: 164px;
+    height: 26px;
+    padding: 0 5px 0 8px;
+    font-size: 12.5px;
+  }
+  .minimal-outline .minimal-tab-filter {
+    width: 5px;
+    height: 5px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    font-size: 0;
+  }
+  .minimal-outline .minimal-tab-item:not(.active) .minimal-tab-close {
+    display: none;
+  }
+  .minimal-outline .minimal-tab-item.active .minimal-tab-close {
+    width: 20px;
+    height: 20px;
+    opacity: 0.7;
+  }
+  .minimal-outline .minimal-tab-add {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+:root.touch-capable .minimal-outline .minimal-tab-item:not(.active) .minimal-tab-close {
+  display: none;
+}
+:root.touch-capable .minimal-outline .minimal-tab-item.active .minimal-tab-close {
+  width: 20px;
+  height: 20px;
+  opacity: 0.7;
+}
