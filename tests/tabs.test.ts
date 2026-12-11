@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { NodeId } from '../src/model/types';
 import { createTabsStore, readStoredTabs, TABS_STORAGE_KEY } from '../src/view/tabs';
@@ -50,6 +51,32 @@ describe('local tabs store', () => {
     expect(store.activateByIndex(9)?.id).toBe(t4.id);
     expect(store.activateByIndex(3)?.id).toBe(t3.id);
     expect(store.activateByIndex(8)).toBeNull();
+  });
+
+  it('only syncs the active tab when the outline context changes', () => {
+    const first = { zoom: 'n1', query: '#work' };
+    const second = { zoom: 'n2', query: '@igor' };
+    const store = createTabsStore(first);
+    const firstId = store.activeId();
+    const secondId = store.openNew(340).id;
+    store.syncActive(second);
+    const [context, setContext] = createSignal(second);
+    const dispose = createRoot((dispose) => {
+      createEffect(() => store.syncActive(context()));
+      return dispose;
+    });
+
+    try {
+      store.activate(firstId, 120);
+      expect(store.activeTab()).toEqual({ id: firstId, ...first, scrollTop: 340 });
+      setContext({ ...first, query: '#updated' });
+      expect(readStoredTabs()?.tabs).toEqual([
+        { id: firstId, zoom: first.zoom, query: '#updated', scrollTop: 340 },
+        { id: secondId, ...second, scrollTop: 120 },
+      ]);
+    } finally {
+      dispose();
+    }
   });
 
   it('protects the last tab from closing and activates neighbor when active tab closes', () => {

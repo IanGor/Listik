@@ -402,7 +402,7 @@ export function Outline(props: { o: Outliner }) {
           const idx = digit === 9 ? list.length - 1 : digit - 1;
           if (idx >= 0 && idx < list.length) {
             e.preventDefault();
-            const next = tabs.activateByIndex(digit, scroller?.scrollTop ?? 0);
+            const next = tabs.activateByIndex(digit, currentTabScroll());
             if (next) applyTab(next);
             return;
           }
@@ -495,6 +495,7 @@ export function Outline(props: { o: Outliner }) {
 
   let applyingTab = false;
   let pendingTabScroll: number | null = null;
+  const currentTabScroll = () => pendingTabScroll ?? scroller?.scrollTop ?? 0;
 
   createEffect(on(o.zoom, () => {
     if (pendingTabScroll !== null) return;
@@ -526,15 +527,15 @@ export function Outline(props: { o: Outliner }) {
     });
   };
   const selectTab = (id: string) => {
-    const next = tabs.activate(id, scroller?.scrollTop ?? 0);
+    const next = tabs.activate(id, currentTabScroll());
     if (next) applyTab(next);
   };
   const openNewTab = () => {
-    const created = tabs.openNew(scroller?.scrollTop ?? 0);
+    const created = tabs.openNew(currentTabScroll());
     applyTab(created);
   };
   const closeTab = (id: string) => {
-    const { nextActive } = tabs.close(id, scroller?.scrollTop ?? 0);
+    const { nextActive } = tabs.close(id, currentTabScroll());
     if (nextActive) applyTab(nextActive);
   };
   const initialActive = tabs.activeTab();

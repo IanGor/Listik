@@ -1,4 +1,4 @@
-import { createSignal, type Accessor } from 'solid-js';
+import { createSignal, untrack, type Accessor } from 'solid-js';
 import type { NodeId } from '../model/types';
 
 export interface TabEntry {
@@ -203,8 +203,9 @@ export function createTabsStore(
   };
 
   const syncActive = (patch: { zoom?: NodeId | null; query?: string; scrollTop?: number }): void => {
-    const cur = activeId();
-    const list = tabs();
+    // Sync outline changes without subscribing the caller to tab selection.
+    const cur = untrack(activeId);
+    const list = untrack(tabs);
     let changed = false;
     const next = list.map((t) => {
       if (t.id !== cur) return t;

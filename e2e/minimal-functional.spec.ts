@@ -886,6 +886,101 @@ test('reload restores the open branch and its scroll position', async ({ page })
   await expect.poll(async () => Math.abs(await scrollTop() - offset)).toBeLessThanOrEqual(2);
 });
 
+test('local tabs restore the branch, filter and scroll through clicks and shortcuts', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-tab-context', {
+    lines: [
+      'Alpha [+]',
+      ...Array.from({ length: 160 }, (_, i) => `  Alpha ${i + 1} ${i % 2 ? '#notes' : '#work'}`),
+      'Beta [+]',
+      ...Array.from({ length: 80 }, (_, i) => `  Beta ${i + 1} @team`),
+    ],
+  });
+
+  const tabs = page.getByRole('tab');
+  const scroller = page.locator('.scroller');
+  const filter = page.locator('.minimal-filter-text');
+  const title = page.locator('.minimal-branch-title');
+  const scrollTop = () => scroller.evaluate((el) => el.scrollTop);
+  const setScroll = async (position: number) => {
+    await scroller.evaluate((el, top) => { el.scrollTop = top; }, position);
+    await expect.poll(scrollTop).toBe(position);
+  };
+  const open = async (branch: string, query: string) => {
+    await page.locator('.row').filter({ hasText: new RegExp(`^${branch}$`) })
+      .getByRole('button', { name: 'Открыть пункт' }).click();
+    await page.getByText(query, { exact: true }).first().click();
+    await expect(filter).toHaveText(query);
+    return new URL(page.url()).hash;
+  };
+  const checkActive = async (index: number, branch: string, query: string, position: number, hash: string) => {
+    const tab = tabs.nth(index);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    if (hash) await expect(title).toHaveText(branch);
+    else await expect(title).toHaveCount(0);
+    if (query) {
+      await expect(filter).toHaveText(query);
+      await expect(scroller.locator('.row .text').first()).toContainText(query);
+    } else await expect(filter).toHaveCount(0);
+    await expect(tab).toHaveAttribute('title', query ? `${branch} · ${query}` : branch);
+    expect(new URL(page.url()).hash).toBe(hash);
+    await expect.poll(scrollTop).toBe(position);
+  };
+
+  const alpha = await open('Alpha', '#work');
+  await setScroll(380);
+  await page.keyboard.press('Alt+KeyT');
+  await checkActive(1, 'Главная', '', 0, '');
+
+  const beta = await open('Beta', '@team');
+  await setScroll(710);
+  // Option can change the character on macOS, while the physical key stays Digit1.
+  await page.locator('body').dispatchEvent('keydown', { altKey: true, key: '¡', code: 'Digit1', bubbles: true });
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+  await expect(tabs.nth(1)).toHaveAttribute('title', 'Beta · @team');
+
+  await page.keyboard.press('Control+Digit2');
+  await checkActive(1, 'Beta', '@team', 710, beta);
+  await tabs.nth(0).click();
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+  // Both keydowns happen before the browser can restore Beta's scroll position.
+  await page.locator('body').evaluate((body) => {
+    for (const code of ['Digit2', 'Digit1']) {
+      body.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, code, bubbles: true }));
+    }
+  });
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+  await page.keyboard.press('Meta+Digit9');
+  await checkActive(1, 'Beta', '@team', 710, beta);
+  await page.getByRole('button', { name: 'Закрыть вкладку «Beta»' }).click();
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+
+  await page.keyboard.press('Control+KeyT');
+  await checkActive(1, 'Главная', '', 0, '');
+  await open('Alpha', '#notes');
+  await setScroll(540);
+  await tabs.nth(0).click();
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+  await page.keyboard.press('Alt+Digit9');
+  await checkActive(1, 'Alpha', '#notes', 540, alpha);
+  await page.keyboard.press('Meta+KeyW');
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+
+  await page.keyboard.press('Meta+KeyT');
+  await checkActive(1, 'Главная', '', 0, '');
+  await tabs.nth(1).click({ button: 'middle' });
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+
+  await page.getByRole('button', { name: 'Новая вкладка' }).click();
+  await checkActive(1, 'Главная', '', 0, '');
+  await page.keyboard.press('Alt+KeyW');
+  await checkActive(0, 'Alpha', '#work', 380, alpha);
+
+  await page.goBack();
+  await checkActive(0, 'Главная', '', 0, '');
+  await page.goForward();
+  await checkActive(0, 'Alpha', '', 0, alpha);
+});
+
 test('Backspace and Delete remove selected subtrees as one undo step', async ({ page }) => {
   const original = ['Before', 'Parent', 'Child', 'Grandchild', 'Sibling', 'After'];
   await openStoredOutline(page, 'minimal-delete-selection', {
