@@ -981,6 +981,168 @@ test('local tabs restore the branch, filter and scroll through clicks and shortc
   await checkActive(0, 'Alpha', '', 0, alpha);
 });
 
+test('tab drag reorders without activating, keeps contexts, and survives reload', async ({ page }) => {
+  await openStoredOutline(page, 'minimal-tab-reorder', {
+    lines: [
+      'Alpha [+]', ...Array.from({ length: 60 }, (_, i) => `  Alpha ${i} #work`),
+      'Beta [+]', '  Beta row @team',
+    ],
+  });
+  const tabs = page.getByRole('tab');
+  const strip = page.getByRole('tablist');
+  const title = page.locator('.minimal-branch-title');
+  const filter = page.locator('.minimal-filter-text');
+  const scroller = page.locator('.scroller');
+  const open = async (branch: string, query: string) => {
+    await page.locator('.row').filter({ hasText: new RegExp(`^${branch}$`) })
+      .getByRole('button', { name: 'Открыть пункт' }).click();
+    await page.getByText(query, { exact: true }).first().click();
+    await expect(filter).toHaveText(query);
+  };
+  await open('Alpha', '#work');
+  await scroller.evaluate((el) => { el.scrollTop = 320; });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(320);
+  await page.getByRole('button', { name: 'Новая вкладка' }).click();
+  await open('Beta', '@team');
+  await page.keyboard.press('Control+KeyT');
+  await page.getByRole('tab', { name: 'Beta' }).click();
+  await expect(title).toHaveText('Beta');
+
+  const alpha = (await tabs.nth(0).boundingBox())!;
+  const home = (await tabs.nth(2).boundingBox())!;
+  const start = { x: alpha.x + alpha.width / 2, y: alpha.y + alpha.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 3, start.y);
+  await expect(strip).not.toHaveClass(/reordering/);
+  await page.mouse.move(home.x + home.width, start.y + 35, { steps: 8 });
+  await expect(strip).toHaveClass(/reordering/);
+  await expect(strip.locator('.dragged-tab [role="tab"]')).toContainText('Alpha');
+  await expect.poll(async () => (await tabs.nth(2).boundingBox())!.x).toBeLessThan(home.x - 50);
+  expect((await tabs.nth(0).boundingBox())!.y).toBe(alpha.y);
+  await expect(title).toHaveText('Beta');
+  await page.mouse.up();
+
+  await expect(tabs).toHaveText(['Beta@team', 'Главная', 'Alpha#work']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+Shift+PageDown');
+  await expect(tabs).toHaveText(['Главная', 'Beta@team', 'Alpha#work']);
+  await page.keyboard.press('Meta+Shift+PageDown');
+  await expect(tabs).toHaveText(['Главная', 'Alpha#work', 'Beta@team']);
+  await page.keyboard.press('Alt+Shift+PageUp');
+  await expect(tabs).toHaveText(['Главная', 'Beta@team', 'Alpha#work']);
+  await page.keyboard.press('Alt+Shift+PageUp');
+  await expect(tabs).toHaveText(['Beta@team', 'Главная', 'Alpha#work']);
+  await page.keyboard.press('Meta+Shift+PageUp');
+  await expect(tabs).toHaveText(['Beta@team', 'Главная', 'Alpha#work']);
+  await expect(filter).toHaveText('@team');
+
+  await page.reload();
+  await expect(tabs).toHaveText(['Beta@team', 'Главная', 'Alpha#work']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+Digit3');
+  await expect(title).toHaveText('Alpha');
+  await expect(filter).toHaveText('#work');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(320);
+  await page.keyboard.press('Alt+Digit1');
+  await expect(title).toHaveText('Beta');
+  await expect(filter).toHaveText('@team');
+});
+
+test('tab drag cancels on Escape, pointercancel and capture loss without activating', async ({ page }) => {
+  await page.goto('/?demo');
+  const items = page.locator('.minimal-tab-item');
+  const strip = page.getByRole('tablist');
+  const add = page.getByRole('button', { name: 'Новая вкладка' });
+  const ids = () => items.evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')));
+  const id = (await ids())[0];
+  const first = page.getByRole('tab').first();
+  const box = async () => (await first.boundingBox())!;
+  const drag = async () => {
+    const { x, y, width, height } = await box();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width * 2, y + height / 2, { steps: 4 });
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await drag();
+  await expect(strip).not.toHaveClass(/reordering/);
+  await page.mouse.up();
+  expect(await ids()).toEqual([id]);
+
+  await add.click();
+  const order = await ids();
+  for (const reason of ['Escape', 'pointercancel', 'lostpointercapture']) {
+    await first.evaluate((el) => {
+      el.addEventListener('pointerdown', (event) => {
+        el.setAttribute('data-test-pointer', String((event as PointerEvent).pointerId));
+      }, { once: true });
+    });
+    await drag();
+    await expect(strip).toHaveClass(/reordering/);
+    const pointerId = Number(await first.getAttribute('data-test-pointer'));
+    if (reason === 'Escape') await page.keyboard.press('Escape');
+    else if (reason === 'pointercancel') {
+      await first.dispatchEvent('pointercancel', { pointerId, bubbles: true });
+    } else {
+      await first.evaluate((el, id) => el.releasePointerCapture(id), pointerId);
+      await page.mouse.move((await box()).x + 50, (await box()).y + 10);
+    }
+    await expect(strip).not.toHaveClass(/reordering/);
+    await page.mouse.up();
+    expect(await ids()).toEqual(order);
+    await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
+  }
+  await first.click();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+});
+
+test('touch tab drag waits for a hold and autoscrolls an overflowing strip', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?demo');
+    const add = page.getByRole('button', { name: 'Новая вкладка' });
+    const strip = page.getByRole('tablist');
+    const tabs = page.getByRole('tab');
+    const ids = () => strip.locator('.minimal-tab-item').evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')));
+    const scroll = () => strip.evaluate((el) => el.scrollLeft);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+    for (let i = 0; i < 9; i++) await add.tap();
+    const order = await ids();
+    const goLeft = () => strip.evaluate((el) => { el.scrollLeft = 0; });
+    await goLeft();
+    const area = (await strip.boundingBox())!;
+    const y = area.y + area.height / 2;
+
+    const firstTitle = (await tabs.first().locator('.minimal-tab-title').boundingBox())!;
+    await touch('touchStart', { x: firstTitle.x + firstTitle.width / 2, y });
+    await expect(strip).toHaveClass(/reordering/);
+    await touch('touchMove', { x: area.x + area.width - 3, y });
+    await expect(strip).toHaveClass(/reordering/);
+    await expect.poll(scroll).toBeGreaterThan(150);
+    await touch('touchEnd');
+    const result = await ids();
+    expect(result.indexOf(order[0])).toBeGreaterThan(3);
+    expect(result.filter((id) => id !== order[0])).toEqual(order.slice(1));
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+
+    await goLeft();
+    await touch('touchStart', { x: area.x + 175, y });
+    await touch('touchMove', { x: area.x + 95, y });
+    await touch('touchMove', { x: area.x + 25, y });
+    await touch('touchEnd');
+    await expect.poll(scroll).toBeGreaterThan(30);
+    await expect(strip).not.toHaveClass(/reordering/);
+    expect(await ids()).toEqual(result);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Backspace and Delete remove selected subtrees as one undo step', async ({ page }) => {
   const original = ['Before', 'Parent', 'Child', 'Grandchild', 'Sibling', 'After'];
   await openStoredOutline(page, 'minimal-delete-selection', {

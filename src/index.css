@@ -5598,6 +5598,7 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-tab-list {
+  position: relative;
   display: flex;
   align-items: center;
   flex: 1 1 auto;
@@ -5652,6 +5653,30 @@ body.is-dragging * {
   border-color: var(--hairline);
   color: var(--text);
   font-weight: 500;
+}
+
+.minimal-outline .minimal-tab-list.reordering .minimal-tab-item:not(.dragged-tab) {
+  transition: transform 140ms var(--ease-out);
+}
+
+.minimal-outline .minimal-tab-list .minimal-tab-item.dragged-tab {
+  z-index: 1;
+  background: var(--surface);
+  border-color: var(--hairline);
+  box-shadow: var(--shadow);
+  transition: none;
+}
+
+.minimal-outline .minimal-tab-list.reordering,
+.minimal-outline .minimal-tab-list.reordering .minimal-tab-item,
+.minimal-outline .minimal-tab-list.reordering button {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .minimal-outline .minimal-tab-list.reordering .minimal-tab-item {
+    transition: none;
+  }
 }
 
 .minimal-outline .minimal-tab-list.single-tab .minimal-tab-item {

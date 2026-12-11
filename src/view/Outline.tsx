@@ -384,8 +384,18 @@ export function Outline(props: { o: Outliner }) {
         return;
       }
       if (!target.closest('input, textarea, .menu')) {
-        const modOnly = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-        const altOnly = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+        const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+        const alt = e.altKey && !e.ctrlKey && !e.metaKey;
+        const modOnly = mod && !e.shiftKey;
+        const altOnly = alt && !e.shiftKey;
+        if ((mod || alt) && e.shiftKey && (e.code === 'PageUp' || e.code === 'PageDown') && tabs.tabs().length > 1) {
+          e.preventDefault();
+          if (tabs.moveActive(e.code === 'PageUp' ? -1 : 1)) {
+            scroller.parentElement?.querySelector('.minimal-tab-item.active')
+              ?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' });
+          }
+          return;
+        }
         if ((modOnly || altOnly) && e.code === 'KeyT') {
           e.preventDefault();
           openNewTab();
@@ -503,8 +513,9 @@ export function Outline(props: { o: Outliner }) {
     setScrollTop(0);
   }, { defer: true }));
 
-  const again = reloaded();
+  const spot = reloaded() ? takeSpot() : null;
   syncZoomWithHash(o, () => true, true);
+  if (spot && spot.zoom === o.zoom()) o.setQuery(spot.query, true, true);
   const tabs = createTabsStore({ zoom: o.zoom(), query: o.query() });
   const applyTab = (tab: TabEntry) => {
     applyingTab = true;
@@ -551,7 +562,6 @@ export function Outline(props: { o: Outliner }) {
     tabs.pruneDeleted((id) => o.doc.has(id) && o.doc.inOutline(id));
   }, { defer: true }));
 
-  const spot = again ? takeSpot() : null;
   const same = spot !== null && spot.zoom === o.zoom();
   onMount(() => {
     const row = same ? spot.row : null;

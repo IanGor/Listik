@@ -16,6 +16,17 @@ export interface TabsSnapshot {
 export const TABS_STORAGE_KEY = 'listik-tabs-v1';
 const MAX_TABS = 24;
 
+export function tabDropIndex(centers: readonly number[], fromIndex: number, left: number, right: number): number {
+  let index = fromIndex;
+  if (left < centers[fromIndex]) {
+    while (index > 0 && left < centers[index - 1]) index--;
+  }
+  if (right > centers[fromIndex]) {
+    while (index < centers.length - 1 && right > centers[index + 1]) index++;
+  }
+  return index;
+}
+
 let seq = 0;
 function nextTabId(): string {
   seq += 1;
@@ -85,6 +96,8 @@ export interface TabsStore {
   activate: (id: string, currentScrollTop?: number) => TabEntry | null;
   /** Activate tab by 1-based index (9 jumps to the last tab). */
   activateByIndex: (oneBased: number, currentScrollTop?: number) => TabEntry | null;
+  move: (id: string, toIndex: number) => boolean;
+  moveActive: (delta: number) => boolean;
   /** Close a tab by id (no-op if it is the last tab). Returns newly active tab if active changed, else null. */
   close: (id: string, currentScrollTop?: number) => { closed: boolean; nextActive: TabEntry | null };
   /** Update the active tab's zoom and/or query when the user navigates within it. */
@@ -187,6 +200,25 @@ export function createTabsStore(
     return activate(list[idx].id, currentScrollTop);
   };
 
+  const move = (id: string, toIndex: number): boolean => {
+    const list = tabs();
+    const from = list.findIndex((tab) => tab.id === id);
+    if (from < 0 || !Number.isFinite(toIndex)) return false;
+    const to = Math.max(0, Math.min(list.length - 1, Math.trunc(toIndex)));
+    if (from === to) return false;
+    const next = [...list];
+    next.splice(from, 1);
+    next.splice(to, 0, list[from]);
+    setTabs(next);
+    persist(next, activeId());
+    return true;
+  };
+
+  const moveActive = (delta: number): boolean => {
+    const id = activeId();
+    return move(id, tabs().findIndex((tab) => tab.id === id) + delta);
+  };
+
   const close = (id: string, currentScrollTop?: number): { closed: boolean; nextActive: TabEntry | null } => {
     const base = withSavedScroll(tabs(), currentScrollTop);
     if (base.length <= 1) return { closed: false, nextActive: null };
@@ -251,6 +283,8 @@ export function createTabsStore(
     openNew,
     activate,
     activateByIndex,
+    move,
+    moveActive,
     close,
     syncActive,
     saveActiveScroll,

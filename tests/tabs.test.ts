@@ -2,7 +2,7 @@
 import { createEffect, createRoot, createSignal } from 'solid-js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { NodeId } from '../src/model/types';
-import { createTabsStore, readStoredTabs, TABS_STORAGE_KEY } from '../src/view/tabs';
+import { createTabsStore, readStoredTabs, tabDropIndex, TABS_STORAGE_KEY } from '../src/view/tabs';
 
 describe('local tabs store', () => {
   beforeEach(() => {
@@ -51,6 +51,31 @@ describe('local tabs store', () => {
     expect(store.activateByIndex(9)?.id).toBe(t4.id);
     expect(store.activateByIndex(3)?.id).toBe(t3.id);
     expect(store.activateByIndex(8)).toBeNull();
+  });
+
+  it('moves whole tab entries and restores their new order and active id from storage', () => {
+    const store = createTabsStore({ zoom: 'alpha', query: '#work' });
+    const first = store.activeId();
+    expect(store.move(first, 9)).toBe(false);
+    const second = store.openNew(340).id;
+    const third = store.openNew().id;
+    store.syncActive({ zoom: 'beta', query: '@team', scrollTop: 120 });
+    const [alpha, home, beta] = store.tabs();
+
+    expect(store.move('missing', 0)).toBe(false);
+    expect(store.move(first, NaN)).toBe(false);
+    expect(store.move(first, 999)).toBe(true);
+    expect(store.tabs()).toEqual([home, beta, alpha]);
+    expect(store.activeId()).toBe(third);
+    expect(store.moveActive(-1)).toBe(true);
+    expect(store.moveActive(-1)).toBe(false);
+    expect(store.move(second, -999)).toBe(true);
+    expect(store.moveActive(1)).toBe(true);
+
+    const restored = createTabsStore({ zoom: null, query: '' });
+    expect(restored.tabs()).toEqual([home, alpha, beta]);
+    expect(restored.activeId()).toBe(third);
+    expect(restored.activateByIndex(2)?.id).toBe(first);
   });
 
   it('only syncs the active tab when the outline context changes', () => {
@@ -121,5 +146,18 @@ describe('local tabs store', () => {
     const recovered = createTabsStore({ zoom: 'n5' as NodeId, query: '' });
     expect(recovered.tabs()).toHaveLength(1);
     expect(recovered.activeTab().zoom).toBe('n5');
+  });
+});
+
+describe('tab drop position', () => {
+  it('crosses neighboring centers in either direction, including across unequal widths', () => {
+    const centers = [50, 165, 310, 480];
+    expect(tabDropIndex(centers, 1, 50, 150)).toBe(1);
+    expect(tabDropIndex(centers, 1, 49, 149)).toBe(0);
+    expect(tabDropIndex(centers, 1, 210, 310)).toBe(1);
+    expect(tabDropIndex(centers, 1, 211, 311)).toBe(2);
+    expect(tabDropIndex(centers, 1, 400, 500)).toBe(3);
+    expect(tabDropIndex(centers, 3, -100, 40)).toBe(0);
+    expect(tabDropIndex([50], 0, 999, 1100)).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { plainText } from '../model/format';
 import type { Outliner } from './outliner';
+import { createTabDrag } from './tabDrag';
 import type { TabEntry, TabsStore } from './tabs';
 
 export interface TabBarProps {
@@ -16,6 +17,7 @@ export function TabBar(props: TabBarProps) {
   const [fadeLeft, setFadeLeft] = createSignal(false);
   const [fadeRight, setFadeRight] = createSignal(false);
   const [overflowing, setOverflowing] = createSignal(false);
+  const drag = createTabDrag(() => listEl, props.tabs);
 
   const updateOverflow = () => {
     if (!listEl) return;
@@ -34,12 +36,21 @@ export function TabBar(props: TabBarProps) {
 
   createEffect(() => {
     const active = props.tabs.activeId();
-    props.tabs.tabs();
-    requestAnimationFrame(() => {
-      updateOverflow();
+    const frame = requestAnimationFrame(() => {
       const el = listEl?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
-      el?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+      el?.scrollIntoView({
+        inline: 'nearest',
+        block: 'nearest',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
     });
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+
+  createEffect(() => {
+    props.tabs.tabs();
+    const frame = requestAnimationFrame(updateOverflow);
+    onCleanup(() => cancelAnimationFrame(frame));
   });
 
   const labelOf = (tab: TabEntry): { title: string; isHome: boolean } => {
@@ -69,22 +80,30 @@ export function TabBar(props: TabBarProps) {
           role="tablist"
           aria-label="Открытые вкладки"
           onScroll={updateOverflow}
+          on:pointerdown={drag.resetClick}
+          on:click={{ handleEvent: drag.onClick, capture: true }}
         >
-          <For each={props.tabs.tabs()}>
-            {(tab) => {
-              const active = () => props.tabs.activeId() === tab.id;
-              const info = () => labelOf(tab);
-              const filterText = () => tab.query.trim();
+          <For each={props.tabs.tabs().map((tab) => tab.id)}>
+            {(id) => {
+              let item!: HTMLDivElement;
+              const tab = createMemo(() => props.tabs.tabs().find((tab) => tab.id === id));
+              const active = () => props.tabs.activeId() === id;
+              const info = () => {
+                const entry = tab();
+                return entry ? labelOf(entry) : { title: '', isHome: false };
+              };
+              const filterText = () => tab()?.query.trim() ?? '';
               return (
                 <div
+                  ref={item}
                   class="minimal-tab-item"
                   classList={{ active: active() }}
-                  data-tab-id={tab.id}
+                  data-tab-id={id}
                   role="presentation"
                   onAuxClick={(e) => {
                     if (e.button === 1 && !single()) {
                       e.preventDefault();
-                      props.onClose(tab.id);
+                      props.onClose(id);
                     }
                   }}
                 >
@@ -95,7 +114,9 @@ export function TabBar(props: TabBarProps) {
                     class="minimal-tab-main"
                     title={filterText() ? `${info().title} · ${filterText()}` : info().title}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => props.onSelect(tab.id)}
+                    on:pointerdown={(e) => drag.start(e, id, item)}
+                    onContextMenu={(e) => { if (!single()) e.preventDefault(); }}
+                    onClick={() => props.onSelect(id)}
                   >
                     <Show when={info().isHome}>
                       <svg
@@ -135,7 +156,7 @@ export function TabBar(props: TabBarProps) {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={(e) => {
                         e.stopPropagation();
-                        props.onClose(tab.id);
+                        props.onClose(id);
                       }}
                     >
                       <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
