@@ -3,7 +3,7 @@ import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
   addCalendarWeek, addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
-import { appendTrees, collapseChildren, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
+import { appendTrees, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setOutlineDepth, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
 import { highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, type HighlightColor } from '../model/format';
@@ -893,37 +893,20 @@ export class Outliner {
   levelState(): { kids: NodeId[]; open: NodeId[] } {
     this.rowsVersion();
     const parent = this.zoom() ?? this.doc.root;
-    const kids = this.doc.get(parent).children.filter((c) => (this.doc.host(c)?.children.length ?? 0) > 0);
-    return { kids, open: kids.filter((c) => !this.rows.folded(c)) };
+    const kids = this.doc.get(parent).children.filter((c) => (this.rows.host(c)?.children.length ?? 0) > 0);
+    return { kids, open: kids.filter((c) => !this.rows.folded(c) || (this.rows.onPath(c) && this.rows.unfolded(c))) };
   }
 
-  /** What the place's own crumb last folded: pressed again, it opens just those. */
-  private levelFolded: { parent: NodeId; ids: NodeId[] } | null = null;
-
-  /**
-   * The place's own crumb ("Главная" on the home page, the last one in a
-   * zoom): every bullet of the first level here folded, an overview to find
-   * the one wanted in. Pressed again with nothing left to fold, it opens
-   * again what it folded (or, after other changes there, every one). One
-   * undo step each.
-   */
+  /** Show either one or two levels inside the current branch. */
   toggleLevel(): void {
     const parent = this.zoom() ?? this.doc.root;
-    const { kids, open } = this.levelState();
-    if (open.length) {
-      this.run((ctx) => collapseChildren(ctx, parent));
-      this.rememberFolds(open);
-      this.levelFolded = { parent, ids: open };
-      return;
-    }
-    const last = this.levelFolded;
-    const ids = last?.parent === parent ? last.ids.filter((id) => kids.includes(id)) : kids;
-    this.levelFolded = null;
-    this.run((ctx) => {
-      if (ids.length > 1) ctx.rows.expectMany();
-      for (const id of ids) setCollapsed(ctx, id, false);
+    const depth = this.levelState().open.length ? 1 : 2;
+    batch(() => {
+      this.run((ctx) => {
+        this.rememberFolds(setOutlineDepth(ctx, parent, depth));
+      });
+      if (this.filter()) this.applyQuery();
     });
-    this.rememberFolds(ids);
   }
 
   /** Is a calendar present (Calendar or legacy layout, model/calendar.ts)? Reactive. */

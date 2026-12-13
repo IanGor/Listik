@@ -91,28 +91,67 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     expect((await navToggle.boundingBox())!.x).toBe(openBox.x);
   });
 
-  test('editor level toggle folds and unfolds first level and hides on leaf-only branch', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?demo');
+  test.describe('editor level toggle', () => {
+    test.use({ hasTouch: true });
 
-    const levelToggle = page.locator('[data-action="ZoomHeader.3"]');
-    const rows = page.locator('.row');
+    test('resets descendants to one or two visible levels at Home and inside a branch', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/?db=minimal-level-toggle&empty');
+      await page.locator('.row .text').click();
+      await page.locator('.row .text[contenteditable]').evaluate((element) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', 'Alpha\n  Alpha child\n    Alpha grandchild\n      Alpha great-grandchild\n  Alpha leaves\n    Alpha leaf\nBeta\n  Beta child\n    Beta grandchild\n      Beta great-grandchild\nSingle leaf');
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      });
+      await page.keyboard.press('Escape');
 
-    // Demo starts fully expanded: 6 visible rows.
-    await expect(rows).toHaveCount(6);
-    await expect(levelToggle).toBeEnabled();
+      const text = page.locator('.row .text');
+      const row = (title: string) => page.locator('.row').filter({ has: page.locator('.text', { hasText: new RegExp(`^${title}$`) }) });
+      const levelToggle = page.locator('[data-action="ZoomHeader.3"]');
+      const homeLevel1 = ['Alpha', 'Beta', 'Single leaf'];
+      const homeLevel2 = ['Alpha', 'Alpha child', 'Alpha leaves', 'Beta', 'Beta child', 'Single leaf'];
 
-    // Fold first level in editor.
-    await levelToggle.click();
-    await expect(rows).toHaveCount(2);
+      await expect(text).toHaveCount(11);
+      // Some descendants were hidden before the toolbar resets the whole scope.
+      await row('Alpha child').locator('.toggle').click();
+      await row('Beta').locator('.toggle').click();
+      await expect(text).toHaveCount(6);
+      await expect(levelToggle).toHaveAccessibleName('Свернуть до 1 уровня');
+      await levelToggle.click();
+      await expect(text).toHaveText(homeLevel1);
+      await expect(levelToggle).toHaveAccessibleName('Развернуть до 2 уровней');
+      await levelToggle.press('Space');
+      await expect(text).toHaveText(homeLevel2);
+      await expect(levelToggle).toHaveAccessibleName('Свернуть до 1 уровня');
+      await row('Alpha child').locator('.toggle').click();
+      await expect(text).toHaveText(['Alpha', 'Alpha child', 'Alpha grandchild', 'Alpha leaves', 'Beta', 'Beta child', 'Single leaf']);
 
-    // Unfold first level in editor.
-    await levelToggle.click();
-    await expect(rows).toHaveCount(6);
+      // Touch activation also restores exactly two levels, even after manual expansion.
+      await levelToggle.tap();
+      await expect(text).toHaveText(homeLevel1);
+      await levelToggle.tap();
+      await expect(text).toHaveText(homeLevel2);
 
-    // Leaf-only branch hides the level toggle so the header stays uncluttered.
-    await page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet').click();
-    await expect(levelToggle).toHaveCount(0);
+      await row('Alpha').locator('.bullet').click();
+      await expect(page.locator('.minimal-branch-title')).toHaveText('Alpha');
+      await expect(text).toHaveText(['Alpha child', 'Alpha leaves']);
+      await expect(levelToggle).toHaveAccessibleName('Развернуть до 2 уровней');
+      await levelToggle.press('Enter');
+      await expect(text).toHaveText(['Alpha child', 'Alpha grandchild', 'Alpha leaves', 'Alpha leaf']);
+      await levelToggle.click();
+      await expect(text).toHaveText(['Alpha child', 'Alpha leaves']);
+      await levelToggle.tap();
+      await expect(text).toHaveText(['Alpha child', 'Alpha grandchild', 'Alpha leaves', 'Alpha leaf']);
+
+      // Changing Alpha's scope leaves Beta's deeper descendants folded.
+      await page.locator('[data-action="ZoomHeader.1"]').click();
+      await expect(text).toHaveText(['Alpha', 'Alpha child', 'Alpha grandchild', 'Alpha leaves', 'Alpha leaf', 'Beta', 'Beta child', 'Single leaf']);
+      await page.reload();
+      await expect(text).toHaveText(['Alpha', 'Alpha child', 'Alpha grandchild', 'Alpha leaves', 'Alpha leaf', 'Beta', 'Beta child', 'Single leaf']);
+      await row('Alpha leaves').locator('.bullet').click();
+      await expect(text).toHaveText(['Alpha leaf']);
+      await expect(levelToggle).toHaveCount(0);
+    });
   });
 
   test('narrow screen starts closed, opens as overlay drawer and closes on navigation or Escape', async ({ page }) => {

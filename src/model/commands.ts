@@ -349,38 +349,35 @@ export function collapseChildren({ doc, rows }: Ctx, parent: NodeId): void {
   for (const id of targets) doc.apply({ t: 'setCollapsed', id, from: false, to: true });
 }
 
-/**
- * Folds every row inside `top` that has children, at any depth, under
- * mirrors too (there, as that mirror shows them): a zoom into `top` opens on
- * its first level only. `top` itself keeps its state.
- */
 export function collapseAll(ctx: Ctx, top: NodeId): void {
-  const { doc, rows } = ctx;
-  const placed: RowKey[] = [];
-  const mirrored: RowKey[] = [];
-  // Where bullets live, node by node; under a mirror, row by row, as it shows them.
-  const stack: NodeId[] = [top];
-  const under: RowKey[] = [];
+  setOutlineDepth(ctx, top, 1);
+}
+
+/** Sets every branch below `top` to the requested depth, including hidden rows and mirror contents. */
+export function setOutlineDepth(ctx: Ctx, top: RowKey, depth: 1 | 2): RowKey[] {
+  const { rows } = ctx;
+  const branches: RowKey[] = [];
+  const changes: { key: RowKey; folded: boolean }[] = [];
+  let documentChanges = 0;
+  const stack = (rows.host(top)?.children ?? []).map(id => ({
+    key: rows.childKey(top, id),
+    folded: depth === 1,
+  }));
   while (stack.length) {
-    for (const c of doc.get(stack.pop()!).children) {
-      const n = doc.get(c);
-      if (!(n.mirrorOf ? rows.host(c) : n)?.children.length) continue;
-      if (!rows.folded(c)) placed.push(c);
-      (n.mirrorOf ? under : stack).push(c);
+    const branch = stack.pop()!;
+    const children = rows.host(branch.key)?.children;
+    if (!children?.length) continue;
+    branches.push(branch.key);
+    if (rows.folded(branch.key) !== branch.folded) {
+      changes.push(branch);
+      if (!contextOf(branch.key) && !rows.independentFolds) documentChanges++;
     }
+    for (const id of children) stack.push({ key: rows.childKey(branch.key, id), folded: true });
   }
-  while (under.length) {
-    const key = under.pop()!;
-    for (const c of rows.host(key)?.children ?? []) {
-      const k = rows.childKey(key, c);
-      if (!rows.host(k)?.children.length) continue;
-      if (!rows.folded(k)) mirrored.push(k);
-      under.push(k);
-    }
-  }
-  // Folds under mirrors are not ops: past one op the commit rebuilds the rows, otherwise each fold patches its own.
-  if (placed.length > 1) rows.expectMany();
-  for (const k of [...placed, ...mirrored]) setCollapsed(ctx, k, true);
+  if (documentChanges > 1) rows.expectMany();
+  // Close hidden descendants before opening their parents.
+  for (const { key, folded } of changes.reverse()) setCollapsed(ctx, key, folded);
+  return branches;
 }
 
 /** A new empty first child: Enter in the title of a zoomed-in bullet. */

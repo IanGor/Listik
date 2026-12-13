@@ -66,6 +66,21 @@ describe('zoom', () => {
     expect(doc.transact(() => cmd.collapseAll(ctx, 'a'))).toEqual([]);
   });
 
+  it('sets the expanded depth even through already folded rows', () => {
+    const { doc, rows, ctx, run } = zoomed('a', [
+      'a [+]', '  b [+]', '    c', '      d', '        e', '  f', '    g', 'h', '  i',
+    ]);
+    run(() => cmd.setOutlineDepth(ctx, 'a', 1));
+    expect(dumpRows(rows, doc)).toEqual(['b [+]', 'f [+]']);
+    expect(['c', 'd'].map(id => doc.get(id).collapsed)).toEqual([true, true]);
+
+    // A formerly open descendant may also be hidden when expanding starts.
+    run(() => cmd.setCollapsed(ctx, 'd', false));
+    run(() => cmd.setOutlineDepth(ctx, 'a', 2));
+    expect(dumpRows(rows, doc)).toEqual(['b', '  c [+]', 'f', '  g']);
+    expect(['a', 'd', 'h'].map(id => doc.get(id).collapsed)).toEqual([true, true, false]);
+  });
+
   it('starts the first child from the title', () => {
     const { doc, rows, ctx, run } = zoomed('g', [...DOC]);
     expect(rows.length).toBe(0);

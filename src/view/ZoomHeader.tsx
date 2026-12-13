@@ -82,7 +82,7 @@ export function Crumbs(props: {
   let nav!: HTMLElement;
   const level = createMemo(() => o.levelState());
   const collapse = () => level().open.length > 0;
-  const levelLabel = () => collapse() ? 'Свернуть первый уровень' : 'Развернуть первый уровень';
+  const levelLabel = () => collapse() ? 'Свернуть до 1 уровня' : 'Развернуть до 2 уровней';
   /** From the root's first child down to the zoomed-in bullet. */
   const path = createMemo(() => {
     o.rowsVersion();
