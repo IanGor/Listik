@@ -215,7 +215,7 @@ test('tags have a theme-aware fill and stay editable as text', async ({ page }) 
   const text = page.locator('.row .text');
   const editor = page.locator('.row .text[contenteditable]');
   await text.click();
-  await editor.fill('Заметка #работа @дом');
+  await editor.fill('Заметка #работа @дом https://example.com');
   await editor.press('Escape');
 
   const tags = text.locator('.tag');
@@ -233,9 +233,14 @@ test('tags have a theme-aware fill and stay editable as text', async ({ page }) 
         return { color: s.color, bg: s.backgroundColor };
       };
       const [hash, at] = el.querySelectorAll('.tag');
-      return { plain: read(el), hash: read(hash), at: read(at) };
+      return { plain: read(el), hash: read(hash), at: read(at), link: read(el.querySelector('a')!) };
     });
-    expect(new Set([styles.plain.color, styles.hash.color, styles.at.color]).size, `${theme} tag colors`).toBe(3);
+    expect(new Set([styles.plain.color, styles.hash.color, styles.at.color, styles.link.color]).size, `${theme} tag colors`).toBe(4);
+    expect(styles.hash.color).toBe(theme === 'light' ? 'rgb(91, 71, 133)' : 'rgb(185, 168, 222)');
+    await text.click({ position: { x: 8, y: 8 } });
+    await expect(editor).toBeFocused();
+    expect(await editor.evaluate(el => getComputedStyle(el, '::highlight(edit-tag)').color)).toBe(styles.hash.color);
+    await editor.press('Escape');
     expect(styles.hash.bg, `${theme} # bg`).not.toBe('rgba(0, 0, 0, 0)');
     expect(styles.at.bg, `${theme} @ bg`).not.toBe('rgba(0, 0, 0, 0)');
     expect(styles.hash.bg, `${theme} distinct bg`).not.toBe(styles.at.bg);
@@ -250,7 +255,7 @@ test('tags have a theme-aware fill and stay editable as text', async ({ page }) 
 
   await text.click({ position: { x: 8, y: 8 } });
   await expect(editor).toBeFocused();
-  await expect(editor).toHaveText('Заметка #работа @дом');
+  await expect(editor).toHaveText('Заметка #работа @дом https://example.com');
 });
 
 test('clicking a tag filters to matched nodes with their children, and omnibox jumps or filters in scope', async ({ page }) => {
@@ -393,12 +398,13 @@ test('[[ and (( autocomplete prioritizes today nested nodes, today itself, and o
   await page.locator('.row .text[contenteditable]').fill('План релиз на сегодня');
   await page.keyboard.press('Enter');
 
-  // On empty [[ query, today's nested node comes first, followed by today itself before outside nodes.
+  // Today's three children precede the day itself in both suggestion lists.
+  const todayLabels = ['План релиз на сегодня', '#notes', '📅', dayTitle];
   await page.keyboard.type('[[');
   const linkSuggest = page.getByRole('listbox', { name: 'Ссылки' });
   await expect(linkSuggest).toBeVisible();
   const emptyLinkLabels = await linkSuggest.locator('.suggest-label').allTextContents();
-  expect(emptyLinkLabels.slice(0, 2)).toEqual(['План релиз на сегодня', dayTitle]);
+  expect(emptyLinkLabels.slice(0, todayLabels.length)).toEqual(todayLabels);
 
   // With query 'Релиз', today's nested match still beats the root-level exact match.
   await page.keyboard.type('Релиз');
@@ -412,7 +418,7 @@ test('[[ and (( autocomplete prioritizes today nested nodes, today itself, and o
   const mirrorSuggest = page.getByRole('listbox', { name: 'Зеркала' });
   await expect(mirrorSuggest).toBeVisible();
   const emptyMirrorLabels = await mirrorSuggest.locator('.suggest-label').allTextContents();
-  expect(emptyMirrorLabels.slice(0, 2)).toEqual(['План релиз на сегодня', dayTitle]);
+  expect(emptyMirrorLabels.slice(0, todayLabels.length)).toEqual(todayLabels);
 
   await page.keyboard.type('Релиз');
   await expect(mirrorSuggest.locator('.suggest-label')).toHaveText(['План релиз на сегодня', 'Релиз']);

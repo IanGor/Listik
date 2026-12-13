@@ -219,8 +219,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await day15.click();
 
     await expect(day15).toHaveClass(/is-active/);
-    // New day in minimal contains only a single #daynote child (no time slots or Today mirror).
-    await expect(page.locator('.row .text')).toHaveText(['#daynote']);
+    await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
     // Empty template day should not show the entries dot yet.
     await expect(day15).not.toHaveClass(/has-entries/);
     // Calendar nodes show raw names as written (e.g. @y26, @d15 ...) in crumbs.
@@ -240,12 +239,19 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await weekBtn.click();
     await expect(weekBtn).toHaveClass(/is-active/);
 
-    // Clicking "Сегодня" jumps back to the current month and opens today with only #daynote.
+    // Clicking "Сегодня" jumps back to the current month and opens today with the same template.
     await cal.getByRole('button', { name: 'Сегодня' }).click();
     const todayBtn = cal.locator('.minimal-cal-day.is-today');
     await expect(todayBtn).toBeVisible();
     await expect(todayBtn).toHaveClass(/is-active/);
-    await expect(page.locator('.row .text')).toHaveText(['#daynote']);
+    await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
+
+    await expect(todayBtn).not.toHaveClass(/has-entries/);
+    await page.locator('.row .text').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Встреча');
+    await page.keyboard.press('Escape');
+    await expect(todayBtn).toHaveClass(/has-entries/);
 
     // Collapsing the calendar persists across reload.
     await cal.getByRole('button', { name: 'Свернуть календарь' }).click();

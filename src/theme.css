@@ -21,9 +21,9 @@
   --bold: light-dark(#2f5687, #9dbbe0);
   --italic: light-dark(#7d4660, #d6a9bd);
   --bold-italic: light-dark(#5b4785, #b9a8de);
-  --tag: light-dark(#2f6b5e, #86bfae);
-  --tag-chip: light-dark(rgb(47 107 94 / .10), rgb(127 181 165 / .13));
-  --tag-chip-strong: light-dark(rgb(47 107 94 / .17), rgb(127 181 165 / .21));
+  --tag: var(--bold-italic);
+  --tag-chip: light-dark(rgb(91 71 133 / .10), rgb(185 168 222 / .13));
+  --tag-chip-strong: light-dark(rgb(91 71 133 / .17), rgb(185 168 222 / .21));
   --tag-at: light-dark(#8a5226, #d6aa80);
   --tag-at-chip: light-dark(rgb(138 82 38 / .10), rgb(214 170 128 / .13));
   --tag-at-chip-strong: light-dark(rgb(138 82 38 / .18), rgb(214 170 128 / .22));

@@ -204,7 +204,7 @@ describe('built on two devices at once', () => {
       const tags = new TagIndex(doc);
       expect(doc.get(findCalendar(doc)!).children.map((id) => doc.get(id).text)).toEqual(['@y27', '@y26']);
       const d = findPeriod(doc, tags, day(2026, 10, 21))!;
-      expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote']);
+      expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote', '#notes', '📅']);
       checkInvariants(doc);
     }
     expect(dump(b)).toEqual(dump(c));
@@ -218,7 +218,7 @@ describe('built on two devices at once', () => {
     run(() => fillDay(ctx, d));
     for (const k of [...doc.get(d).children]) run(() => cmd.deleteNode(ctx, k));
     expect(run(() => fillDay(ctx, d))).toBe(true);
-    expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote']);
+    expect(doc.get(d).children.map((k) => doc.get(k).text)).toEqual(['#daynote', '#notes', '📅']);
     checkInvariants(doc);
   });
 });
@@ -322,11 +322,17 @@ describe('findInbox and findCalendar', () => {
 });
 
 describe('fillDay', () => {
-  it('gives an empty day a single #daynote child, once', () => {
+  it('leaves days with the previous template intact', () => {
+    const { doc, ctx, run } = setup(['day', '  #daynote']);
+    expect(run(() => fillDay(ctx, 'day'))).toBe(false);
+    expect(dump(doc)).toEqual(['day', '  #daynote']);
+  });
+
+  it('adds three sibling rows to an empty day only once', () => {
     const { doc, ctx, run } = setup(['@d19 @m10 @понедельник']);
     const id = '@d19 @m10 @понедельник';
     expect(run(() => fillDay(ctx, id))).toBe(true);
-    expect(dump(doc)).toEqual([id, '  #daynote']);
+    expect(dump(doc)).toEqual([id, '  #daynote', '  #notes', '  📅']);
     const [notes] = doc.get(id).children;
     expect(doc.get(notes).children).toEqual([]);
     expect(doc.get(notes).todo).toBe(false);

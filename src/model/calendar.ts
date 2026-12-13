@@ -467,10 +467,11 @@ export function addCalendarWeek(ctx: Ctx, tags: TagIndex, p: Extract<Period, { k
   return inserted ? doc.get(inserted.id).children[index] : null;
 }
 
-/** A new day starts with a single `#daynote` child. */
+export const DAY_TEMPLATE = ['#daynote', '#notes', '📅'] as const;
+
 export function fillDay(ctx: Ctx, day: NodeId): boolean {
   if (ctx.doc.get(day).children.length) return false;
-  placeTrees(ctx, day, 0, fixedIds([{ text: '#daynote', children: [] }], `${day}~`));
+  placeTrees(ctx, day, 0, fixedIds(DAY_TEMPLATE.map(text => ({ text, children: [] })), `${day}~`));
   return true;
 }
 

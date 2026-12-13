@@ -1,7 +1,7 @@
 import { Favorites, toggleFavorite } from '../model/favorites';
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
-  addCalendarWeek, addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
+  addCalendarWeek, addYear, createStructure, DAY_TEMPLATE, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
 import { appendTrees, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setOutlineDepth, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
@@ -663,7 +663,7 @@ export class Outliner {
   }
 
   /**
-   * A day of the calendar entered for the first time: `#daynote` goes in
+   * A day of the calendar entered for the first time gets the day template
    * (no undo step: `scaffold`). With sync, only once the server has been
    * heard from, and only if the day is still where the user is.
    */
@@ -821,12 +821,14 @@ export class Outliner {
     if (id === null || !this.doc.has(id)) return false;
     const host = this.doc.host(id);
     if (!host) return false;
+    const template = host.children.length === DAY_TEMPLATE.length &&
+      DAY_TEMPLATE.every((text, i) => this.doc.nodes.get(host.children[i])?.text === text);
     for (const childId of host.children) {
       const child = this.doc.nodes.get(childId);
       if (!child || child.mirrorOf) continue;
-      if (child.note.trim() || child.children.length > 0) return true;
+      if (child.todo || child.note.trim() || child.children.length > 0) return true;
       const text = child.text.trim();
-      if (text && text !== '#daynote' && !/^\d{2}:\d{2}$/.test(text)) return true;
+      if (!template && text && text !== '#daynote' && !/^\d{2}:\d{2}$/.test(text)) return true;
     }
     return false;
   }
