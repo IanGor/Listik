@@ -5242,17 +5242,11 @@ body.is-dragging * {
   min-height: 0;
 }
 
-.minimal-outline .with-notebook .minimal-nav.overlay,
-.minimal-outline .with-notebook .minimal-nav-backdrop {
-  position: absolute;
-  inset-block: 0;
-}
-
 .minimal-outline .with-notebook > .trash {
   display: none;
 }
 
-.with-notebook .desk > .main {
+.with-notebook .desk > .main > .scroller {
   display: none;
 }
 

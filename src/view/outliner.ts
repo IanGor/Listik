@@ -536,6 +536,8 @@ export class Outliner {
     return false;
   }
 
+  beforeZoom?: () => void;
+
   /**
    * Zoom into a bullet: it becomes the title, its children the top level.
    * A search in progress is cleared: you went to a place found, so it shows
@@ -545,6 +547,7 @@ export class Outliner {
    * preserves all fold states, including those under mirrors.
    */
   zoomTo(key: RowKey | null, keepSearch = false): void {
+    this.beforeZoom?.();
     this.settleTitle();
     let id = key && nodeOf(key);
     // A mirror has no inside of its own: zooming into it leads to the original (model/mirrors.ts).

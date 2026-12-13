@@ -54,6 +54,7 @@ export function TabBar(props: TabBarProps) {
   });
 
   const labelOf = (tab: TabEntry): { title: string; isHome: boolean } => {
+    if (tab.sheet) return { title: `📓 Н${tab.sheet.number}`, isHome: false };
     if (!tab.zoom) return { title: 'Главная', isHome: true };
     props.o.docVersion();
     if (!props.o.doc.has(tab.zoom) || !props.o.doc.inOutline(tab.zoom)) {

@@ -257,7 +257,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
   });
 });
 
-test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%, and bidirectional portals', async ({ page }) => {
+test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 100%, and bidirectional portals', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 640 });
   await page.goto('/?db=weekly-notebook&empty');
   const firstText = page.locator('.row .text').first();
@@ -286,11 +286,13 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
 
   await quick.click();
   await expect(notebook).toBeVisible();
-  await expect(page.locator('.desk > .main')).toBeHidden();
+  await expect(page.locator('.desk .scroller')).toBeHidden();
   const sheetBox = (await notebook.boundingBox())!;
-  const bar = (await page.locator('.minimal-topbar').boundingBox())!;
-  expect(sheetBox.width).toBeCloseTo(1200, 0);
-  expect(sheetBox.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  const bar = (await page.locator('.minimal-tabbar').boundingBox())!;
+  expect(sheetBox.x).toBeCloseTo(bar.x, 0);
+  expect(sheetBox.width).toBeCloseTo(bar.width, 0);
+  expect(sheetBox.y).toBeCloseTo(bar.y + bar.height, 0);
+  await expect(notebook.getByRole('button', { name: 'Закрыть лист' })).toHaveCount(0);
 
   // Margin band and right column guide are anchored in world coordinates (0..112 and 812).
   const marginBand = (await notebook.locator('.notebook-margin-band').boundingBox())!;
@@ -299,14 +301,12 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   expect(rightGuide.x - marginBand.x).toBeCloseTo(812, 0);
 
   const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
-  await page.getByRole('button', { name: 'Открыть боковую панель' }).click();
   await expect(sidebar).toBeVisible();
   const markedWeek = sidebar.getByRole('button', { name: /Неделя.*Есть лист/ });
   await expect(markedWeek).toHaveCount(1);
   expect(await markedWeek.evaluate(el => getComputedStyle(el, '::after').width)).toBe('3.5px');
-  expect((await notebook.boundingBox())!.width).toBe(sheetBox.width);
-  await page.keyboard.press('Escape');
-  await expect(sidebar).toBeHidden();
+  expect(sheetBox.x).toBeCloseTo((await sidebar.boundingBox())!.width, 0);
+  await expect(page.locator('.minimal-nav-backdrop')).toHaveCount(0);
 
   const draw = async (x: number, y: number) => {
     const box = (await surface.boundingBox())!;
@@ -403,8 +403,9 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await remove.click();
   await expect(secondPortal).toHaveCount(0);
 
-  // Following a portal closes the fullscreen notebook and reveals the target node.
+  // Following a portal reveals the target while keeping the sheet tab open.
   await portal.click();
+  await expect(page.getByRole('tab', { name: /📓 Н\d+/ })).toHaveAttribute('aria-selected', 'false');
   await expect(notebook).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toBeVisible();
 
@@ -462,7 +463,7 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await childPortal.click();
   await expect(childPortal).toHaveCount(0);
   await expect(tocBtn).toHaveCount(0);
-  await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
+  await page.getByRole('button', { name: /Закрыть вкладку «📓 Н\d+»/ }).click();
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toHaveCount(0);
 
   // Deleting a portal's target node removes the entire portal (no orphan delete button).
@@ -472,7 +473,7 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await picker.getByRole('textbox').fill('Ветка звонка');
   await picker.getByRole('textbox').press('Enter');
   await expect(notebook.locator('.notebook-portal')).toHaveCount(1);
-  await notebook.getByRole('button', { name: 'Закрыть лист' }).click();
+  await page.getByRole('button', { name: /Закрыть вкладку «📓 Н\d+»/ }).click();
   await page.getByRole('button', { name: 'Главная' }).click();
   const deletedTarget = page.locator('.row .text', { hasText: 'Ветка звонка' });
   await deletedTarget.click();
@@ -484,8 +485,101 @@ test('weekly notebook opens fullscreen with infinite width, guides, zoom <= 100%
   await expect(notebook.locator('.notebook-portal')).toHaveCount(0);
   await expect(notebook.getByRole('button', { name: 'Удалить портал' })).toHaveCount(0);
   await page.reload();
-  await quick.click();
+  await expect(notebook).toBeVisible();
   await expect(notebook.locator('.notebook-portal')).toHaveCount(0);
+});
+
+test('weekly notebook tabs keep independent cameras and tools, order and last text destination', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?db=notebook-tabs&empty');
+  const quick = page.getByRole('button', { name: 'Лист текущей недели' });
+  const sheets = page.getByRole('tab', { name: /📓 Н\d+/ });
+  const tabs = page.getByRole('tab');
+  const paper = page.locator('.notebook-scroll');
+  const camera = () => paper.evaluate(el => [el.dataset.panX, el.dataset.panY, el.dataset.zoom]);
+  const marker = page.getByRole('button', { name: 'Маркер — задачи' });
+  await expect(quick).toBeEnabled();
+  await page.keyboard.press('Alt+KeyT');
+  await expect(tabs).toHaveCount(2);
+  const textId = await page.locator('.minimal-tab-item.active').getAttribute('data-tab-id');
+  await quick.click();
+  await expect(sheets).toHaveCount(1);
+  const current = await sheets.first().innerText();
+  await marker.click();
+  await paper.dispatchEvent('wheel', { deltaY: 160, ctrlKey: true, clientX: 600, clientY: 300 });
+  await paper.dispatchEvent('wheel', { deltaX: 450, deltaY: 800 });
+  await expect.poll(async () => Number((await camera())[1])).toBeGreaterThan(500);
+  const saved = await camera();
+  expect(Number(saved[0])).toBeGreaterThan(0);
+  expect(Number(saved[2])).toBeLessThan(1);
+
+  await page.locator('.minimal-cal-week:not(.has-sheet)').first().click();
+  await expect(page.locator('.minimal-tab-item.active')).toHaveAttribute('data-tab-id', textId!);
+  await page.locator('[data-action="minimal.branch.favorite"]').click();
+  await page.getByRole('button', { name: 'Создать лист недели', exact: true }).click();
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Перо', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(camera).toEqual(['0', '0', '1.000']);
+  await quick.click();
+  await expect(sheets.first()).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(camera).toEqual(saved);
+  await expect(marker).toHaveAttribute('aria-pressed', 'true');
+  await quick.click();
+  await expect(sheets).toHaveCount(2);
+  await expect(paper).toBeVisible();
+  await page.keyboard.press('Alt+Shift+PageDown');
+  await expect(tabs.last()).toHaveText(current);
+  await page.reload();
+  await expect(sheets).toHaveCount(2);
+  await expect(tabs.last()).toHaveText(current);
+  await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+  await expect(paper).toBeVisible();
+
+  // The favorite already matches the underlying branch, so zoom alone cannot detect this navigation.
+  await page.locator('.minimal-fav-title').click();
+  await expect(page.locator('.minimal-tab-item.active')).toHaveAttribute('data-tab-id', textId!);
+  await expect(paper).toHaveCount(0);
+  await expect(sheets).toHaveCount(2);
+  await page.keyboard.press('Alt+Digit9');
+  await expect(paper).toBeVisible();
+  await marker.focus();
+  await page.keyboard.press('Alt+KeyW');
+  await expect(sheets).toHaveCount(1);
+  await expect(sheets.first()).not.toHaveText(current);
+});
+
+test('weekly notebook can be dragged and navigates to a new text tab when none remain', async ({ page }) => {
+  await page.goto('/?db=notebook-only&empty');
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  const sheet = page.getByRole('tab', { name: /📓 Н/ });
+  const home = page.getByRole('tab', { name: 'Главная' });
+  await expect(page.locator('.notebook-scroll')).toBeVisible();
+  await sheet.dragTo(home, { targetPosition: { x: 2, y: 10 } });
+  await expect(page.getByRole('tab').first()).toHaveText(/📓 Н/);
+  await home.click({ button: 'middle' });
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await page.locator('.minimal-cal-week.has-sheet').click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(sheet).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('.minimal-branch-title')).toHaveText(/@w/);
+});
+
+test('weekly notebook falls back to the outline if the stored sheet list fails to load', async ({ page }) => {
+  await page.goto('/?db=notebook-read-error&empty');
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  await expect(page.locator('.notebook-scroll')).toBeVisible();
+  await page.addInitScript(() => {
+    const getAll = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === 'notebooks') throw new Error('simulated notebook read error');
+      return getAll.apply(this, args);
+    };
+  });
+  await page.reload();
+  await expect(page.getByText('Не удалось загрузить список листов')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Главная' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.scroller')).toBeVisible();
 });
 
 test('weekly notebook follows its week through rename, trash and restore', async ({ page }) => {
@@ -501,7 +595,6 @@ test('weekly notebook follows its week through rename, trash and restore', async
   await expect(notebook.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
 
   const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
-  await page.getByRole('button', { name: 'Открыть боковую панель' }).click();
   await sidebar.getByRole('button', { name: /Неделя.*Есть лист/ }).click();
   await expect(notebook).toHaveCount(0);
   const weekButton = page.getByRole('button', { name: 'Лист этой недели', exact: true });
@@ -523,6 +616,7 @@ test('weekly notebook follows its week through rename, trash and restore', async
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
   await expect(week).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /📓 Н\d+/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Меню документа' }).click();
   await page.getByRole('menuitem', { name: /Корзина/ }).click();
@@ -550,7 +644,7 @@ test('weekly notebook follows its week through rename, trash and restore', async
   }
 });
 
-test('weekly notebook opens fullscreen on iPad Pro 11 with guides fitting portrait and landscape', async ({ browser, baseURL }) => {
+test('weekly notebook opens under the tabs on iPad Pro 11 with guides fitting portrait and landscape', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 834, height: 1210 }, hasTouch: true, isMobile: true });
   try {
     const page = await context.newPage();
@@ -566,9 +660,9 @@ test('weekly notebook opens fullscreen on iPad Pro 11 with guides fitting portra
     const quick = page.getByRole('button', { name: 'Лист текущей недели' });
     await quick.click();
     const notebook = page.getByRole('region', { name: 'Лист недели' });
-    const tree = page.locator('.desk > .main');
+    const tree = page.locator('.desk .scroller');
     const surface = notebook.locator('.notebook-active');
-    const topbar = page.locator('.minimal-topbar');
+    const tabbar = page.locator('.minimal-tabbar');
     const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
     const picker = page.getByRole('dialog', { name: 'Выбрать узел для портала' });
 
@@ -577,9 +671,9 @@ test('weekly notebook opens fullscreen on iPad Pro 11 with guides fitting portra
       await expect(notebook).toBeVisible();
       await expect(tree).toBeHidden();
       const sheetBox = (await notebook.boundingBox())!;
-      const bar = (await topbar.boundingBox())!;
+      const bar = (await tabbar.boundingBox())!;
       expect(sheetBox.y).toBeCloseTo(bar.y + bar.height, 0);
-      expect(sheetBox.width).toBeCloseTo(viewport.width, 0);
+      expect(sheetBox.width).toBeCloseTo(bar.width, 0);
 
       // Both margin band and right writing guide fit physically inside 11" iPad Pro M4 portrait (834px).
       const marginBox = (await notebook.locator('.notebook-margin-band').boundingBox())!;
@@ -587,15 +681,20 @@ test('weekly notebook opens fullscreen on iPad Pro 11 with guides fitting portra
       expect(marginBox.x).toBeGreaterThanOrEqual(sheetBox.x);
       expect(rightGuideBox.x + rightGuideBox.width).toBeLessThanOrEqual(sheetBox.x + sheetBox.width);
 
-      await page.getByRole('button', { name: 'Открыть боковую панель' }).tap();
-      await expect(sidebar).toBeVisible();
-      const backdrop = page.locator('.minimal-nav-backdrop');
-      await expect(backdrop).toBeVisible();
-      expect(await surface.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        return document.elementFromPoint(box.right - 5, box.top + 10)?.classList.contains('minimal-nav-backdrop');
-      })).toBe(true);
-      await page.touchscreen.tap(sheetBox.x + sheetBox.width - 15, sheetBox.y + 75);
+      if (viewport.width < 1024) {
+        expect(sheetBox.width).toBeCloseTo(viewport.width, 0);
+        await page.getByRole('button', { name: 'Открыть боковую панель' }).tap();
+        await expect(sidebar).toBeVisible();
+        await expect(page.locator('.minimal-nav-backdrop')).toBeVisible();
+        expect((await notebook.boundingBox())!.width).toBe(sheetBox.width);
+        await page.touchscreen.tap(sheetBox.x + sheetBox.width - 15, sheetBox.y + 75);
+      } else {
+        await expect(sidebar).toBeVisible();
+        await expect(page.locator('.minimal-nav-backdrop')).toHaveCount(0);
+        expect(sheetBox.x).toBeCloseTo((await sidebar.boundingBox())!.width, 0);
+        await page.getByRole('button', { name: 'Скрыть боковую панель' }).tap();
+        expect((await notebook.boundingBox())!.width).toBeCloseTo(viewport.width, 0);
+      }
       await expect(sidebar).toBeHidden();
 
       const place = notebook.getByRole('button', { name: 'Поставить портал на полях' });
@@ -614,7 +713,7 @@ test('weekly notebook opens fullscreen on iPad Pro 11 with guides fitting portra
       await portal.click();
       await expect(notebook).toHaveCount(0);
       await expect(page.locator('.minimal-branch-title')).toHaveText('План');
-      await quick.click();
+      await page.getByRole('tab', { name: /📓 Н\d+/ }).tap();
       await expect(portal).toBeVisible();
       await notebook.getByRole('button', { name: 'Удалить портал' }).click();
       await expect(portal).toHaveCount(0);
@@ -804,7 +903,7 @@ test('weekly notebook leaves a gap between Pencil strokes during preview and aft
   };
   await checkInk();
   await page.reload();
-  await open.click();
+  await expect(paper).toBeVisible();
   await checkInk();
 });
 

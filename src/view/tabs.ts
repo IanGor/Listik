@@ -3,6 +3,7 @@ import type { NodeId } from '../model/types';
 
 export interface TabEntry {
   id: string;
+  sheet?: { week: NodeId; number: number };
   zoom: NodeId | null;
   query: string;
   scrollTop: number;
@@ -11,6 +12,7 @@ export interface TabEntry {
 export interface TabsSnapshot {
   tabs: TabEntry[];
   activeId: string;
+  lastTextId?: string;
 }
 
 export const TABS_STORAGE_KEY = 'listik-tabs-v1';
@@ -42,6 +44,10 @@ function sanitizeTab(raw: unknown): TabEntry | null {
   const scrollTop = typeof r.scrollTop === 'number' && Number.isFinite(r.scrollTop) && r.scrollTop >= 0
     ? Math.round(r.scrollTop)
     : 0;
+  const sheet = r.sheet as TabEntry['sheet'];
+  if (sheet && typeof sheet.week === 'string' && sheet.week && Number.isInteger(sheet.number) && sheet.number >= 1 && sheet.number <= 53) {
+    return { id, sheet, zoom: null, query: '', scrollTop: 0 };
+  }
   return { id, zoom, query, scrollTop };
 }
 
@@ -56,6 +62,7 @@ export function readStoredTabs(storageKey = TABS_STORAGE_KEY): TabsSnapshot | nu
     for (const item of parsed.tabs) {
       const tab = sanitizeTab(item);
       if (!tab || seen.has(tab.id)) continue;
+      if (tab.sheet && tabs.some(t => t.sheet?.week === tab.sheet?.week)) continue;
       seen.add(tab.id);
       tabs.push(tab);
       if (tabs.length >= MAX_TABS) break;
@@ -64,7 +71,8 @@ export function readStoredTabs(storageKey = TABS_STORAGE_KEY): TabsSnapshot | nu
     const activeId = typeof parsed.activeId === 'string' && seen.has(parsed.activeId)
       ? parsed.activeId
       : tabs[0].id;
-    return { tabs, activeId };
+    const lastTextId = tabs.find(t => !t.sheet && t.id === parsed.lastTextId)?.id;
+    return { tabs, activeId, lastTextId };
   } catch {
     return null;
   }
@@ -75,11 +83,13 @@ export function writeStoredTabs(snapshot: TabsSnapshot, storageKey = TABS_STORAG
     localStorage.setItem(storageKey, JSON.stringify({
       tabs: snapshot.tabs.map((t) => ({
         id: t.id,
+        sheet: t.sheet,
         zoom: t.zoom,
         query: t.query,
         scrollTop: Math.max(0, Math.round(t.scrollTop)),
       })),
       activeId: snapshot.activeId,
+      lastTextId: snapshot.lastTextId,
     }));
   } catch {
     // Local tab state is optional if storage is unavailable.
@@ -90,6 +100,8 @@ export interface TabsStore {
   readonly tabs: Accessor<TabEntry[]>;
   readonly activeId: Accessor<string>;
   readonly activeTab: () => TabEntry;
+  lastText: () => TabEntry | undefined;
+  openSheet: (sheet: NonNullable<TabEntry['sheet']>, scrollTop?: number) => TabEntry;
   /** Open a new tab on Home and make it active; returns the created tab. */
   openNew: (currentScrollTop?: number) => TabEntry;
   /** Activate an existing tab by id; returns the newly active tab or null if unchanged/missing. */
@@ -122,7 +134,7 @@ export function createTabsStore(
     // If the URL hash explicitly pointed to a zoom on load, reflect it in the active tab.
     if (initial.zoom !== null) {
       startTabs = startTabs.map((t) => (
-        t.id === startActiveId
+        !t.sheet && t.id === startActiveId
           ? { ...t, zoom: initial.zoom, query: initial.query }
           : t
       ));
@@ -141,8 +153,11 @@ export function createTabsStore(
   const [tabs, setTabs] = createSignal<TabEntry[]>(startTabs);
   const [activeId, setActiveId] = createSignal<string>(startActiveId);
 
+  let lastTextId = stored?.lastTextId;
+  const lastText = () => tabs().find(t => !t.sheet && t.id === lastTextId) ?? tabs().find(t => !t.sheet);
   const persist = (nextTabs: TabEntry[], nextActive: string) => {
-    writeStoredTabs({ tabs: nextTabs, activeId: nextActive }, storageKey);
+    if (nextTabs.some(t => t.id === nextActive && !t.sheet)) lastTextId = nextActive;
+    writeStoredTabs({ tabs: nextTabs, activeId: nextActive, lastTextId }, storageKey);
   };
 
   persist(startTabs, startActiveId);
@@ -159,16 +174,17 @@ export function createTabsStore(
     const cur = activeId();
     let changed = false;
     const next = list.map((t) => {
-      if (t.id !== cur || t.scrollTop === rounded) return t;
+      if (t.sheet || t.id !== cur || t.scrollTop === rounded) return t;
       changed = true;
       return { ...t, scrollTop: rounded };
     });
     return changed ? next : list;
   };
 
-  const openNew = (currentScrollTop?: number): TabEntry => {
+  const openNew = (currentScrollTop?: number, sheet?: TabEntry['sheet']): TabEntry => {
     const base = withSavedScroll(tabs(), currentScrollTop);
     const created: TabEntry = {
+      ...(sheet && { sheet }),
       id: nextTabId(),
       zoom: null,
       query: '',
@@ -240,7 +256,7 @@ export function createTabsStore(
     const list = untrack(tabs);
     let changed = false;
     const next = list.map((t) => {
-      if (t.id !== cur) return t;
+      if (t.sheet || t.id !== cur) return t;
       const zoom = patch.zoom !== undefined ? patch.zoom : t.zoom;
       const query = patch.query !== undefined ? patch.query : t.query;
       const scrollTop = patch.scrollTop !== undefined ? Math.max(0, Math.round(patch.scrollTop)) : t.scrollTop;
@@ -258,7 +274,7 @@ export function createTabsStore(
     const rounded = Math.max(0, Math.round(scrollTop));
     const list = tabs();
     const idx = list.findIndex((t) => t.id === cur);
-    if (idx < 0 || list[idx].scrollTop === rounded) return;
+    if (idx < 0 || list[idx].sheet || list[idx].scrollTop === rounded) return;
     list[idx] = { ...list[idx], scrollTop: rounded };
     persist(list, cur);
   };
@@ -281,6 +297,11 @@ export function createTabsStore(
     activeId,
     activeTab,
     openNew,
+    lastText,
+    openSheet(sheet, scrollTop) {
+      const match = tabs().find(t => t.sheet?.week === sheet.week);
+      return match ? activate(match.id, scrollTop) ?? match : openNew(scrollTop, sheet);
+    },
     activate,
     activateByIndex,
     move,

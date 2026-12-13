@@ -168,7 +168,7 @@ export function MinimalOmnibox(props: {
     const q = query().trim();
     if (!q) return;
     const targetScope = scope();
-    if (targetScope !== o.zoom()) o.zoomTo(targetScope, false);
+    o.zoomTo(targetScope, false);
     o.setQuery(q, true, true);
     props.onClose();
   };

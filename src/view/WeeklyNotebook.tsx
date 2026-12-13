@@ -50,6 +50,13 @@ export function NotebookIcon(props: { filled?: boolean; size?: number }) {
   );
 }
 
+export interface NotebookView {
+  panX: number;
+  panY: number;
+  zoom: number;
+  tool: Tool;
+}
+
 interface NotebookProps {
   title: string;
   ink: NotebookInk;
@@ -64,18 +71,21 @@ interface NotebookProps {
   onFollowPortal: (portal: NotebookPortal) => void;
   onRemovePortal: (portal: NotebookPortal) => void;
   onEngage?: () => void;
-  onClose: () => void;
+  view?: NotebookView;
+  onView: (view: NotebookView) => void;
 }
 
 export function WeeklyNotebook(props: NotebookProps) {
   const ink = props.ink;
-  const [tool, setTool] = createSignal<Tool>('pen');
+  const view = props.view;
+  const [tool, setTool] = createSignal<Tool>(view?.tool ?? 'pen');
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
   const [size, setSize] = createSignal({ width: 0, height: 0, scale: 1 });
-  const [panX, setPanX] = createSignal(0);
-  const [panY, setPanY] = createSignal(0);
-  const [zoom, setZoom] = createSignal(1);
+  const [panX, setPanX] = createSignal(view?.panX ?? 0);
+  const [panY, setPanY] = createSignal(view?.panY ?? 0);
+  const [zoom, setZoom] = createSignal(view?.zoom ?? 1);
+  onCleanup(() => props.onView({ panX: panX(), panY: panY(), zoom: zoom(), tool: tool() }));
   const [spacePan, setSpacePan] = createSignal(false);
   const [tocOpen, setTocOpen] = createSignal(false);
   const theme = matchMedia('(prefers-color-scheme: dark)');
@@ -327,6 +337,7 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   createEffect(() => {
     const position = props.position;
+    if (view && position.y === undefined) return;
     queueMicrotask(() => {
       if (!scroller.isConnected || position !== props.position) return;
       stopMomentum();
@@ -797,7 +808,6 @@ export function WeeklyNotebook(props: NotebookProps) {
             {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
           </div>
         </Show>
-        {action('Закрыть лист', 'm6 6 12 12M18 6 6 18', props.onClose)}
       </div>
       <Show when={tocOpen() && tocItems().length > 0}>
         <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>

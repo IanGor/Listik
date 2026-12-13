@@ -13,7 +13,7 @@ const layoutSheet = (sheet: NotebookSheet): NotebookSheet => ({ ...sheet, portal
 
 interface OpenSheet { week: NodeId; ink: NotebookInk }
 
-export function notebookState(o: Outliner, onOpen: () => void, onClose: () => void) {
+export function notebookState(o: Outliner, requestTab: (week: NodeId, number: number, y?: number) => void, onUnavailable: (week: NodeId | null) => void) {
   const storage = o.persistence?.notebooks ?? o.readonlyNotebooks ?? new NotebookStorage('');
   const [sheets, setSheets] = createSignal(new Map<NodeId, NotebookSheet>());
   const [ready, setReady] = createSignal(false);
@@ -39,10 +39,10 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
           next.delete(week);
           return next;
         });
+        if (!sheet) onUnavailable(week);
         const open = session();
         if (open?.week !== week) return;
-        if (!sheet) close();
-        else {
+        if (sheet) {
           open.ink.mergeRemote(ink);
           if (ink.add.length || ink.remove.length) redrawInk((revision) => revision + 1);
         }
@@ -52,7 +52,11 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
       if (!alive) return;
       setSheets(new Map(items.map((sheet) => [sheet.week, layoutSheet(sheet)])));
       setReady(true);
-    }, () => { if (alive) o.notify('Не удалось загрузить список листов'); });
+    }, () => {
+      if (!alive) return;
+      onUnavailable(null);
+      o.notify('Не удалось загрузить список листов');
+    });
     onCleanup(() => {
       clearInterval(tick);
       unsubscribe();
@@ -88,17 +92,8 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
 
   const close = () => {
     opening++;
-    if (session()) {
-      setSession(undefined);
-      onClose();
-    }
+    setSession(undefined);
   };
-
-  createEffect(() => {
-    o.docVersion();
-    const sheet = session();
-    if (sheet && !live(sheet.week)) close();
-  });
 
   // Remove portals whose target node was deleted so no orphaned portals or delete buttons remain.
   const pruning = new Set<NodeId>();
@@ -115,30 +110,21 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     }
   });
 
-  let openZoom: NodeId | null | undefined;
-  createEffect(() => {
-    const z = o.zoom();
-    if (!session()) {
-      openZoom = undefined;
-      return;
-    }
-    if (openZoom === undefined) openZoom = z;
-    else if (z !== openZoom) close();
-  });
-
-  async function open(id: NodeId, at: WeekPeriod, y?: number): Promise<void> {
-    if (!ready() || !live(id)) return;
-    o.syncHandle?.engine.refreshNotebook(id);
-    const token = ++opening;
+  async function show(id: NodeId, y?: number): Promise<void> {
     if (session()?.week === id) {
-      setPosition({ y });
-      onOpen();
+      if (y !== undefined) setPosition({ y });
       return;
     }
+    close();
+    if (!ready()) return;
+    const at = period(id);
+    if (!at) return onUnavailable(id);
+    o.syncHandle?.engine.refreshNotebook(id);
+    const token = opening;
     try {
       let sheet = sheets().get(id);
       if (!sheet) {
-        if (o.readOnly || !live(id) || token !== opening || !alive) return;
+        if (o.readOnly) return onUnavailable(id);
         sheet = await storage.ensureSheet({ week: id, period: at, portals: [] });
         if (alive) updateSheet(layoutSheet(sheet));
       }
@@ -147,16 +133,17 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
       batch(() => {
         setPosition({ y });
         setSession({ week: id, ink: new NotebookInk(strokes) });
-        onOpen();
       });
     } catch {
-      if (alive && token === opening) o.notify('Не удалось открыть лист недели');
+      if (alive && token === opening) {
+        o.notify('Не удалось открыть лист недели');
+        onUnavailable(id);
+      }
     }
   }
 
   const toggle = (id: NodeId, p: WeekPeriod) => {
-    if (session()?.week === id) close();
-    else void open(id, p);
+    requestTab(id, p.w);
   };
   const toggleCurrent = () => {
     const p = current(new Date());
@@ -200,7 +187,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
   };
 
   return {
-    ready, session, inkRevision, position, period, title, close, toggle, toggleCurrent, calendarSheet,
+    ready, session, inkRevision, position, period, title, close, show, toggle, toggleCurrent, calendarSheet,
     hasSheet: (week: NodeId) => sheets().has(week),
     currentHasSheet: () => !!calendarSheet(current(today())),
     currentIsOpen: () => session()?.week === lookup(current(today())),
@@ -225,7 +212,7 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     },
     openBacklink: ({ week, y }: NotebookBacklink) => {
       const p = period(week);
-      if (p && visible(week)) void open(week, p, y);
+      if (p && visible(week)) requestTab(week, p.w, y);
     },
     portalTitle: ({ target }: NotebookPortal) => {
       o.docVersion();
@@ -233,7 +220,6 @@ export function notebookState(o: Outliner, onOpen: () => void, onClose: () => vo
     },
     followPortal: ({ target }: NotebookPortal) => {
       if (visible(target)) {
-        close();
         o.jumpToNode(target);
       }
     },

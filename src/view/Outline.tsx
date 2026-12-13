@@ -1,4 +1,4 @@
-import { WeeklyNotebook } from './WeeklyNotebook';
+import { WeeklyNotebook, type NotebookView } from './WeeklyNotebook';
 import { notebookState } from './notebook-state';
 import { watchWindowControls } from './window-controls';
 import { MinimalSidebar } from './MinimalSidebar';
@@ -7,7 +7,7 @@ import { RefPopover, type RefPopoverRequest } from './MinimalRefs';
 import { formatDriveLink, pickAnyFiles, readDriveClientId, uploadToGoogleDrive, writeDriveClientId } from './gdrive';
 import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { appendChild, appendTrees, insertText } from '../model/commands';
 import { nodeOf, type RowKey } from '../model/rows';
 import { phone, touchCapable } from './screen';
@@ -64,10 +64,12 @@ export function Outline(props: { o: Outliner }) {
   const navMedia = matchMedia('(max-width: 1023px)');
   const [narrowNav, setNarrowNav] = createSignal(navMedia.matches);
   const [minimalNavOpen, setMinimalNavOpen] = createSignal(!navMedia.matches && readMinimalNavPref());
-  const notebook = notebookState(o, () => setMinimalNavOpen(false), () => {
-    if (!narrowNav()) setMinimalNavOpen(readMinimalNavPref());
-  });
-  const minimalOverlay = () => narrowNav() || !!notebook.session();
+  const views = new Map<string, NotebookView>();
+  const notebook = notebookState(o, (week, number, y) => {
+    const tab = tabs.openSheet({ week, number }, currentTabScroll());
+    applyTab(tab, y);
+  }, removeSheetTabs);
+  const minimalOverlay = narrowNav;
   const onNavMedia = (e: MediaQueryListEvent) => {
     setNarrowNav(e.matches);
     setMinimalNavOpen(minimalOverlay() ? false : readMinimalNavPref());
@@ -362,27 +364,6 @@ export function Outline(props: { o: Outliner }) {
         openOmnibox(o.query());
         return;
       }
-      if (onNotebook) return;
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyM' && !o.readOnly) {
-        const selected = [...o.selectedSet()];
-        const f = o.focus();
-        const moveIds = selected.length ? selected : f ? [f.id] : [];
-        if (moveIds.length) {
-          e.preventDefault();
-          setOmnibox({ scope: null, query: '', moveIds });
-        }
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyO') {
-        e.preventDefault();
-        o.toggleHideCompleted();
-        return;
-      }
-      if ((e.altKey || e.metaKey) && !e.ctrlKey && !e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
-        const moved = e.code === 'BracketLeft' ? o.navGoBack() : o.navGoForward();
-        if (moved) e.preventDefault();
-        return;
-      }
       if (!target.closest('input, textarea, .menu')) {
         const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
         const alt = e.altKey && !e.ctrlKey && !e.metaKey;
@@ -417,6 +398,27 @@ export function Outline(props: { o: Outliner }) {
             return;
           }
         }
+      }
+      if (onNotebook || tabs.activeTab().sheet) return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyM' && !o.readOnly) {
+        const selected = [...o.selectedSet()];
+        const f = o.focus();
+        const moveIds = selected.length ? selected : f ? [f.id] : [];
+        if (moveIds.length) {
+          e.preventDefault();
+          setOmnibox({ scope: null, query: '', moveIds });
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyO') {
+        e.preventDefault();
+        o.toggleHideCompleted();
+        return;
+      }
+      if ((e.altKey || e.metaKey) && !e.ctrlKey && !e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+        const moved = e.code === 'BracketLeft' ? o.navGoBack() : o.navGoForward();
+        if (moved) e.preventDefault();
+        return;
       }
       if (omnibox()) return;
       if (emptyEditable() && !e.isComposing && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
@@ -517,7 +519,16 @@ export function Outline(props: { o: Outliner }) {
   syncZoomWithHash(o, () => true, true);
   if (spot && spot.zoom === o.zoom()) o.setQuery(spot.query, true, true);
   const tabs = createTabsStore({ zoom: o.zoom(), query: o.query() });
-  const applyTab = (tab: TabEntry) => {
+  const applyTab = (tab: TabEntry, y?: number) => {
+    if (tab.sheet) {
+      pendingTabScroll = null;
+      o.setFocus(null);
+      o.select(null);
+      if (narrowNav()) setMinimalNavOpen(false);
+      void notebook.show(tab.sheet.week, y);
+      return;
+    }
+    notebook.close();
     applyingTab = true;
     pendingTabScroll = tab.scrollTop;
     try {
@@ -549,7 +560,29 @@ export function Outline(props: { o: Outliner }) {
     const { nextActive } = tabs.close(id, currentTabScroll());
     if (nextActive) applyTab(nextActive);
   };
-  const initialActive = tabs.activeTab();
+  function removeSheetTabs(week: string | null) {
+    for (const tab of tabs.tabs()) {
+      if (!tab.sheet || (week !== null && tab.sheet.week !== week)) continue;
+      if (tabs.tabs().length === 1) openNewTab();
+      closeTab(tab.id);
+      views.delete(tab.sheet.week);
+    }
+  }
+  // The hidden outline still holds the last text tab. Resume it before
+  // navigation, even when the destination equals its current branch.
+  o.beforeZoom = () => untrack(() => {
+    if (applyingTab || !tabs.activeTab().sheet) return;
+    notebook.close();
+    const text = tabs.lastText();
+    if (text) tabs.activate(text.id);
+    else tabs.openNew();
+    tabs.syncActive({ zoom: o.zoom(), query: o.query() });
+  });
+  onCleanup(() => { o.beforeZoom = undefined; });
+  const initialActive = tabs.lastText() ?? tabs.activeTab();
+  createEffect(on(notebook.ready, ready => {
+    if (ready && tabs.activeTab().sheet) applyTab(tabs.activeTab());
+  }));
   if (o.zoom() === null && o.query() === '' && (initialActive.zoom !== null || initialActive.query !== '')) {
     applyTab(initialActive);
   }
@@ -559,8 +592,12 @@ export function Outline(props: { o: Outliner }) {
     if (!applyingTab) tabs.syncActive({ zoom, query });
   });
   createEffect(on(o.docVersion, () => {
-    tabs.pruneDeleted((id) => o.doc.has(id) && o.doc.inOutline(id));
-  }, { defer: true }));
+    const live = (id: string) => o.doc.has(id) && o.doc.inOutline(id);
+    tabs.pruneDeleted(live);
+    for (const tab of tabs.tabs()) {
+      if (tab.sheet && !live(tab.sheet.week)) removeSheetTabs(tab.sheet.week);
+    }
+  }));
 
   const same = spot !== null && spot.zoom === o.zoom();
   onMount(() => {
@@ -657,7 +694,7 @@ export function Outline(props: { o: Outliner }) {
           onConfigureDrive={openDriveConfig}
         />
       </header>
-      <div class="workspace" classList={{ 'with-notebook': !!notebook.session() }}>
+      <div class="workspace" classList={{ 'with-notebook': !!tabs.activeTab().sheet }}>
         <MinimalSidebar notebook={notebook} o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         <div class="desk">
           <div class="main">
@@ -779,27 +816,28 @@ export function Outline(props: { o: Outliner }) {
                 </Show>
               </div>
             </div>
+            <Show when={notebook.session()} keyed>
+              {(sheet) => (
+                <WeeklyNotebook
+                  title={notebook.title(sheet.week)}
+                  ink={sheet.ink}
+                  inkRevision={notebook.inkRevision()}
+                  portals={notebook.portals(sheet.week)}
+                  toc={notebook.toc(sheet.week)}
+                  readOnly={o.readOnly}
+                  position={notebook.position()}
+                  portalTitle={notebook.portalTitle}
+                  onInk={(change) => notebook.saveInk(sheet.week, change)}
+                  onPlacePortal={(y) => placePortal(sheet.week, y)}
+                  onFollowPortal={notebook.followPortal}
+                  onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
+                  onEngage={() => { if (o.focus()) o.setFocus(null); }}
+                  view={views.get(sheet.week)}
+                  onView={view => views.set(sheet.week, view)}
+                />
+              )}
+            </Show>
           </div>
-          <Show when={notebook.session()} keyed>
-            {(sheet) => (
-              <WeeklyNotebook
-                title={notebook.title(sheet.week)}
-                ink={sheet.ink}
-                inkRevision={notebook.inkRevision()}
-                portals={notebook.portals(sheet.week)}
-                toc={notebook.toc(sheet.week)}
-                readOnly={o.readOnly}
-                position={notebook.position()}
-                portalTitle={notebook.portalTitle}
-                onInk={(change) => notebook.saveInk(sheet.week, change)}
-                onPlacePortal={(y) => placePortal(sheet.week, y)}
-                onFollowPortal={notebook.followPortal}
-                onRemovePortal={(portal) => notebook.removePortal(sheet.week, portal)}
-                onEngage={() => { if (o.focus()) o.setFocus(null); }}
-                onClose={notebook.close}
-              />
-            )}
-          </Show>
         </div>
         <Show when={o.trashOpen()}>
           <Trash o={o} onTyping={setTrashTyping} />

@@ -104,6 +104,29 @@ describe('local tabs store', () => {
     }
   });
 
+  it('reuses each weekly sheet and restores the last text destination across reordering and reload', () => {
+    const store = createTabsStore({ zoom: null, query: '' });
+    const text = store.openNew();
+    store.syncActive({ zoom: 'project', query: '#work' });
+    const sheet = { week: 'week-a', number: 50 };
+    const first = store.openSheet(sheet, 230);
+    store.openSheet({ week: 'week-b', number: 51 });
+    expect(store.openSheet(sheet).id).toBe(first.id);
+    store.moveActive(1);
+    store.syncActive({ zoom: 'hidden', query: 'hidden' });
+    store.saveActiveScroll(900);
+
+    const restored = createTabsStore({ zoom: 'project', query: '' });
+    expect(restored.tabs()).toHaveLength(4);
+    expect(restored.tabs().at(-1)).toEqual(first);
+    expect(restored.activeTab()).toEqual(first);
+    expect(restored.lastText()).toEqual({ ...text, zoom: 'project', query: '#work', scrollTop: 230 });
+    restored.close(text.id);
+    expect(restored.lastText()?.id).toBe(store.tabs()[0].id);
+    restored.close(store.tabs()[0].id);
+    expect(restored.lastText()).toBeUndefined();
+  });
+
   it('protects the last tab from closing and activates neighbor when active tab closes', () => {
     const store = createTabsStore({ zoom: null, query: '' });
     const t1 = store.activeId();
