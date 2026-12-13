@@ -98,7 +98,8 @@ test('expanded branches show guides at each level of nesting', async ({ page }) 
 });
 
 test('Shift+arrows select text by line and then extend and shrink through visible rows', async ({ page }) => {
-  const parent = 'first\nother\nthird';
+  // Equal visual widths keep native vertical caret movement at the line ends.
+  const parent = '11111\n22222\n33333';
   await openStoredOutline(page, 'minimal-key-selection', {
     lines: ['Before', parent, '  Child [+]', '    Hidden', '  Next child', 'After'],
   });
@@ -108,7 +109,7 @@ test('Shift+arrows select text by line and then extend and shrink through visibl
   const selectedText = () => page.evaluate(() => getSelection()?.toString());
   await rows.nth(1).locator('.text').click();
   await editor.press('Control+Home');
-  for (const text of ['first\n', 'first\nother\n', parent]) {
+  for (const text of ['11111\n', '11111\n22222\n', parent]) {
     await page.keyboard.press('Shift+ArrowDown');
     expect(await selectedText()).toBe(text);
     await expect(editor).toBeFocused();
@@ -126,7 +127,7 @@ test('Shift+arrows select text by line and then extend and shrink through visibl
 
   await rows.nth(1).locator('.text').click();
   await editor.press('Control+End');
-  for (const text of ['\nthird', '\nother\nthird', parent]) {
+  for (const text of ['\n33333', '\n22222\n33333', parent]) {
     await page.keyboard.press('Shift+ArrowUp');
     expect(await selectedText()).toBe(text);
     await expect(editor).toBeFocused();

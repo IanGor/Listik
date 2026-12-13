@@ -5,8 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#f2efe8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1f1e1c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#edeeeb" />
     <!-- resizes-content: the on-screen keyboard shrinks the page instead of covering its bottom (view/Outline.tsx). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
@@ -15,6 +14,8 @@
     <link rel="stylesheet" href="/src/index.css" />
     <script>
       try {
+        const theme = localStorage.getItem('listik-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
         const scale = localStorage.getItem('listik-text-scale');
         if (scale) document.documentElement.style.setProperty('--font-scale', scale);
         const font = localStorage.getItem('listik-font');

@@ -76,7 +76,6 @@ export function MinimalSidebar(props: {
       >
         <MinimalCalendar o={o} notebook={props.notebook} open={props.open()} onNavigate={() => { if (props.overlay()) props.onClose(); }} />
         <section class="minimal-favs" aria-label="Избранное">
-          <div class="minimal-favs-head">Избранное</div>
           <Show
             when={favorites().length > 0}
             fallback={<p class="minimal-favs-empty">Нажмите ☆ у заголовка ветки, чтобы добавить сюда</p>}

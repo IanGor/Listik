@@ -1,4 +1,5 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { isDark } from './appearance';
 import { nanoid } from 'nanoid';
 import {
   erases, inkPoint, makeStroke, NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, PEN_RADIUS,
@@ -88,8 +89,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   onCleanup(() => props.onView({ panX: panX(), panY: panY(), zoom: zoom(), tool: tool() }));
   const [spacePan, setSpacePan] = createSignal(false);
   const [tocOpen, setTocOpen] = createSignal(false);
-  const theme = matchMedia('(prefers-color-scheme: dark)');
-  const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: theme.matches });
+  const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: isDark() });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
   let probe!: HTMLDivElement;
@@ -235,16 +235,15 @@ export function WeeklyNotebook(props: NotebookProps) {
     const colors = probe.children;
     setPalette({
       pen: getComputedStyle(colors[0]).color, yellow: getComputedStyle(colors[1]).color,
-      red: getComputedStyle(colors[2]).color, green: getComputedStyle(colors[3]).color, dark: theme.matches,
+      red: getComputedStyle(colors[2]).color, green: getComputedStyle(colors[3]).color, dark: isDark(),
     });
   };
 
   onMount(() => {
     measure();
-    readPalette();
+    createEffect(readPalette);
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
-    theme.addEventListener('change', readPalette);
     window.addEventListener('resize', measure);
     const outline = scroller.closest('.minimal-outline')!;
     const openClass = 'notebook-open';
@@ -318,7 +317,6 @@ export function WeeklyNotebook(props: NotebookProps) {
     document.addEventListener('selectionchange', discardSelection);
     onCleanup(() => {
       observer.disconnect();
-      theme.removeEventListener('change', readPalette);
       window.removeEventListener('resize', measure);
       document.removeEventListener('pointerdown', onContact, true);
       document.removeEventListener('keydown', onKeyStart, true);
@@ -787,14 +785,16 @@ export function WeeklyNotebook(props: NotebookProps) {
             <span class="notebook-toc-count">{tocItems().length}</span>
           </button>
         </Show>
-        <Show when={isZoomedOut()}>
-          <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
-            {Math.round(zoom() * 100)}%
-          </button>
-        </Show>
-        <Show when={isAwayFromMargin()}>
-          {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
-        </Show>
+        <div class="notebook-view-controls">
+          <Show when={isZoomedOut()}>
+            <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+              {Math.round(zoom() * 100)}%
+            </button>
+          </Show>
+          <Show when={isAwayFromMargin()}>
+            {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+          </Show>
+        </div>
         <Show when={!props.readOnly}>
           <div class="notebook-tools">
             <For each={tools}>{(item) =>

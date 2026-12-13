@@ -4,11 +4,7 @@
   --control-radius: 10px;
   --panel-radius: 18px;
 
-  /* System monospace only, no web fonts: SF Mono on macOS (ui-monospace),
-     otherwise whatever the OS/browser maps `monospace` to. */
-  --font-text: ui-monospace, monospace;
-  /* The interface's: the system's own (SF on Apple devices, as Apple's guidelines
-     ask); the bullets' text keeps the monospace one. */
+  --font-text: Arial, var(--font-ui);
   --font-ui: -apple-system, system-ui, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   /* Must stay explicit: a bare `monospace` family otherwise falls back to
      the browser's 13px default. `--font-scale` is the text size picked in
@@ -19,7 +15,7 @@
   --system-scale: 1;
   /* The menu's 100% is the former 85%; keep user/system scales relative. */
   --text-scale: calc(0.85 * var(--font-scale) * var(--system-scale));
-  --font-size: calc(17px * var(--text-scale));
+  --font-size: calc(18.5px * var(--text-scale));
   --line-height: 1.53;
   /* Indent per nesting level in px, after Workflowy; the text column in
      character cells. The height estimate in Outline.tsx measures --indent and
@@ -30,7 +26,7 @@
      view/indent.ts computes the same for the estimate, guides and drag. */
   --deep: 1000;
   --indent-deep: 38px;
-  --column: 72ch;
+  --column: 78ch;
   /* The bullet's box: its dot, halo, guide line and fold arrow centre on it. */
   --bullet: 20px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -3800,12 +3796,73 @@ body.is-dragging * {
   grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
 }
 
+/* Application surfaces. The standalone HTML reader keeps its own system theme. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root {
+  --topbar-color: #edeeeb;
+  --panel: light-dark(#f0f1ee, #252829);
+  --rail: light-dark(#e6e8e4, #222526);
+  --seam: light-dark(#d5d7d2, #383c3d);
+  --slot: light-dark(#dfe2dc, #383d3e);
+  --key-face: linear-gradient(light-dark(#fff, #4b5051), light-dark(#f8f8f6, #393d3f));
+  --key-shadow: inset 0 1px #ffffff22, 0 1px 2px #10151026, 0 2px 5px -2px #10151020;
+  --well: inset 0 1px 2px #12171133, 0 1px light-dark(#fffd, #ffffff0f);
+  --accent: #ff7028;
+}
+:root[data-theme="dark"] { --topbar-color: #2b2e2f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) { --topbar-color: #2b2e2f; }
+}
+@media (forced-colors: none) {
+  :root {
+    --canvas: light-dark(#fafbf9, #1b1d1e);
+    --surface: light-dark(#e3e5e1, #35393a);
+    --surface-2: light-dark(#d7dad4, #404445);
+    --popover: light-dark(#fafbf9, #303435);
+    --guide: light-dark(#dedfda, #3b403f);
+    --sketch-margin: light-dark(#f3f5f1, #212425);
+    --text: light-dark(#202220, #e3e5e3);
+    --muted: light-dark(#585b57, #aeb5b2);
+    --faint: light-dark(#696b68, #a5aba9);
+    --bold: light-dark(#1c1e1b, #f5f6f4);
+  }
+}
+
+.menu .theme-picker {
+  display: flex;
+  padding: 4px;
+  margin: 4px;
+  gap: 2px;
+  background: var(--rail);
+  border-radius: 20px;
+  box-shadow: var(--well);
+}
+.menu .theme-picker button {
+  flex: 1;
+  justify-content: center;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 6px 3px;
+  border-radius: 18px;
+  color: var(--muted);
+}
+.menu .theme-picker button[aria-checked="true"] {
+  background: var(--key-face);
+  color: var(--text);
+  box-shadow: var(--key-shadow);
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .menu .theme-picker button[aria-checked="true"] { border: 2px solid ButtonText; }
+}
+
 /* Minimal interface */
 :root:has(.minimal-outline) #root { height: var(--keyboard-document-height, 100dvh); }
 
 :root:has(.minimal-outline),
 .minimal-outline {
-  --line-height: 1.62;
+  --line-height: 1.60;
 }
 
 .minimal-outline {
@@ -3827,8 +3884,8 @@ body.is-dragging * {
   align-items: center;
   width: 100%;
   min-height: 52px;
-  background: var(--canvas);
-  border-bottom: 1px solid var(--hairline);
+  background: var(--topbar-color);
+  border-bottom: 1px solid var(--seam);
 }
 
 .minimal-outline:has(> .editbar),
@@ -3842,8 +3899,8 @@ body.is-dragging * {
   gap: 4px;
   padding-block: 4px;
   /* Leave the leading slot for iPadOS window controls in the same row. */
-  padding-inline: calc(12px + var(--controls-left, 0px)) 14px;
-  background: var(--canvas);
+  padding-inline: calc(6px + var(--controls-left, 0px)) 14px;
+  background: var(--topbar-color);
 }
 
 .minimal-outline .crumbbar.scrolled {
@@ -3896,7 +3953,29 @@ body.is-dragging * {
   background: var(--surface-2);
 }
 
-.minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"],
+.minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"] {
+  color: white;
+  background: linear-gradient(#424644, #282b2a);
+  box-shadow: var(--key-shadow);
+  border-radius: 9px;
+}
+.minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"]:hover:not(:disabled) {
+  background: #353937;
+  color: white;
+}
+.minimal-outline .crumbbar .minimal-tab-add {
+  width: 36px;
+  height: 36px;
+  margin-right: 6px;
+}
+@media (max-width: 520px) {
+  .minimal-outline .crumbbar .minimal-tab-add { display: none; }
+}
+@media (min-width: 521px) {
+  .minimal-outline .minimal-tab-scroll-wrap .minimal-tab-add-wrap { display: none; }
+}
+.minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="false"],
+.minimal-outline .crumbbar .level-toggle { color: var(--text); }
 .minimal-outline .crumbbar .minimal-search-toggle.active {
   background: var(--chip);
   color: var(--primary);
@@ -3920,7 +3999,7 @@ body.is-dragging * {
 }
 
 .minimal-outline .bullet::after {
-  background: var(--primary);
+  background: light-dark(#575a55, #a7afad);
 }
 
 /* Swiss Editorial checkbox: rounded square distinct from the circular bullet dot. */
@@ -3934,6 +4013,7 @@ body.is-dragging * {
   border: 1.5px solid var(--task-border);
   border-radius: 4px;
   background-color: var(--canvas);
+  box-shadow: inset 0 1px 2px #0002;
   transition: transform 180ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
 
@@ -3968,6 +4048,7 @@ body.is-dragging * {
 }
 
 .minimal-outline .tag {
+  margin-inline: 1.5px;
   padding: 0 4px;
   border-radius: 4px;
   box-shadow: none;
@@ -4152,15 +4233,19 @@ body.is-dragging * {
   padding: 0 0 8px;
 }
 
+@media (min-width: 768px) {
+  .minimal-outline .minimal-branch-head { padding-left: calc(var(--bullet) + 6px); }
+}
+
 .minimal-outline .minimal-branch-title-wrap {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
 .minimal-outline .minimal-branch-title {
   margin: 0;
   font-family: var(--font-text);
-  font-size: calc(26px * var(--text-scale));
+  font-size: calc(34px * var(--text-scale));
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -0.02em;
@@ -4169,10 +4254,17 @@ body.is-dragging * {
   cursor: text;
 }
 
+/* Keep an editable hit area after a title ending in a tag or link. */
+.minimal-outline h1.minimal-branch-title:has(:is([data-tag], [data-link], a.url):last-child) {
+  padding-inline-end: 24px;
+}
+
 .minimal-outline .minimal-branch-title.empty {
   color: var(--faint);
   font-weight: 500;
 }
+
+.minimal-outline .minimal-branch-title-wrap:has(.minimal-branch-title-edit) { flex: 1; }
 
 .minimal-outline .minimal-branch-title-edit {
   outline: none;
@@ -4298,11 +4390,11 @@ body.is-dragging * {
   display: none;
   flex: none;
   flex-direction: column;
-  width: 288px;
+  width: 274px;
   min-width: 220px;
   max-width: 340px;
   min-height: 0;
-  background: var(--surface);
+  background: var(--panel);
   border-right: 1px solid var(--hairline);
   font-family: var(--font-ui);
 }
@@ -4336,16 +4428,6 @@ body.is-dragging * {
   overflow-y: auto;
 }
 
-.minimal-outline .minimal-favs-head {
-  padding: 0 8px 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-  user-select: none;
-}
-
 .minimal-outline .minimal-favs-empty {
   margin: 2px 8px 0;
   font-size: 12.5px;
@@ -4372,7 +4454,8 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-fav-item.active {
-  background: var(--chip);
+  background: var(--slot);
+  box-shadow: var(--well);
 }
 
 .minimal-outline .minimal-fav-link {
@@ -4437,6 +4520,9 @@ body.is-dragging * {
   background: var(--surface-2);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .minimal-outline .minimal-fav-item:not(:hover):not(:focus-within) .minimal-fav-star { opacity: 0; }
+}
 .minimal-outline .minimal-fav-star:active:not(:disabled) {
   background: var(--surface-2);
 }
@@ -4517,8 +4603,9 @@ body.is-dragging * {
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
-  background: transparent;
-  color: var(--link);
+  background: var(--key-face);
+  box-shadow: var(--key-shadow);
+  color: var(--text);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -4598,11 +4685,15 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-cal-day.is-today {
-  color: var(--link);
-  background: var(--chip);
-  font-weight: 600;
-  opacity: 1;
-  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--accent);
+  border-radius: 16px;
+  color: #281907;
+  font-weight: 700;
+}
+.minimal-outline .minimal-cal-day.is-today.is-active {
+  box-shadow: inset 0 0 0 2px var(--text);
+  background: var(--accent);
+  color: #281907;
 }
 
 .minimal-outline .minimal-cal-day.is-active,
@@ -5308,35 +5399,82 @@ body.is-dragging * {
   background: var(--canvas);
 }
 
+/* Keep the tools above the drawing viewport, so even the first stroke is accessible. */
 .notebook-toolbar {
   z-index: 2;
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) auto minmax(100px, 1fr);
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 2px 6px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--surface);
-  color: var(--muted);
+  padding: 9px 10px;
+  gap: 6px;
+  background: var(--canvas);
+  color: var(--text);
   font: 500 12px var(--font-ui);
 }
-
 .notebook-title {
-  flex: 1;
-  min-width: 0;
-  padding-inline: 4px;
-  white-space: nowrap;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-
-.notebook-tools {
+.notebook-view-controls {
+  grid-area: 1 / 3;
   display: flex;
-  flex: 0 1 auto;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.notebook-tools {
+  grid-area: 1 / 2;
+  display: flex;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  gap: 3px;
+  padding: 5px;
+  border-radius: 15px;
+  background: var(--panel);
+  border: 1px solid var(--seam);
+  box-shadow: var(--key-shadow);
+}
+.notebook-toolbar .notebook-toc-toggle {
+  grid-area: 1 / 1;
+  justify-self: start;
+  margin-left: 12px;
+}
+@media (max-width: 680px) {
+  .notebook-toolbar { display: flex; padding: 5px; gap: 4px; }
+  .notebook-toolbar .notebook-toc-toggle { margin: 0; }
+  .notebook-view-controls { order: 1; }
+  .notebook-view-controls:empty { display: none; }
+  .notebook-tools { margin-inline: auto; }
+}
+.notebook-toolbar:has(.notebook-view-controls:empty):not(:has(button)) { display: none; }
+.notebook-tools button { position: relative; }
+.notebook-toolbar .notebook-tools button[aria-pressed="true"],
+.notebook-toolbar .notebook-toc-toggle, .notebook-view-controls button {
+  background: var(--key-face);
+  color: var(--text);
+  border-radius: 9px;
+  box-shadow: var(--key-shadow);
+}
+.notebook-tools button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  width: 11px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+.notebook-tools button:nth-last-child(2) { margin-left: 8px; }
+.notebook-tools button:nth-last-child(2)::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  height: 18px;
+  border-left: 1px solid var(--seam);
 }
 
 .notebook-toolbar button {
@@ -5375,7 +5513,7 @@ body.is-dragging * {
 
 .notebook-toc-popover {
   position: absolute;
-  top: 44px;
+  top: 58px;
   left: 8px;
   z-index: 10;
   display: flex;
@@ -5455,7 +5593,7 @@ body.is-dragging * {
 .notebook-swatch.green { background: var(--hl-g-swatch); }
 
 .notebook-colors { display: none; }
-.notebook-colors :nth-child(1) { color: var(--text); }
+.notebook-colors :nth-child(1) { color: light-dark(#293534, #e1e6e2); }
 .notebook-colors :nth-child(2) { color: var(--hl-y); }
 .notebook-colors :nth-child(3) { color: var(--hl-r); }
 .notebook-colors :nth-child(4) { color: var(--hl-g); }
@@ -5469,7 +5607,7 @@ body.is-dragging * {
   overflow: hidden;
   overscroll-behavior: contain;
   background-color: var(--canvas);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--faint) 33%, transparent) .85px, transparent 1.1px);
+  background-image: radial-gradient(circle, light-dark(#cdd1cb, #414646) .85px, transparent 1.1px);
 }
 
 .notebook-world {
@@ -5572,10 +5710,10 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   flex: none;
-  height: 33px;
+  height: 40px;
   padding: 0 12px;
-  background: var(--canvas);
-  border-bottom: 1px solid var(--hairline);
+  background: var(--rail);
+  box-shadow: inset 0 -1px var(--seam);
   gap: 4px;
   user-select: none;
   -webkit-user-select: none;
@@ -5602,7 +5740,8 @@ body.is-dragging * {
   scrollbar-width: none;
   overscroll-behavior-x: contain;
   gap: 4px;
-  padding: 2px 0;
+  height: 100%;
+  align-items: flex-end;
 }
 
 .minimal-outline .minimal-tab-list::-webkit-scrollbar { display: none; }
@@ -5622,16 +5761,18 @@ body.is-dragging * {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 0 1 180px;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  max-width: 220px;
   min-width: 96px;
-  height: 24px;
+  height: 34px;
   padding: 0 5px 0 8px;
-  border-radius: 6px;
+  border-radius: 8px 8px 0 0;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -5643,8 +5784,9 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-tab-item.active {
-  background: var(--surface);
-  border-color: var(--hairline);
+  background: var(--canvas);
+  border-color: var(--seam);
+  border-bottom-color: var(--canvas);
   color: var(--text);
   font-weight: 500;
 }
@@ -5785,7 +5927,8 @@ body.is-dragging * {
   height: 24px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: transparent;
+  background: var(--key-face);
+  box-shadow: var(--key-shadow);
   color: var(--muted);
   cursor: pointer;
   padding: 0;
@@ -5810,7 +5953,7 @@ body.is-dragging * {
     flex: 0 0 auto;
     min-width: 92px;
     max-width: 164px;
-    height: 26px;
+    height: 32px;
     padding: 0 5px 0 8px;
     font-size: 12.5px;
   }
@@ -5832,7 +5975,7 @@ body.is-dragging * {
   }
   .minimal-outline .minimal-tab-add {
     width: 26px;
-    height: 26px;
+    height: 32px;
   }
 }
 

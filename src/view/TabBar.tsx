@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { NotebookIcon } from './WeeklyNotebook';
 import { plainText } from '../model/format';
 import type { Outliner } from './outliner';
 import { createTabDrag } from './tabDrag';
@@ -29,7 +30,12 @@ export function TabBar(props: TabBarProps) {
 
   onMount(() => {
     updateOverflow();
-    const ro = new ResizeObserver(updateOverflow);
+    const ro = new ResizeObserver(() => {
+      listEl.querySelector('.minimal-tab-item.active')?.scrollIntoView({
+        block: 'nearest', inline: 'nearest', behavior: 'instant',
+      });
+      updateOverflow();
+    });
     ro.observe(listEl);
     onCleanup(() => ro.disconnect());
   });
@@ -54,7 +60,7 @@ export function TabBar(props: TabBarProps) {
   });
 
   const labelOf = (tab: TabEntry): { title: string; isHome: boolean } => {
-    if (tab.sheet) return { title: `📓 Н${tab.sheet.number}`, isHome: false };
+    if (tab.sheet) return { title: `Неделя ${tab.sheet.number}`, isHome: false };
     if (!tab.zoom) return { title: 'Главная', isHome: true };
     props.o.docVersion();
     if (!props.o.doc.has(tab.zoom) || !props.o.doc.inOutline(tab.zoom)) {
@@ -119,6 +125,7 @@ export function TabBar(props: TabBarProps) {
                     onContextMenu={(e) => { if (!single()) e.preventDefault(); }}
                     onClick={() => props.onSelect(id)}
                   >
+                    <Show when={tab()?.sheet}><NotebookIcon size={15} /></Show>
                     <Show when={info().isHome}>
                       <svg
                         class="minimal-tab-home-icon"
@@ -170,22 +177,22 @@ export function TabBar(props: TabBarProps) {
             }}
           </For>
         </div>
-        <div class="minimal-tab-add-wrap">
-          <button
-            type="button"
-            class="minimal-tab-add"
-            data-action="minimal.tab.new"
-            aria-label="Новая вкладка"
-            title="Новая вкладка (Ctrl/Cmd+T)"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => props.onNew()}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-              <path d="M8 3.2v9.6M3.2 8h9.6" />
-            </svg>
-          </button>
-        </div>
+        <div class="minimal-tab-add-wrap"><NewTabButton onNew={props.onNew} /></div>
       </div>
     </div>
+  );
+}
+
+export function NewTabButton(props: { onNew: () => void }) {
+  return (
+    <button type="button" class="minimal-tab-add" data-action="minimal.tab.new"
+      aria-label="Новая вкладка" title="Новая вкладка (Ctrl/Cmd+T)"
+      onMouseDown={(e) => e.preventDefault()} onClick={props.onNew}>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="19" height="17" rx="3" />
+        <path d="M3 8h18M12 11v6M9 14h6" />
+      </svg>
+    </button>
   );
 }

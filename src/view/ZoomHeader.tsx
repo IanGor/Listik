@@ -1,3 +1,4 @@
+import { NewTabButton } from './TabBar';
 import { NotebookIcon } from './WeeklyNotebook';
 import type { NotebookState } from './notebook-state';
 import { DocumentMenu, WriteIcon } from './Menu';
@@ -70,6 +71,7 @@ const CURRENT_MIN = 72;
 export function Crumbs(props: {
   o: Outliner;
   scrolled: boolean;
+  onNewTab: () => void;
   navOpen?: boolean;
   onToggleNav?: () => void;
   navId?: string;
@@ -86,7 +88,7 @@ export function Crumbs(props: {
   /** From the root's first child down to the zoomed-in bullet. */
   const path = createMemo(() => {
     o.rowsVersion();
-    const id = o.zoom();
+    const id = props.notebook?.session()?.week ?? o.zoom();
     const out: NodeId[] = [];
     if (!id || !o.doc.has(id)) return out;
     for (let p: NodeId | null = id; p !== null && p !== o.doc.root; p = o.doc.get(p).parent) out.unshift(p);
@@ -159,7 +161,8 @@ export function Crumbs(props: {
           )}
         </For>
       </nav>
-      <Show when={level().kids.length > 0}>
+      <NewTabButton onNew={props.onNewTab} />
+      <Show when={!props.notebook?.session() && level().kids.length > 0}>
         <button data-action="ZoomHeader.3"
           type="button"
           class="level-toggle"

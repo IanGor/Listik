@@ -1,4 +1,5 @@
-import { Show, createSignal, onCleanup, type JSX } from 'solid-js';
+import { For, Show, createSignal, onCleanup, type JSX } from 'solid-js';
+import { chooseTheme, theme, themes } from './appearance';
 import { version } from '../../package.json';
 import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
@@ -161,6 +162,14 @@ export function DocumentMenu(props: {
             <Show when={!phone()}><span class="hint">{MOD}+Shift+O</span></Show>
             <Show when={o.hideCompleted()}><CHECK /></Show>
           </button>
+          <div class="theme-picker" role="group" aria-label="Тема">
+            <For each={Object.keys(themes) as (keyof typeof themes)[]}>
+              {(value) => (
+                <button type="button" role="menuitemradio" aria-checked={theme() === value}
+                  onClick={() => chooseTheme(value)}>{themes[value]}</button>
+              )}
+            </For>
+          </div>
           <div class="menu-stepper" role="group" aria-label="Размер текста">
             <span class="menu-stepper-label">Размер текста</span>
             <button

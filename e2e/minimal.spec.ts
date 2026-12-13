@@ -114,9 +114,9 @@ test('minimal header menu rests as dots and keeps hover and keyboard focus', asy
   await expect(trigger).toHaveCSS('border-style', 'none');
 
   await home.hover();
-  await expect(home).toHaveCSS('background-color', 'rgb(233, 229, 220)');
+  await expect(home).toHaveCSS('background-color', 'rgb(227, 229, 225)');
   await trigger.hover();
-  await expect(trigger).toHaveCSS('background-color', 'rgb(233, 229, 220)');
+  await expect(trigger).toHaveCSS('background-color', 'rgb(227, 229, 225)');
   const radius = await home.evaluate((el) => getComputedStyle(el).borderRadius);
   await expect(trigger).toHaveCSS('border-radius', radius);
   const [homeBox, triggerBox] = await Promise.all([home.boundingBox(), trigger.boundingBox()]);
@@ -168,11 +168,11 @@ test('iPad fullscreen restores the leading button while windows keep the control
   const trigger = page.getByRole('button', { name: menu });
   const fullScreenToggle = (await navToggle.boundingBox())!;
   const fullScreen = (await home.boundingBox())!;
-  expect(fullScreenToggle.x).toBeGreaterThanOrEqual(18 + 4);
-  expect(fullScreenToggle.x).toBeLessThanOrEqual(18 + 16);
+  expect(fullScreenToggle.x).toBe(18 + 6);
 
   await page.setViewportSize({ width: 600, height: 800 });
   await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x + 76, 0);
+  expect((await navToggle.boundingBox())!.x).toBe(fullScreenToggle.x + 76);
   const windowed = (await home.boundingBox())!;
   expect(windowed.y + windowed.height).toBeLessThanOrEqual(52);
   const menuBox = (await trigger.boundingBox())!;
@@ -379,9 +379,9 @@ test('the calm palette follows system appearance and preserves quiet editing foc
   await expect(editor).toHaveCSS('box-shadow', 'none');
   await expect(editor).toHaveCSS('border-bottom-style', 'none');
   const bulletColor = await row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
-  expect(bulletColor).toBe('rgb(47, 107, 94)');
+  expect(bulletColor).toBe('rgb(87, 90, 85)');
 
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(242, 239, 232)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 251, 249)');
   await editor.press('Control+l');
   const checkbox = row.getByRole('checkbox');
   await checkbox.click();
@@ -389,7 +389,60 @@ test('the calm palette follows system appearance and preserves quiet editing foc
   await expect(tick).toHaveCSS('stroke', 'rgb(247, 245, 240)');
 
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(31, 30, 28)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(27, 29, 30)');
   await expect(tick).toHaveCSS('stroke', 'rgb(31, 30, 28)');
-  await expect.poll(() => row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor)).toBe('rgb(127, 181, 165)');
+  await expect.poll(() => row.locator('.bullet').evaluate((el) => getComputedStyle(el, '::after').backgroundColor)).toBe('rgb(167, 175, 173)');
+});
+
+test.describe('appearance', () => {
+  test.use({ hasTouch: true, viewport: { width: 1180, height: 780 } });
+
+  test('system and explicit themes persist and repaint the open weekly sheet', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/?db=appearance&empty');
+    const trigger = page.getByRole('button', { name: menu });
+    const option = (name: string) => page.getByRole('menuitemradio', { name });
+    const chrome = page.locator('meta[name="theme-color"]');
+    const outline = page.locator('.minimal-outline');
+    await trigger.tap();
+    await expect(option('Авто')).toBeChecked();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(outline).toHaveCSS('background-color', 'rgb(27, 29, 30)');
+    await option('Светлая').press('Space');
+    await expect(option('Светлая')).toBeChecked();
+    await page.reload();
+    await expect(outline).toHaveCSS('background-color', 'rgb(250, 251, 249)');
+    await expect(chrome).toHaveAttribute('content', '#edeeeb');
+    await expect(page.getByRole('tab')).toHaveCount(1);
+    await page.locator('.minimal-tab-add:visible').tap();
+    await page.locator('.minimal-tab-add:visible').tap();
+    await page.locator('.notebook-header-toggle').tap();
+    const paper = page.locator('.notebook-active');
+    const box = (await paper.boundingBox())!;
+    await page.mouse.click(box.x + 180, box.y + 120);
+    const red = () => page.locator('.notebook-tile[data-tile="0:0"]').evaluate((tile: HTMLCanvasElement) => {
+      const scale = tile.width / tile.clientWidth;
+      const pixel = tile.getContext('2d')!.getImageData(180 * scale, 120 * scale, 1, 1).data;
+      return pixel[3] ? pixel[0] : -1;
+    });
+    await expect.poll(red).toBeGreaterThan(0);
+    expect(await red()).toBeLessThan(100);
+    await trigger.tap();
+    await option('Тёмная').tap();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(chrome).toHaveAttribute('content', '#2b2e2f');
+    await expect.poll(red).toBeGreaterThan(160);
+    await option('Авто').click();
+    await expect.poll(red).toBeLessThan(100);
+    await page.keyboard.press('Escape');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(red).toBeGreaterThan(160);
+    const toggle = page.getByRole('button', { name: /боковую панель/i });
+    await toggle.tap();
+    await expect(paper).toBeVisible();
+    await toggle.tap();
+    await page.setViewportSize({ width: 375, height: 660 });
+    await expect(page.getByRole('tab', { selected: true })).toBeInViewport({ ratio: 0.95 });
+    await expect(paper).toBeVisible();
+  });
 });

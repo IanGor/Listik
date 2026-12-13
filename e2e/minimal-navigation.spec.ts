@@ -15,8 +15,9 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(nav.locator('[data-action="minimal.nav.locate"]')).toHaveCount(0);
     await expect(nav.locator('[data-action="minimal.nav.collapseAll"]')).toHaveCount(0);
 
-    // Empty favorites state shows heading and quiet hint.
-    await expect(favs.locator('.minimal-favs-head')).toHaveText('Избранное');
+    // Keep the accessible name without repeating it above the links.
+    await expect(favs).toHaveAccessibleName('Избранное');
+    await expect(favs.locator('.minimal-favs-head')).toHaveCount(0);
     await expect(favs.locator('.minimal-favs-empty')).toBeVisible();
     await expect(favs.locator('.minimal-fav-item')).toHaveCount(0);
 
@@ -411,7 +412,7 @@ test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 
 
   // Following a portal reveals the target while keeping the sheet tab open.
   await portal.click();
-  await expect(page.getByRole('tab', { name: /📓 Н\d+/ })).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByRole('tab', { name: /Неделя \d+/ })).toHaveAttribute('aria-selected', 'false');
   await expect(notebook).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toBeVisible();
 
@@ -469,7 +470,7 @@ test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 
   await childPortal.click();
   await expect(childPortal).toHaveCount(0);
   await expect(tocBtn).toHaveCount(0);
-  await page.getByRole('button', { name: /Закрыть вкладку «📓 Н\d+»/ }).click();
+  await page.getByRole('button', { name: /Закрыть вкладку «Неделя \d+»/ }).click();
   await expect(page.getByRole('button', { name: 'Связи: 1' })).toHaveCount(0);
 
   // Deleting a portal's target node removes the entire portal (no orphan delete button).
@@ -479,7 +480,7 @@ test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 
   await picker.getByRole('textbox').fill('Ветка звонка');
   await picker.getByRole('textbox').press('Enter');
   await expect(notebook.locator('.notebook-portal')).toHaveCount(1);
-  await page.getByRole('button', { name: /Закрыть вкладку «📓 Н\d+»/ }).click();
+  await page.getByRole('button', { name: /Закрыть вкладку «Неделя \d+»/ }).click();
   await page.getByRole('button', { name: 'Главная' }).click();
   const deletedTarget = page.locator('.row .text', { hasText: 'Ветка звонка' });
   await deletedTarget.click();
@@ -499,7 +500,7 @@ test('weekly notebook tabs keep independent cameras and tools, order and last te
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?db=notebook-tabs&empty');
   const quick = page.getByRole('button', { name: 'Лист текущей недели' });
-  const sheets = page.getByRole('tab', { name: /📓 Н\d+/ });
+  const sheets = page.getByRole('tab', { name: /Неделя \d+/ });
   const tabs = page.getByRole('tab');
   const paper = page.locator('.notebook-scroll');
   const camera = () => paper.evaluate(el => [el.dataset.panX, el.dataset.panY, el.dataset.zoom]);
@@ -558,11 +559,11 @@ test('weekly notebook tabs keep independent cameras and tools, order and last te
 test('weekly notebook can be dragged and navigates to a new text tab when none remain', async ({ page }) => {
   await page.goto('/?db=notebook-only&empty');
   await page.getByRole('button', { name: 'Лист текущей недели' }).click();
-  const sheet = page.getByRole('tab', { name: /📓 Н/ });
+  const sheet = page.getByRole('tab', { name: /Неделя / });
   const home = page.getByRole('tab', { name: 'Главная' });
   await expect(page.locator('.notebook-scroll')).toBeVisible();
   await sheet.dragTo(home, { targetPosition: { x: 2, y: 10 } });
-  await expect(page.getByRole('tab').first()).toHaveText(/📓 Н/);
+  await expect(page.getByRole('tab').first()).toHaveText(/Неделя /);
   await home.click({ button: 'middle' });
   await expect(page.getByRole('tab')).toHaveCount(1);
   await page.locator('.minimal-cal-week.has-sheet').click();
@@ -607,7 +608,10 @@ test('weekly notebook follows its week through rename, trash and restore', async
   await expect(weekButton).toHaveAttribute('aria-pressed', 'false');
 
   const branch = page.locator('.minimal-branch-title');
-  await branch.click({ position: { x: 65, y: 12 } });
+  await branch.click();
+  await page.getByRole('button', { name: 'Сбросить фильтр' }).click();
+  const tag = (await branch.locator('[data-tag]').boundingBox())!;
+  await page.mouse.click(tag.x + tag.width + 10, tag.y + tag.height / 2);
   const title = page.getByRole('textbox', { name: 'Заголовок ветки' });
   await title.fill('Переименованная неделя');
   await title.press('Enter');
@@ -622,7 +626,7 @@ test('weekly notebook follows its week through rename, trash and restore', async
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
   await expect(week).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: /📓 Н\d+/ })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /Неделя \d+/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Меню документа' }).click();
   await page.getByRole('menuitem', { name: /Корзина/ }).click();
@@ -719,7 +723,7 @@ test('weekly notebook opens under the tabs on iPad Pro 11 with guides fitting po
       await portal.click();
       await expect(notebook).toHaveCount(0);
       await expect(page.locator('.minimal-branch-title')).toHaveText('План');
-      await page.getByRole('tab', { name: /📓 Н\d+/ }).tap();
+      await page.getByRole('tab', { name: /Неделя \d+/ }).tap();
       await expect(portal).toBeVisible();
       await notebook.getByRole('button', { name: 'Удалить портал' }).click();
       await expect(portal).toHaveCount(0);
