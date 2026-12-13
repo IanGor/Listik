@@ -261,6 +261,31 @@ test('mobile branch title appears once and expands from the selected tab', async
   await expect(row).toContainText(title);
 });
 
+test('branch heading stays pinned while scrolling its rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('/?db=minimal-pinned-head&empty');
+  const firstRow = page.locator('.row').first();
+  await firstRow.locator('.text').click();
+  await firstRow.locator('.text[contenteditable]').fill('Длинная ветка');
+  await firstRow.getByRole('button', { name: 'Открыть пункт' }).click();
+  const head = page.locator('.minimal-branch-head');
+  await expect(head).toBeVisible();
+  await page.locator('.minimal-empty-add').click();
+  for (let i = 1; i <= 30; i++) {
+    await page.keyboard.type(`Строка ${i}`);
+    if (i < 30) await page.keyboard.press('Enter');
+  }
+  await page.keyboard.press('Escape');
+  const before = (await head.boundingBox())!;
+  const scrolled = await page.locator('.scroller').evaluate((el) => {
+    el.scrollTop = 300;
+    return el.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(100);
+  const after = (await head.boundingBox())!;
+  expect(after.y).toBe(before.y);
+});
+
 // Read the rendered gutter one pixel row at a time so a gap at a row boundary
 // is detectable even when the styles on both sides look right in isolation.
 async function gutterPixels(page: Page, x: number) {

@@ -177,20 +177,6 @@ export function Outline(props: { o: Outliner }) {
   const v = new Virtualizer(o.rows, () => 24);
   onCleanup(() => v.dispose());
 
-  const [head, setHead] = createSignal(0);
-  let headEl: HTMLElement | null = null;
-  const headObserver = new ResizeObserver(([entry]) => setHead(entry.borderBoxSize[0].blockSize));
-  onCleanup(() => headObserver.disconnect());
-  const observeHead = (el: HTMLElement) => {
-    headEl = el;
-    headObserver.observe(el);
-    setHead(el.getBoundingClientRect().height);
-    onCleanup(() => {
-      headObserver.unobserve(el);
-      if (headEl === el) headEl = null;
-      setHead(0);
-    });
-  };
   /** The keyboard is up for the trash's own filter: the trash stays, it is what is typed into. */
   const [trashTyping, setTrashTyping] = createSignal(false);
 
@@ -198,7 +184,7 @@ export function Outline(props: { o: Outliner }) {
   const [titleOpen, setTitleOpen] = createSignal(false);
   const titleId = () => (!narrow() || titleOpen()) ? o.zoom() : null;
   const hasHead = () => !!(titleId() || o.filter());
-  const top = () => PAD + (hasHead() ? head() : 0);
+  const top = () => PAD;
 
   const range = createMemo(() => {
     o.rowsVersion();
@@ -553,7 +539,6 @@ export function Outline(props: { o: Outliner }) {
   createEffect(on([tabs.activeId, o.zoom, narrow], () => setTitleOpen(false)));
   const selectTab = (id: string) => {
     if (narrow() && id === tabs.activeId() && !tabs.activeTab().sheet && o.zoom()) {
-      if (!titleOpen()) scroller.scrollTop = 0;
       setTitleOpen(!titleOpen());
       return;
     }
@@ -611,7 +596,6 @@ export function Outline(props: { o: Outliner }) {
   onMount(() => {
     const row = same ? spot.row : null;
     if (row) requestAnimationFrame(() => {
-      if (headEl) setHead(headEl.getBoundingClientRect().height);
       const i = o.rows.indexOf(row);
       if (i < 0) return;
       scroller.scrollTop = top() + v.offsetOf(i) + spot!.offset;
@@ -708,6 +692,44 @@ export function Outline(props: { o: Outliner }) {
         <div class="desk">
           <div class="main">
             <TabBar o={o} tabs={tabs} titleOpen={titleOpen()} onSelect={selectTab} onNew={openNewTab} onClose={closeTab} />
+            <Show when={hasHead()}>
+              <div class="minimal-zoomhead-wrap" classList={{ scrolled: scrollTop() > 0 }}>
+                <div class="minimal-zoomhead-inner">
+                  <div class="zoomhead minimal-zoomhead">
+                    <Show when={titleId()} keyed>
+                      {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} notebook={notebook} />}
+                    </Show>
+                    <Show when={o.filter()}>
+                      {(f) => (
+                        <div class="minimal-filter-bar" role="region" aria-label="Активный фильтр">
+                          <button
+                            type="button"
+                            class="minimal-filter-query"
+                            onClick={() => openOmnibox(o.query())}
+                            title="Изменить поиск"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                            </svg>
+                            <span class="minimal-filter-text">{o.query()}</span>
+                            <span class="minimal-filter-count">
+                              {f().count} {plural(f().count, 'пункт', 'пункта', 'пунктов')}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            class="minimal-filter-clear"
+                            aria-label="Сбросить фильтр"
+                            title="Сбросить фильтр (Esc)"
+                            onClick={() => o.setQuery('', true, true)}
+                          >×</button>
+                        </div>
+                      )}
+                    </Show>
+                  </div>
+                </div>
+              </div>
+            </Show>
             <div ref={scroller} class="scroller" classList={{ 'file-drop': fileDrop() }}
               role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
               aria-label={emptyEditable() ? 'Новый пункт' : undefined}
@@ -742,40 +764,6 @@ export function Outline(props: { o: Outliner }) {
               <div ref={spacer} class="spacer" style={{ height: `${top() + total() + tail()}px` }}>
                 <span ref={probe} class="probe" aria-hidden="true">0000000000</span>
                 <span ref={indentProbe} class="probe indent-probe" aria-hidden="true" />
-                <Show when={hasHead()}>
-                  <div ref={observeHead} class="zoomhead minimal-zoomhead">
-                    <Show when={titleId()} keyed>
-                      {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} notebook={notebook} />}
-                    </Show>
-                    <Show when={o.filter()}>
-                      {(f) => (
-                        <div class="minimal-filter-bar" role="region" aria-label="Активный фильтр">
-                          <button
-                            type="button"
-                            class="minimal-filter-query"
-                            onClick={() => openOmnibox(o.query())}
-                            title="Изменить поиск"
-                          >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                            </svg>
-                            <span class="minimal-filter-text">{o.query()}</span>
-                            <span class="minimal-filter-count">
-                              {f().count} {plural(f().count, 'пункт', 'пункта', 'пунктов')}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            class="minimal-filter-clear"
-                            aria-label="Сбросить фильтр"
-                            title="Сбросить фильтр (Esc)"
-                            onClick={() => o.setQuery('', true, true)}
-                          >×</button>
-                        </div>
-                      )}
-                    </Show>
-                  </div>
-                </Show>
                 <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                   <For each={ids()}>
                     {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} onHighlightContextMenu={setHlMenu} onOpenRefs={setRefPop} notebook={notebook} onAttachFiles={(files, rowId, range) => void attachFiles(files, rowId, range)} />}

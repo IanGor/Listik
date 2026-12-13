@@ -4223,13 +4223,37 @@ body.is-dragging * {
 
 .minimal-outline .scroller[role="button"] { cursor: text; }
 
+.minimal-outline .minimal-zoomhead-wrap {
+  flex: none;
+  padding: 12px 28px 0;
+  box-sizing: border-box;
+  background: var(--canvas);
+  border-bottom: 1px solid transparent;
+}
+
+.minimal-outline .minimal-zoomhead-wrap.scrolled {
+  border-bottom-color: var(--hairline);
+}
+
+.minimal-outline .minimal-zoomhead-inner {
+  max-width: calc(var(--column) + 6ch);
+  margin: 0 auto;
+}
+
 .minimal-outline .minimal-zoomhead {
-  padding: 25px 0 10px;
+  position: static;
+  padding: 25px 2.5ch 10px 3.5ch;
+}
+
+.minimal-outline .minimal-zoomhead-wrap + .scroller {
+  padding-top: 0;
 }
 
 @media (max-width: 767px) {
   .minimal-outline .scroller { padding: 6px 6px 0; }
-  .minimal-outline .minimal-zoomhead { left: 20px; right: 12px; padding: 10px 0 0; }
+  .minimal-outline .minimal-zoomhead-wrap { padding: 6px 6px 0; }
+  .minimal-outline .minimal-zoomhead { padding: 10px 12px 0 20px; }
+  .minimal-outline .minimal-zoomhead-wrap + .scroller { padding-top: 0; }
 }
 
 .minimal-outline .minimal-branch-head {
@@ -5382,7 +5406,7 @@ body.is-dragging * {
   display: none;
 }
 
-.with-notebook .desk > .main > .scroller {
+.with-notebook .desk > .main > :is(.minimal-zoomhead-wrap, .scroller) {
   display: none;
 }
 
