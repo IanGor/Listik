@@ -4717,8 +4717,12 @@ body.is-dragging * {
 }
 
 .minimal-outline .minimal-cal-day.is-today {
+  width: 29px;
+  height: 29px;
+  min-height: 29px;
+  margin-inline: auto;
   background: var(--accent);
-  border-radius: 16px;
+  border-radius: 50%;
   color: #281907;
   font-weight: 700;
 }
