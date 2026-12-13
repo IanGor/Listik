@@ -197,6 +197,7 @@ export function createDrag(o: Outliner, el: () => Elements) {
         window.removeEventListener('pointerdown', clear, true);
       };
       const stop = (ev: MouseEvent) => {
+        if (ev.detail === 0) return; // Keyboard activation is not the trailing pointer click.
         ev.stopPropagation();
         ev.preventDefault();
         clear();
