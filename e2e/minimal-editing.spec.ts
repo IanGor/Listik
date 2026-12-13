@@ -632,7 +632,7 @@ test('tapping blank space finishes editing and makes an internal link usable', a
   await page.locator('.scroller').tap({ position: { x: 30, y: 220 } });
   await expect(editor).toHaveCount(0);
   await rows.nth(1).getByText('Раздел', { exact: true }).tap();
-  await expect(page.locator('.crumb.current')).toHaveText('Раздел');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Раздел');
 });
 
 test('pasting an address over selected text creates a clickable Markdown link, and manual Markdown or bare URLs open in browser', async ({ page }) => {
@@ -667,6 +667,7 @@ test('pasting an address over selected text creates a clickable Markdown link, a
 
   // Branch heading also supports clickable links and pasting a URL over selected text.
   await page.locator('.row .bullet').first().click();
+  await page.getByRole('tab', { selected: true }).tap();
   const title = page.locator('.minimal-branch-title');
   const titleLinks = title.locator('a.url');
   await expect(titleLinks).toHaveCount(2);
@@ -806,7 +807,7 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
       await editor.press('ControlOrMeta+ArrowUp');
       await expect(text).toHaveText(['First', 'Second', 'Third']);
       await editor.press('Alt+ArrowRight');
-      await expect(page.locator('.crumb.current')).toHaveText('First');
+      await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('First');
       await expect(text).toHaveText(['Nested']);
       await page.keyboard.press('Alt+ArrowLeft');
       await expect(page.locator('.crumb.current')).toHaveAccessibleName('Главная');
@@ -1055,6 +1056,7 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
 
     // Zoom into the node: branch heading has no bottom border and also keeps live highlights while editing.
     await row.locator('.bullet').click();
+    await page.getByRole('tab', { selected: true }).tap();
     const head = page.locator('.minimal-branch-head');
     await expect(head).toBeVisible();
     expect(await head.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');

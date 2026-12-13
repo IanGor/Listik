@@ -65,9 +65,6 @@ function mouseScroll(nav: HTMLElement): void {
   }, true);
 }
 
-/** The narrowest the place's own crumb gets before the path scrolls instead, px (~8 characters). */
-const CURRENT_MIN = 72;
-
 export function Crumbs(props: {
   o: Outliner;
   scrolled: boolean;
@@ -96,13 +93,6 @@ export function Crumbs(props: {
   });
 
   const toEnd = () => {
-    const current = nav.querySelector<HTMLElement>('.crumb.current');
-    if (current) {
-      current.style.maxWidth = '';
-      const over = nav.scrollWidth - nav.clientWidth;
-      const width = current.getBoundingClientRect().width;
-      if (over > 0 && width - over >= CURRENT_MIN) current.style.maxWidth = `${width - over}px`;
-    }
     nav.scrollLeft = nav.scrollWidth;
     clip();
   };
@@ -150,13 +140,13 @@ export function Crumbs(props: {
             <path d="M9 21v-8h6v8" />
           </svg>
         </button>
-        <For each={path()}>
-          {(p, i) => (
+        <For each={path().slice(0, -1)}>
+          {(p) => (
             <>
               <svg class="sep" width="8" height="10" viewBox="0 0 8 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.5 1.5 6 5l-3.5 3.5" />
               </svg>
-              <Crumb o={o} id={p} current={i() === path().length - 1} />
+              <Crumb o={o} id={p} />
             </>
           )}
         </For>
@@ -224,7 +214,7 @@ export function Crumbs(props: {
   );
 }
 
-function Crumb(props: { o: Outliner; id: NodeId; current: boolean }) {
+function Crumb(props: { o: Outliner; id: NodeId }) {
   const o = props.o;
   const id = props.id;
   o.nodes.acquire(id);
@@ -235,18 +225,9 @@ function Crumb(props: { o: Outliner; id: NodeId; current: boolean }) {
     return plainText(o.doc.get(id).text, true) || '…';
   };
   return (
-    <Show
-      when={!props.current}
-      fallback={
-        <button data-action="ZoomHeader.5" type="button" class="crumb current" aria-current="page" title={text()}>
-          {text()}
-        </button>
-      }
-    >
-      <button data-action="ZoomHeader.6" type="button" class="crumb" title={text()} onClick={() => o.zoomTo(id, true)}>
-        {text()}
-      </button>
-    </Show>
+    <button data-action="ZoomHeader.6" type="button" class="crumb" title={text()} onClick={() => o.zoomTo(id, true)}>
+      {text()}
+    </button>
   );
 }
 

@@ -10,7 +10,7 @@ import { SelectionBar } from './SelectionBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { appendChild, appendTrees, insertText } from '../model/commands';
 import { nodeOf, type RowKey } from '../model/rows';
-import { phone, touchCapable } from './screen';
+import { narrow, phone, touchCapable } from './screen';
 import { createDrag } from './drag';
 import { indentation } from './indent';
 import { EditBar } from './EditBar';
@@ -195,7 +195,9 @@ export function Outline(props: { o: Outliner }) {
   const [trashTyping, setTrashTyping] = createSignal(false);
 
   /** Where the first row starts in the scrolled area. */
-  const hasHead = () => !!(o.zoom() || o.filter());
+  const [titleOpen, setTitleOpen] = createSignal(false);
+  const titleId = () => (!narrow() || titleOpen()) ? o.zoom() : null;
+  const hasHead = () => !!(titleId() || o.filter());
   const top = () => PAD + (hasHead() ? head() : 0);
 
   const range = createMemo(() => {
@@ -548,7 +550,13 @@ export function Outline(props: { o: Outliner }) {
       }
     });
   };
+  createEffect(on([tabs.activeId, o.zoom, narrow], () => setTitleOpen(false)));
   const selectTab = (id: string) => {
+    if (narrow() && id === tabs.activeId() && !tabs.activeTab().sheet && o.zoom()) {
+      if (!titleOpen()) scroller.scrollTop = 0;
+      setTitleOpen(!titleOpen());
+      return;
+    }
     const next = tabs.activate(id, currentTabScroll());
     if (next) applyTab(next);
   };
@@ -699,7 +707,7 @@ export function Outline(props: { o: Outliner }) {
         <MinimalSidebar notebook={notebook} o={o} open={minimalNavOpen} overlay={minimalOverlay} onClose={() => setMinimalNav(false)} navId={navigationId} />
         <div class="desk">
           <div class="main">
-            <TabBar o={o} tabs={tabs} onSelect={selectTab} onNew={openNewTab} onClose={closeTab} />
+            <TabBar o={o} tabs={tabs} titleOpen={titleOpen()} onSelect={selectTab} onNew={openNewTab} onClose={closeTab} />
             <div ref={scroller} class="scroller" classList={{ 'file-drop': fileDrop() }}
               role={emptyEditable() ? 'button' : undefined} tabIndex={emptyEditable() ? 0 : undefined}
               aria-label={emptyEditable() ? 'Новый пункт' : undefined}
@@ -736,7 +744,7 @@ export function Outline(props: { o: Outliner }) {
                 <span ref={indentProbe} class="probe indent-probe" aria-hidden="true" />
                 <Show when={hasHead()}>
                   <div ref={observeHead} class="zoomhead minimal-zoomhead">
-                    <Show when={o.zoom()} keyed>
+                    <Show when={titleId()} keyed>
                       {(id) => <MinimalBranchTitle o={o} id={id} onOpenRefs={setRefPop} notebook={notebook} />}
                     </Show>
                     <Show when={o.filter()}>

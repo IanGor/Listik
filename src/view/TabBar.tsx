@@ -1,3 +1,5 @@
+import { narrow } from './screen';
+import { navigationTitle } from './navigationTitle';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { NotebookIcon } from './WeeklyNotebook';
 import { plainText } from '../model/format';
@@ -8,6 +10,7 @@ import type { TabEntry, TabsStore } from './tabs';
 export interface TabBarProps {
   o: Outliner;
   tabs: TabsStore;
+  titleOpen: boolean;
   onSelect: (id: string) => void;
   onNew: () => void;
   onClose: (id: string) => void;
@@ -66,8 +69,8 @@ export function TabBar(props: TabBarProps) {
     if (!props.o.doc.has(tab.zoom) || !props.o.doc.inOutline(tab.zoom)) {
       return { title: 'Главная', isHome: true };
     }
-    const text = plainText(props.o.doc.get(tab.zoom).text).trim();
-    return { title: text || 'Без названия', isHome: false };
+    const text = plainText(props.o.doc.get(tab.zoom).text, true).trim();
+    return { title: navigationTitle(props.o.doc, tab.zoom, text) || 'Без названия', isHome: false };
   };
 
   const single = () => props.tabs.tabs().length <= 1;
@@ -99,6 +102,7 @@ export function TabBar(props: TabBarProps) {
                 const entry = tab();
                 return entry ? labelOf(entry) : { title: '', isHome: false };
               };
+              const expandable = () => narrow() && active() && !info().isHome && !tab()?.sheet;
               const filterText = () => tab()?.query.trim() ?? '';
               return (
                 <div
@@ -118,6 +122,8 @@ export function TabBar(props: TabBarProps) {
                     type="button"
                     role="tab"
                     aria-selected={active()}
+                    aria-expanded={expandable() ? props.titleOpen : undefined}
+                    aria-description={expandable() ? 'Нажмите для показа или скрытия заголовка и действий ветки' : undefined}
                     class="minimal-tab-main"
                     title={filterText() ? `${info().title} · ${filterText()}` : info().title}
                     onMouseDown={(e) => e.preventDefault()}
@@ -144,6 +150,11 @@ export function TabBar(props: TabBarProps) {
                       </svg>
                     </Show>
                     <span class="minimal-tab-title">{info().title}</span>
+                    <Show when={expandable()}>
+                      <svg class="tab-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path d="m2 4 4 4 4-4" />
+                      </svg>
+                    </Show>
                     <Show when={filterText()}>
                       {(q) => (
                         <span

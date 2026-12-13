@@ -67,11 +67,11 @@ test('inline formatting and internal links work in a stored outline', async ({ p
   await page.emulateMedia({ colorScheme: 'light' });
 
   await row.getByText('Цель', { exact: true }).click();
-  await expect(page.locator('.crumb.current')).toHaveText('Цель');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Цель');
   await expect(page.locator('.row')).toHaveText('Содержимое цели');
 
   await page.getByRole('navigation', { name: 'Путь' }).getByRole('button', { name: 'Раздел' }).click();
-  await expect(page.locator('.crumb.current')).toHaveText('Раздел');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Раздел');
   await expect(page.locator('.row').first().locator('.text')).toHaveText('Цель');
   await page.getByRole('button', { name: 'Главная', exact: true }).click();
   await expect(row.getByText('курсив', { exact: true })).toBeVisible();
@@ -206,7 +206,7 @@ test('Shift+click selects the subtree interval through text or a bullet dot', as
   await dot(0).click({ modifiers: ['Shift'] });
   await expect(selected).toHaveText(['Before', parent, 'Child', 'Grandchild']);
   await dot(1).click();
-  await expect(page.locator('.crumb.current')).toHaveText(parent);
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText(parent);
   await expect(selected).toHaveCount(0);
 });
 
@@ -309,7 +309,7 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   await expect(titles).toHaveText(['Купить', 'Пойти купить хлеб', 'Закупки']);
   await dialog.locator('.omnibox-item', { hasText: 'Купить' }).first().click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('.crumb.current')).toHaveText('Купить');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Купить');
   await expect(rows).toHaveText(['Молоко']);
 
   // 3. Scope into another node via Tab / scope button and filter inside it.
@@ -322,12 +322,13 @@ test('clicking a tag filters to matched nodes with their children, and omnibox j
   await input.fill('#финтех');
   await input.press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(page.locator('.crumb.current')).toHaveText('Работа');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Работа');
   await expect(rows).toHaveText(['Стартап #финтех', 'Питч-дек', 'Метрики']);
   await expect(filter).toContainText('#финтех');
   await expectFilterEdges(page.locator('.minimal-branch-head'));
   await expectFilterEdges(outlineColumn);
   await page.setViewportSize({ width: 412, height: 915 });
+  await page.getByRole('tab', { selected: true }).click();
   await expectFilterEdges(page.locator('.minimal-branch-head'));
   await expectFilterEdges(outlineColumn);
 
@@ -747,7 +748,7 @@ test('an unresolved link edits its source and leaves Inbox alone', async ({ page
 
   const inbox = page.locator('.row').filter({ hasText: '📥 Inbox' });
   await inbox.getByRole('button', { name: 'Открыть пункт' }).click();
-  await expect(page.locator('.crumb.current')).toHaveText('📥 Inbox');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('📥 Inbox');
   await expect(page.locator('.row')).toHaveCount(0);
 });
 
@@ -762,7 +763,7 @@ test('an existing mirror opens its children and edits the shared text', async ({
   const home = page.getByRole('button', { name: 'Главная', exact: true });
   await expect(copies).toHaveCount(2);
   await copies.last().getByRole('button', { name: 'Открыть пункт' }).click();
-  await expect(page.locator('.crumb.current')).toHaveText('Общий текст');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Общий текст');
   await expect(rows.locator('.text')).toHaveText('Дочерний пункт');
 
   await home.click();
@@ -851,7 +852,7 @@ test('returning to a branch preserves mixed folding at every depth', async ({ pa
   await enter('Другая ветка');
   await page.keyboard.press('Alt+[');
   await page.keyboard.press('Alt+[');
-  await expect(page.locator('.crumb.current')).toHaveText('Проект');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Проект');
   await expect.poll(texts).toEqual(folded);
   await page.reload();
   await expect.poll(texts).toEqual(folded);
@@ -876,7 +877,7 @@ test('reload restores the open branch and its scroll position', async ({ page })
   });
 
   await page.getByRole('button', { name: 'Открыть пункт' }).click();
-  await expect(page.locator('.crumb.current')).toHaveText('Длинная ветка');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Длинная ветка');
   const scroller = page.locator('.scroller');
   await expect(scroller).toBeVisible();
   await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1200);
@@ -889,7 +890,7 @@ test('reload restores the open branch and its scroll position', async ({ page })
   const offset = await scrollTop();
 
   await page.reload();
-  await expect(page.locator('.crumb.current')).toHaveText('Длинная ветка');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Длинная ветка');
   await expect.poll(async () => Math.abs(await scrollTop() - offset)).toBeLessThanOrEqual(2);
 });
 
@@ -1448,4 +1449,44 @@ test('typing long text and adding bullets keeps the active line within the top t
     const m = await caretOffsetFromBottom();
     return m.marginBelow >= m.height / 3 - 4;
   }).toBe(true);
+});
+
+test.describe('mobile branch navigation', () => {
+  test.use({ hasTouch: true, viewport: { width: 384, height: 800 } });
+  test('the attached day tab reveals the full title and actions on demand', async ({ page }) => {
+    const day = '@d13 @m12 @y26 @воскресенье Дома';
+    await openStoredOutline(page, 'mobile-day-title', {
+      lines: ['Calendar', '  @y26', '    @m12', '      @w50', '        ' + day, '          #daynote'],
+    });
+    for (const name of ['Calendar', '@y26', '@m12', '@w50', day]) {
+      await page.locator('.row').filter({ hasText: name }).locator('.bullet').first().tap();
+    }
+    const tab = page.getByRole('tab', { selected: true });
+    const title = page.locator('h1.minimal-branch-title');
+    await expect(tab).toHaveText('13.12.2026 · Дома');
+    await expect(page.locator('.crumbs')).not.toContainText('Дома');
+    await expect(title).toBeHidden();
+    const active = page.locator('.minimal-tab-item.active');
+    const box = (await active.boundingBox())!;
+    const label = (await tab.locator('.minimal-tab-title').boundingBox())!;
+    const content = (await page.locator('.scroller').boundingBox())!;
+    expect(box.y + box.height).toBeCloseTo(content.y, 0);
+    expect(label.x - box.x).toBeGreaterThanOrEqual(12);
+    expect(label.y - box.y).toBeGreaterThanOrEqual(6);
+    await tab.tap();
+    await expect(title).toHaveText(day);
+    await expect(title.locator('[data-tag]')).toHaveCount(4);
+    await expect(page.locator('.minimal-branch-star')).toBeVisible();
+    const titleBox = (await title.boundingBox())!;
+    await title.tap({ position: { x: titleBox.width - 6, y: titleBox.height - 10 } });
+    const editor = page.getByRole('textbox', { name: 'Заголовок ветки' });
+    await editor.fill(day.replace('Дома', 'Офис'));
+    await editor.press('Enter');
+    await expect(tab).toHaveText('13.12.2026 · Офис');
+    await tab.tap();
+    await expect(title).toBeHidden();
+    await page.locator('.crumbs .crumb').last().tap();
+    await expect(tab).toHaveText('@w50');
+    await expect(title).toBeHidden();
+  });
 });

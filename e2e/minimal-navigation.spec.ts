@@ -28,7 +28,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     const titleEditor = page.getByRole('textbox', { name: 'Заголовок ветки' });
     await titleEditor.fill('==g:Том первый==');
     await titleEditor.press('Enter');
-    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Том первый');
     await page.keyboard.press('Control+k');
     await expect(page.locator('.omnibox-chip-label')).toHaveText('Том первый');
     await page.keyboard.press('Escape');
@@ -57,6 +57,8 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await page.locator('.row', { hasText: '#салон' }).first().locator('.bullet').click();
     await titleStar.click();
     await expect(favs.locator('.minimal-fav-item')).toHaveCount(3);
+    const heights = await favs.locator('.minimal-fav-link').evaluateAll(links => links.map(link => link.clientHeight));
+    expect(heights).toEqual([52, 52, 52]);
     await expect(favs.locator('.minimal-fav-item').nth(2).locator('.minimal-fav-path')).toHaveText('Часть первая › Том первый');
     await expect(favs.locator('.minimal-fav-item').nth(2).locator('.minimal-fav-link')).not.toHaveAttribute('title');
     await favs.locator('.minimal-fav-item').nth(2).locator('[data-action="minimal.fav.remove"]').click();
@@ -64,13 +66,13 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
 
     // Clicking "Том первый" in favorites navigates back to it.
     await favs.locator('.minimal-fav-item').first().locator('.minimal-fav-link').click();
-    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Том первый');
     await expect(favs.locator('.minimal-fav-item').first()).toHaveClass(/active/);
 
     // Clicking star button on "Часть первая" in sidebar removes it without navigating away.
     await favs.locator('.minimal-fav-item', { hasText: 'Часть первая' }).locator('[data-action="minimal.fav.remove"]').click();
     await expect(favs.locator('.minimal-fav-item')).toHaveCount(1);
-    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Том первый');
 
     // Unstarring from branch heading clears the last favorite and restores the empty hint.
     await titleStar.click();
@@ -166,6 +168,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
 
     // Star "Том первый" and return to root so we can navigate via favorites in overlay drawer.
     await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click();
+    await page.getByRole('tab', { selected: true }).click();
     await page.locator('[data-action="minimal.branch.favorite"]').click();
     await page.locator('[data-action="ZoomHeader.1"]').click();
 
@@ -181,7 +184,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await navToggle.click();
     await expect(nav).toBeVisible();
     await nav.locator('.minimal-fav-link', { hasText: 'Том первый' }).click();
-    await expect(page.locator('.crumb.current')).toHaveText('Том первый');
+    await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Том первый');
     await expect(nav).toBeHidden();
   });
 
@@ -230,7 +233,7 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
     await expect(day15).not.toHaveClass(/has-entries/);
     // Calendar nodes show raw names as written (e.g. @y26, @d15 ...) in crumbs.
     await expect(page.locator('.crumbbar .crumb', { hasText: /^@y\d{2}$/ })).toHaveCount(1);
-    await expect(page.locator('.crumb.current')).toContainText('@d15');
+    await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toContainText('@d15');
 
     // Typing an entry inside the day lights up the entries dot in the calendar.
     await page.locator('.row .text').first().click();
@@ -623,7 +626,7 @@ test('weekly notebook follows its week through rename, trash and restore', async
   await quick.click();
   await expect(notebook.locator('.notebook-title')).toHaveText('Переименованная неделя');
 
-  await page.locator('.crumbs .crumb').nth(-2).click();
+  await page.locator('.crumbs .crumb').last().click();
   await expect(notebook).toHaveCount(0);
   const week = page.locator('.row .text', { hasText: 'Переименованная неделя' });
   await week.click();

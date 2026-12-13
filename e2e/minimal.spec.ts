@@ -16,7 +16,7 @@ test('default view, empty branch, keyboard and menu items', async ({ page }) => 
   await rows.first().locator('.text').click();
   await editor.fill('Ветка');
   await rows.first().locator('.bullet').click();
-  await expect(page.locator('.crumb.current')).toHaveText('Ветка');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Ветка');
   await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка');
   await expect(rows).toHaveCount(0);
   const addBtn = page.getByRole('button', { name: 'Добавить пункт' });
@@ -32,14 +32,14 @@ test('default view, empty branch, keyboard and menu items', async ({ page }) => 
   await editor.press('Backspace');
   await expect(rows).toHaveCount(1);
 
-  // Clicking the parent heading edits it in place and syncs crumbs.
+  // Clicking the parent heading edits it in place and syncs the selected tab.
   await page.locator('.minimal-branch-title').click();
   const titleEdit = page.getByRole('textbox', { name: 'Заголовок ветки' });
   await expect(titleEdit).toBeFocused();
   await titleEdit.fill('Ветка');
   await titleEdit.press('Enter');
   await expect(page.locator('.minimal-branch-title')).toHaveText('Ветка');
-  await expect(page.locator('.crumb.current')).toHaveText('Ветка');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Ветка');
   await page.keyboard.press('Control+k');
   await expect(page.locator('.goto-input')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Поиск и переход' })).toBeVisible();
@@ -55,7 +55,7 @@ test('default view, empty branch, keyboard and menu items', async ({ page }) => 
   await page.keyboard.press('Escape');
   await page.reload();
   await expect(page.locator('.navigation-sidebar')).toHaveCount(0);
-  await expect(page.locator('.crumb.current')).toHaveText('Ветка');
+  await expect(page.locator('.minimal-tab-item.active .minimal-tab-title')).toHaveText('Ветка');
   await expect(rows.first()).toContainText('Первый пункт');
   await home.click();
   await expect(rows.first()).toContainText('Ветка');
@@ -72,7 +72,7 @@ test('minimal header keeps Home and breadcrumbs left and the menu right', async 
   await open.click();
   const breadcrumbs = page.getByRole('navigation', { name: 'Путь' });
   const path = breadcrumbs.getByRole('button');
-  await expect(path).toHaveCount(3);
+  await expect(path).toHaveCount(2);
   const navToggle = page.getByRole('button', { name: /боковую панель/i });
   const trigger = page.getByRole('button', { name: menu });
 
@@ -228,7 +228,7 @@ test('iPad fullscreen restores the leading button while windows keep the control
   }
 });
 
-test('the current crumb uses the space available beside Home', async ({ page }) => {
+test('mobile branch title appears once and expands from the selected tab', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?db=minimal-current-crumb&empty');
   const row = page.locator('.row').first();
@@ -238,11 +238,14 @@ test('the current crumb uses the space available beside Home', async ({ page }) 
   await row.getByRole('button', { name: 'Открыть пункт' }).click();
 
   const nav = page.getByRole('navigation', { name: 'Путь' });
-  const crumb = page.locator('.crumb[aria-current="page"]');
-  await expect(crumb).toHaveText(title);
-  await expect.poll(() => crumb.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-  const [navBox, crumbBox] = await Promise.all([nav.boundingBox(), crumb.boundingBox()]);
-  expect(crumbBox!.width).toBeGreaterThan(navBox!.width * 0.5);
+  await expect(nav.getByRole('button')).toHaveCount(1);
+  const tab = page.getByRole('tab', { selected: true });
+  await expect(tab).toHaveText(title);
+  await expect(page.locator('.minimal-branch-title')).toBeHidden();
+  await tab.press('Enter');
+  await expect(page.locator('.minimal-branch-title')).toHaveText(title);
+  await tab.press('Space');
+  await expect(page.locator('.minimal-branch-title')).toBeHidden();
   await page.getByRole('button', { name: 'Главная', exact: true }).click();
   await expect(row).toContainText(title);
 });
