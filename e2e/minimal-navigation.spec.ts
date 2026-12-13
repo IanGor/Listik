@@ -203,6 +203,11 @@ test.describe('minimal sidebar (calendar + favorites) and editor level toggle', 
       await page.emulateMedia({ colorScheme });
       await cal.screenshot({ path: `test-results/calendar-short-${colorScheme}.png` });
     }
+    for (let i = 0; i < 3; i++) await cal.getByRole('button', { name: 'Предыдущий месяц' }).click();
+    await expect(title).toHaveText('Сентябрь’26');
+    expect(await fits()).toBe(true);
+    const head = cal.locator('.minimal-cal-head');
+    expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   test('sidebar calendar creates structure on demand, tracks active day/week, marks days with entries, and collapses', async ({ page }) => {

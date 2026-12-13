@@ -4541,7 +4541,7 @@ body.is-dragging * {
 
 .minimal-outline .minimal-cal {
   flex: none;
-  padding: 14px 14px 14px;
+  padding: 14px;
   border-bottom: 1px solid var(--hairline);
   color: var(--text);
 }
@@ -4552,6 +4552,8 @@ body.is-dragging * {
 
 .minimal-outline .minimal-cal-head {
   display: flex;
+  flex-wrap: wrap;
+  margin-inline: -7px;
   align-items: center;
   gap: 4px;
   min-height: 30px;
@@ -4561,10 +4563,10 @@ body.is-dragging * {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
+  flex: 1 0 max-content;
   min-width: 0;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 0 0 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -4594,13 +4596,14 @@ body.is-dragging * {
 .minimal-outline .minimal-cal-actions {
   display: inline-flex;
   align-items: center;
+  margin-left: auto;
   gap: 2px;
   flex: none;
 }
 
 .minimal-outline .minimal-cal-today {
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: 6px;
   background: var(--key-face);
