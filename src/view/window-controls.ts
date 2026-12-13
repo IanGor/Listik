@@ -24,14 +24,30 @@ export function watchWindowControls(): () => void {
   const root = document.documentElement;
   const fullMode = matchMedia('(display-mode: fullscreen)');
   let view: Size = { w: innerWidth, h: innerHeight };
+  // Remember the largest display/viewport bounds seen in this session: in iPadOS
+  // windowed mode WebKit can report `screen` equal to the resized window itself.
+  let maxLong = Math.max(screen.width, screen.height, view.w, view.h);
+  let maxShort = Math.min(
+    Math.max(screen.width, screen.height) === screen.width ? screen.height : screen.width,
+    maxLong,
+  );
+  let raf = 0;
   const update = () => {
+    const w = innerWidth || root.clientWidth;
+    const h = innerHeight || root.clientHeight;
     const active = document.activeElement;
     const editing = active instanceof HTMLElement && (active.isContentEditable || active.matches('input, textarea'));
-    if (!(editing && innerWidth === view.w && innerHeight < view.h)) view = { w: innerWidth, h: innerHeight };
+    if (!(editing && w === view.w && h < view.h)) view = { w, h };
     // screen does not always rotate with the viewport on iPadOS.
-    const long = Math.max(screen.width, screen.height);
-    const short = Math.min(screen.width, screen.height);
-    const display = view.w >= view.h ? { w: long, h: short } : { w: short, h: long };
+    const sLong = Math.max(screen.width, screen.height);
+    const sShort = Math.min(screen.width, screen.height);
+    const vLong = Math.max(view.w, view.h);
+    const vShort = Math.min(view.w, view.h);
+    if (sLong > maxLong) maxLong = sLong;
+    if (sShort > maxShort) maxShort = sShort;
+    if (vLong > maxLong) maxLong = vLong;
+    if (vShort > maxShort) maxShort = vShort;
+    const display = view.w >= view.h ? { w: maxLong, h: maxShort } : { w: maxShort, h: maxLong };
     const fullscreen = !!document.fullscreenElement ||
       !!(document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
       fullMode.matches || fillsScreen(view, display);
@@ -39,20 +55,36 @@ export function watchWindowControls(): () => void {
     root.style.setProperty('--controls-left', `${inset}px`);
     root.style.setProperty('--controls-top', `${inset ? CONTROLS_TOP : 0}px`);
   };
+  const schedule = () => {
+    update();
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      update();
+    });
+  };
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+  ro?.observe(root);
   update();
-  addEventListener('resize', update);
-  addEventListener('orientationchange', update);
-  visualViewport?.addEventListener('resize', update);
-  document.addEventListener('fullscreenchange', update);
-  document.addEventListener('webkitfullscreenchange', update);
-  fullMode.addEventListener('change', update);
+  addEventListener('resize', schedule);
+  addEventListener('orientationchange', schedule);
+  addEventListener('pageshow', schedule);
+  visualViewport?.addEventListener('resize', schedule);
+  document.addEventListener('fullscreenchange', schedule);
+  document.addEventListener('webkitfullscreenchange', schedule);
+  document.addEventListener('visibilitychange', schedule);
+  fullMode.addEventListener('change', schedule);
   return () => {
-    removeEventListener('resize', update);
-    removeEventListener('orientationchange', update);
-    visualViewport?.removeEventListener('resize', update);
-    document.removeEventListener('fullscreenchange', update);
-    document.removeEventListener('webkitfullscreenchange', update);
-    fullMode.removeEventListener('change', update);
+    if (raf) cancelAnimationFrame(raf);
+    ro?.disconnect();
+    removeEventListener('resize', schedule);
+    removeEventListener('orientationchange', schedule);
+    removeEventListener('pageshow', schedule);
+    visualViewport?.removeEventListener('resize', schedule);
+    document.removeEventListener('fullscreenchange', schedule);
+    document.removeEventListener('webkitfullscreenchange', schedule);
+    document.removeEventListener('visibilitychange', schedule);
+    fullMode.removeEventListener('change', schedule);
     root.style.removeProperty('--controls-left');
     root.style.removeProperty('--controls-top');
   };

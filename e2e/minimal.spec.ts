@@ -159,8 +159,8 @@ test('iPad fullscreen restores the leading button while windows keep the control
     Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
     Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
     Object.defineProperty(navigator, 'standalone', { value: true });
-    Object.defineProperty(screen, 'width', { value: 1376 });
-    Object.defineProperty(screen, 'height', { value: 1032 });
+    Object.defineProperty(screen, 'width', { configurable: true, value: 1376 });
+    Object.defineProperty(screen, 'height', { configurable: true, value: 1032 });
   });
   await page.goto('/?demo');
   const navToggle = page.getByRole('button', { name: /боковую панель/i });
@@ -173,6 +173,17 @@ test('iPad fullscreen restores the leading button while windows keep the control
   await page.setViewportSize({ width: 600, height: 800 });
   await expect.poll(async () => (await home.boundingBox())?.x).toBeCloseTo(fullScreen.x + 76, 0);
   expect((await navToggle.boundingBox())!.x).toBe(fullScreenToggle.x + 76);
+  // Even when iPadOS reports screen dimensions equal to the resized window, the controls inset stays active.
+  await page.evaluate(() => {
+    Object.defineProperty(screen, 'width', { configurable: true, value: 600 });
+    Object.defineProperty(screen, 'height', { configurable: true, value: 800 });
+    window.dispatchEvent(new Event('resize'));
+  });
+  await expect.poll(async () => (await navToggle.boundingBox())?.x).toBe(fullScreenToggle.x + 76);
+  await page.evaluate(() => {
+    Object.defineProperty(screen, 'width', { configurable: true, value: 1376 });
+    Object.defineProperty(screen, 'height', { configurable: true, value: 1032 });
+  });
   const windowed = (await home.boundingBox())!;
   expect(windowed.y + windowed.height).toBeLessThanOrEqual(52);
   const menuBox = (await trigger.boundingBox())!;

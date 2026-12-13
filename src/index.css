@@ -3791,24 +3791,47 @@ body.is-dragging * {
 :root {
   --topbar-color: #edeeeb;
   --panel: light-dark(#f0f1ee, #252829);
-  --rail: light-dark(#e6e8e4, #222526);
-  --seam: light-dark(#d5d7d2, #383c3d);
-  --slot: light-dark(#dfe2dc, #383d3e);
-  --key-face: linear-gradient(light-dark(#fff, #4b5051), light-dark(#f8f8f6, #393d3f));
+  --rail: light-dark(#e6e8e4, #202324);
+  --seam: light-dark(#d5d7d2, #323637);
+  --slot: light-dark(#dfe2dc, #1c1f20);
+  --key-face: linear-gradient(#fff, #f8f8f6);
   --key-shadow: inset 0 1px #ffffff22, 0 1px 2px #10151026, 0 2px 5px -2px #10151020;
-  --well: inset 0 1px 2px #12171133, 0 1px light-dark(#fffd, #ffffff0f);
+  --key-active-face: #343735;
+  --key-active-hover: #2b2e2c;
+  --key-active-fg: #fafbf9;
+  --cal-active-bg: light-dark(#343735, #474c4e);
+  --cal-active-fg: light-dark(#fafbf9, #f3f5f3);
+  --well: inset 0 1px 2px #12171133, 0 1px #fffd;
   --accent: #ff7028;
 }
-:root[data-theme="dark"] { --topbar-color: #2b2e2f; }
+:root[data-theme="dark"] {
+  --topbar-color: #2b2e2f;
+  --key-face: #383c3e;
+  --key-shadow: inset 0 1px #ffffff0b, 0 1px 2px #00000059, 0 2px 4px -2px #00000040;
+  --key-active-face: #43484a;
+  --key-active-hover: #4c5254;
+  --key-active-fg: #f3f5f3;
+  --well: inset 0 1px 3px #00000066, 0 1px #ffffff0a;
+}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --topbar-color: #2b2e2f; }
+  :root:not([data-theme]) {
+    --topbar-color: #2b2e2f;
+    --key-face: #383c3e;
+    --key-shadow: inset 0 1px #ffffff0b, 0 1px 2px #00000059, 0 2px 4px -2px #00000040;
+    --key-active-face: #43484a;
+    --key-active-hover: #4c5254;
+    --key-active-fg: #f3f5f3;
+    --well: inset 0 1px 3px #00000066, 0 1px #ffffff0a;
+  }
 }
 @media (forced-colors: none) {
   :root {
     --canvas: light-dark(#fafbf9, #1b1d1e);
     --surface: light-dark(#e3e5e1, #35393a);
     --surface-2: light-dark(#d7dad4, #404445);
-    --popover: light-dark(#fafbf9, #303435);
+    --popover: light-dark(#fafbf9, #2b2e30);
+    --material-border: light-dark(rgb(32 34 32 / .10), rgb(227 229 227 / .10));
+    --hairline: light-dark(rgb(32 34 32 / .09), rgb(227 229 227 / .08));
     --guide: light-dark(#dedfda, #3b403f);
     --sketch-margin: light-dark(#f3f5f1, #212425);
     --text: light-dark(#202220, #e3e5e3);
@@ -3937,14 +3960,14 @@ body.is-dragging * {
 }
 
 .minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"] {
-  color: white;
-  background: linear-gradient(#424644, #282b2a);
+  color: var(--key-active-fg);
+  background: var(--key-active-face);
   box-shadow: var(--key-shadow);
   border-radius: 9px;
 }
 .minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"]:hover:not(:disabled) {
-  background: #353937;
-  color: white;
+  background: var(--key-active-hover);
+  color: var(--key-active-fg);
 }
 .minimal-outline .crumbbar .minimal-tab-add {
   width: 36px;
@@ -4514,7 +4537,7 @@ body.is-dragging * {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--primary);
+  color: var(--muted);
   cursor: pointer;
   opacity: 0.78;
   transition: opacity 120ms ease, background-color 120ms ease;
@@ -4522,6 +4545,7 @@ body.is-dragging * {
 
 :where(:root.mouse) .minimal-outline .minimal-fav-star:hover:not(:disabled) {
   opacity: 1;
+  color: var(--text);
   background: var(--surface-2);
 }
 
@@ -4699,23 +4723,28 @@ body.is-dragging * {
   font-weight: 700;
 }
 .minimal-outline .minimal-cal-day.is-today.is-active {
-  box-shadow: inset 0 0 0 2px var(--text);
+  box-shadow: none;
   background: var(--accent);
   color: #281907;
 }
 
 .minimal-outline .minimal-cal-day.is-active,
 .minimal-outline .minimal-cal-week.is-active {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--cal-active-bg);
+  color: var(--cal-active-fg);
   font-weight: 600;
   opacity: 1;
   box-shadow: none;
 }
 
 :where(:root.mouse) .minimal-outline :is(.minimal-cal-day, .minimal-cal-week).is-active:hover {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--cal-active-bg);
+  color: var(--cal-active-fg);
+}
+
+:where(:root.mouse) .minimal-outline .minimal-cal-day.is-today.is-active:hover {
+  background: var(--accent);
+  color: #281907;
 }
 
 .minimal-outline .minimal-cal-day.has-entries::after,
@@ -4727,13 +4756,17 @@ body.is-dragging * {
   width: 3.5px;
   height: 3.5px;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--muted);
   transform: translateX(-50%);
 }
 
 .minimal-outline .minimal-cal-day.is-active.has-entries::after,
 .minimal-outline .minimal-cal-week.is-active.has-sheet::after {
-  background: var(--on-primary);
+  background: var(--cal-active-fg);
+}
+
+.minimal-outline .minimal-cal-day.is-today.has-entries::after {
+  background: #281907;
 }
 
 /* --- Minimal Scoped Search & Jump Omnibox ------------------------------- */
