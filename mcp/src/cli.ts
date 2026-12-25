@@ -135,6 +135,13 @@ async function main(): Promise<void> {
           process.stdout.write(`  - ${r.text}  [${r.id}] (${r.childCount} children)\n`);
         }
       }
+      if (status.favorites.length) {
+        process.stdout.write('Favorites:\n');
+        for (const f of status.favorites) {
+          const path = f.path.length ? `  (${f.path.join(' / ')})` : '';
+          process.stdout.write(`  - ★ ${f.text}  [${f.id}]${path} (${f.childCount} children)\n`);
+        }
+      }
       return;
     }
 

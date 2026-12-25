@@ -2,10 +2,12 @@ import {
   addCalendarWeek, addYear, createStructure, fillDay, findInbox, isoWeek, periodAt, periodName, periodText,
   type DayDate, type Period,
 } from '../../src/model/calendar';
+import { calendarAnchors, calendarProximity } from '../../src/model/calendar-proximity';
 import { clock } from '../../src/model/clock';
 import { deletionPlan, placeTrees, setDone, trashNode, type Ctx } from '../../src/model/commands';
 import { TRASH, type Doc } from '../../src/model/doc';
 import { plainText } from '../../src/model/format';
+import { compareOrder } from '../../src/model/links';
 import { parseIndented, type Tree } from '../../src/model/outline-text';
 import type { VisibleRows } from '../../src/model/rows';
 import { isEmptyQuery, normalize, parseQuery, type Clause, type Kind } from '../../src/model/search';
@@ -25,6 +27,7 @@ export interface NodeSummary {
   isMirror: boolean;
   childCount: number;
   updated: number;
+  fuzzy?: true;
 }
 
 export interface TreeNode {
@@ -113,19 +116,95 @@ function isKindMatch(c: OutlineNode, kind: Kind): boolean {
   return kind === 'task' ? c.todo : kind === 'done' ? c.done : c.todo && !c.done;
 }
 
-function matchesClause(c: OutlineNode, clause: Clause): boolean {
-  const full = content(c);
-  const norm = normalize(full);
-  const tags = parseTags(full);
+function damerauLevenshtein1(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return i + 1 < la && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+const WORD_RE = /[\p{L}\p{N}_-]+/gu;
+
+function matchClauseMode(c: OutlineNode, clause: Clause): 'exact' | 'fuzzy' | null {
+  const plainTitle = plainText(c.text, true).trim();
+  const titleNorm = normalize(plainTitle);
+  const fullText = c.note ? `${plainTitle}\n${c.note}` : plainTitle;
+  const fullNorm = normalize(fullText);
+  const tags = parseTags(content(c));
   const tagSet = new Set(tags);
 
-  for (const t of clause.tags) if (!tagSet.has(t)) return false;
-  for (const t of clause.notTags) if (tagSet.has(t)) return false;
-  for (const term of clause.terms) if (!norm.includes(term)) return false;
-  for (const term of clause.notTerms) if (norm.includes(term)) return false;
-  for (const k of clause.is) if (!isKindMatch(c, k)) return false;
-  for (const k of clause.notIs) if (isKindMatch(c, k)) return false;
-  return true;
+  for (const t of clause.tags) if (!tagSet.has(t)) return null;
+  for (const t of clause.notTags) if (tagSet.has(t)) return null;
+  for (const term of clause.notTerms) if (fullNorm.includes(term)) return null;
+  for (const k of clause.is) if (!isKindMatch(c, k)) return null;
+  for (const k of clause.notIs) if (isKindMatch(c, k)) return null;
+
+  if (clause.terms.every((term) => fullNorm.includes(term))) return 'exact';
+
+  if (clause.terms.length > 0 && clause.terms.every((term) => term.length >= 2)) {
+    const words = titleNorm.match(WORD_RE) ?? [];
+    if (!words.length) return null;
+    const allFuzzyMatch = clause.terms.every((term) =>
+      words.some((word) => word === term || word.includes(term) || (term.length >= 3 && damerauLevenshtein1(word, term))),
+    );
+    if (allFuzzyMatch) return 'fuzzy';
+  }
+
+  return null;
+}
+
+function scoreMatch(
+  doc: Doc,
+  id: NodeId,
+  rawNorm: string,
+  terms: string[],
+  tags: string[],
+  mode: 'exact' | 'fuzzy',
+): number {
+  const c = doc.content(id);
+  const title = plainText(c.text, true).trim();
+  const titleNorm = normalize(title);
+  let score = mode === 'fuzzy' ? 200 : 0;
+
+  if (mode === 'exact') {
+    if (rawNorm) {
+      if (titleNorm === rawNorm) score += 1000;
+      else if (titleNorm.startsWith(rawNorm)) score += 500;
+      else if (titleNorm.includes(rawNorm)) {
+        const idx = titleNorm.indexOf(rawNorm);
+        const wordStart = idx === 0 || /[\s([«"'-]/.test(titleNorm[idx - 1]);
+        score += wordStart ? 320 : 180;
+      }
+    }
+
+    for (const term of terms) {
+      const idx = titleNorm.indexOf(term);
+      if (idx === 0) score += 160;
+      else if (idx > 0) {
+        const wordStart = /[\s([«"'-]/.test(titleNorm[idx - 1]);
+        score += wordStart ? 110 : 60;
+      }
+    }
+  }
+
+  if (tags.length) {
+    const titleTags = parseTags(c.text);
+    for (const tag of tags) {
+      if (titleTags.includes(tag)) score += 220;
+      else if (titleTags.some((t) => t.startsWith(tag))) score += 140;
+    }
+  }
+
+  score += Math.max(0, 60 - Math.min(60, title.length));
+  if (c.favorite) score += 400;
+  return score;
 }
 
 /** Walks all outline nodes (including #secret, excluding TRASH) in pre-order. */
@@ -221,11 +300,22 @@ function renderNodeLine(doc: Doc, id: NodeId, indent: string, hiddenChildren: nu
 
 export function getStatus(doc: Doc, meta: StoreMeta) {
   let totalNodes = 0;
-  let favoritesCount = 0;
+  const favoriteIds: NodeId[] = [];
   walkOutlineAll(doc, doc.root, (id) => {
     totalNodes++;
     const n = doc.get(id);
-    if (n.favorite && !n.mirrorOf) favoritesCount++;
+    if (n.favorite && !n.mirrorOf) favoriteIds.push(id);
+  });
+  favoriteIds.sort((a, b) => compareOrder(doc, a, b));
+  const favorites = favoriteIds.map((id) => {
+    const c = doc.content(id);
+    const host = doc.host(id);
+    return {
+      id,
+      text: c.text,
+      path: nodePath(doc, id),
+      childCount: host ? host.children.length : 0,
+    };
   });
   const roots = doc.get(doc.root).children.map((id) => {
     const c = doc.content(id);
@@ -247,7 +337,8 @@ export function getStatus(doc: Doc, meta: StoreMeta) {
     docId: meta.docId,
     head: meta.head,
     totalNodes,
-    favoritesCount,
+    favoritesCount: favorites.length,
+    favorites,
     trashCount: deletedEntries(doc).length,
     inboxId,
     todayId,
@@ -417,20 +508,68 @@ export function searchNodes(doc: Doc, options: SearchOptions) {
     return { total: 0, offset, limit, hasMore: false, matches: [] as NodeSummary[] };
   }
 
-  const matchedIds: NodeId[] = [];
-  const startId = scopeId;
-  walkOutlineAll(doc, startId, (id) => {
+  const rawNorm = normalize(options.query.trim());
+  const anchors = calendarAnchors(doc, new TagIndex(doc), new Date());
+
+  interface RankedMatch {
+    id: NodeId;
+    mode: 'exact' | 'fuzzy';
+    proximity: number;
+    dayDistance: number;
+    score: number;
+    hasChildren: boolean;
+    pathLen: number;
+    updated: number;
+  }
+
+  const ranked: RankedMatch[] = [];
+  walkOutlineAll(doc, scopeId, (id) => {
     const c = doc.content(id);
     if (todoOnly && !c.todo) return;
     if (!includeDone && c.done) return;
-    if (!isEmptyQuery(parsed) && !parsed.clauses.some((clause) => matchesClause(c, clause))) return;
-    matchedIds.push(id);
+    let mode: 'exact' | 'fuzzy' = 'exact';
+    if (!isEmptyQuery(parsed)) {
+      let best: 'exact' | 'fuzzy' | null = null;
+      for (const clause of parsed.clauses) {
+        const m = matchClauseMode(c, clause);
+        if (m === 'exact') {
+          best = 'exact';
+          break;
+        }
+        if (m === 'fuzzy') best = 'fuzzy';
+      }
+      if (!best) return;
+      mode = best;
+    }
+    const { proximity, dayDistance } = calendarProximity(doc, id, anchors);
+    const path = nodePath(doc, id);
+    const hasChildren = (doc.host(id)?.children.length ?? 0) > 0;
+    ranked.push({
+      id,
+      mode,
+      proximity,
+      dayDistance,
+      score: scoreMatch(doc, id, rawNorm, parsed.terms, parsed.tags, mode),
+      hasChildren,
+      pathLen: path.length,
+      updated: c.updated,
+    });
   });
 
-  matchedIds.sort((a, b) => doc.content(b).updated - doc.content(a).updated);
+  ranked.sort((a, b) =>
+    b.proximity - a.proximity ||
+    a.dayDistance - b.dayDistance ||
+    b.score - a.score ||
+    Number(b.hasChildren) - Number(a.hasChildren) ||
+    a.pathLen - b.pathLen ||
+    b.updated - a.updated,
+  );
 
-  const total = matchedIds.length;
-  const slice = matchedIds.slice(offset, offset + limit).map((id) => summarize(doc, id));
+  const total = ranked.length;
+  const slice = ranked.slice(offset, offset + limit).map((r) => ({
+    ...summarize(doc, r.id),
+    ...(r.mode === 'fuzzy' ? { fuzzy: true as const } : {}),
+  }));
   return {
     total,
     offset,

@@ -157,4 +157,53 @@ describe('ListikStore and operations', () => {
     expect(fromB.total).toBe(2);
     expect(fromA.matches.map((m) => m.text).sort()).toEqual(fromB.matches.map((m) => m.text).sort());
   });
+
+  it('returns favorites in status and ranks calendar-near and fuzzy matches ahead of old notes', async () => {
+    const config = { server: srv.url, docId: srv.docId, passphrase: srv.passphrase };
+    const store = new ListikStore(config, { cacheDir: null });
+    await store.connect();
+
+    // Add a long non-calendar note containing exact "at work"
+    const oldNoteAdd = await store.mutate((doc) =>
+      addNodes(doc, {
+        target: 'inbox',
+        text: 'A very long archival note explaining how things worked at work back in the day without any structure',
+      }),
+    );
+    const oldNoteId = oldNoteAdd.result.inserted[0].id;
+
+    // Add a starred "*at wok*" branch inside today with a child
+    const wokAdd = await store.mutate((doc) =>
+      addNodes(doc, {
+        target: 'today',
+        markdown: '- *at wok*\n  - Finish report',
+      }),
+    );
+    const wokId = wokAdd.result.inserted[0].id;
+    await store.mutate((doc) => updateNode(doc, { nodeId: wokId, favorite: true }));
+
+    // Add a non-calendar match vs today match
+    const nonCal = await store.mutate((doc) =>
+      addNodes(doc, { target: 'inbox', text: 'Alpha beta gamma' }),
+    );
+    const todayMatch = await store.mutate((doc) =>
+      addNodes(doc, { target: 'today', text: 'Alpha beta gamma' }),
+    );
+
+    const status = await store.read((doc, meta) => getStatus(doc, meta));
+    const fav = status.favorites.find((f) => f.id === wokId);
+    expect(fav).toBeTruthy();
+    expect(fav?.text).toBe('*at wok*');
+    expect(fav?.childCount).toBe(1);
+    expect(fav?.path.length).toBeGreaterThan(0);
+
+    const fuzzyRes = await store.read((doc) => searchNodes(doc, { query: 'at work', limit: 5 }));
+    expect(fuzzyRes.matches[0].id).toBe(wokId);
+    expect(fuzzyRes.matches[0].fuzzy).toBe(true);
+    expect(fuzzyRes.matches.some((m) => m.id === oldNoteId)).toBe(true);
+
+    const proxRes = await store.read((doc) => searchNodes(doc, { query: 'Alpha beta gamma', limit: 5 }));
+    expect(proxRes.matches[0].id).toBe(todayMatch.result.inserted[0].id);
+    expect(proxRes.matches[1].id).toBe(nonCal.result.inserted[0].id);
+  });
 });
