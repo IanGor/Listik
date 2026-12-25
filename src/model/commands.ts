@@ -136,6 +136,8 @@ function remove(doc: Doc, id: NodeId): void {
   }
 }
 
+export { remove as trashNode };
+
 /**
  * All copies of a bullet are alike (model/mirrors.ts), but one of them, the
  * origin, holds the text, note, task state, sketch and children. Before the subtree
