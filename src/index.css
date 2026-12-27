@@ -3970,7 +3970,7 @@ body.is-dragging * {
   color: var(--key-active-fg);
 }
 @media (max-width: 520px) {
-  .minimal-outline .crumbbar .minimal-tab-add { display: none; }
+  .minimal-outline .crumbbar button.minimal-tab-add { display: none; }
 }
 @media (min-width: 521px) {
   .minimal-outline .minimal-tab-scroll-wrap .minimal-tab-add-wrap { display: none; }

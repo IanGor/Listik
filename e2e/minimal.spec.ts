@@ -519,6 +519,7 @@ test('calendar Today and New Tab buttons are flat and match header actions', asy
   await expect(page.getByRole('tab')).toHaveCount(2);
 
   await page.setViewportSize({ width: 420, height: 800 });
+  await expect(headerNewTab).toBeHidden();
   const tabbarNewTab = page.locator('.minimal-tab-add-wrap .minimal-tab-add');
   await expect(tabbarNewTab).toBeVisible();
   await expect(tabbarNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
