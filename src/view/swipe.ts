@@ -31,11 +31,12 @@ const SETTLE = 150;
 /** A swipe's own tap (compatibility mouse events) is not a click on what is under it. */
 const SWALLOW = 400;
 
-// The icons: a rounded square checkbox, and a checkbox crossed out.
+// The icons: a rounded square checkbox, a checkbox crossed out, and a trash can.
 const MINIMAL_CHECK = ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8.5 12.2l2.3 2.3 4.7-5'];
 const MINIMAL_UNCHECK = ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8.5 12h7'];
+const MINIMAL_TRASH = ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6'];
 
-/** Lets the row be swiped right on touch to toggle its task checkbox; returns the cleanup function. */
+/** Lets the row be swiped right to toggle its task checkbox or left to move it to Trash; returns the cleanup function. */
 export function swipe(o: Outliner, row: HTMLElement, key: RowKey): () => void {
   const down = (e: PointerEvent) => {
     if (e.pointerType !== 'touch' || !e.isPrimary || o.readOnly || o.dragged().size) return;
@@ -69,7 +70,6 @@ export function swipe(o: Outliner, row: HTMLElement, key: RowKey): () => void {
         if (o.dragged().size) return stop();
         if (Math.hypot(mx, my) < SLOP) return;
         if (ev.timeStamp - t0 > HOLD || Math.abs(mx) < SIDEWAYS * Math.abs(my)) return stop();
-        if (mx < 0) return stop();
         swiping = true;
         width = row.clientWidth;
         row.setPointerCapture(pointer);
@@ -77,7 +77,7 @@ export function swipe(o: Outliner, row: HTMLElement, key: RowKey): () => void {
       }
       if (ev.timeStamp > last.t) speed = (ev.clientX - last.x) / (ev.timeStamp - last.t);
       last = { x: ev.clientX, t: ev.timeStamp };
-      dx = Math.max(0, Math.min(width, mx));
+      dx = Math.max(-width, Math.min(width, mx));
       show();
     };
 
@@ -88,11 +88,17 @@ export function swipe(o: Outliner, row: HTMLElement, key: RowKey): () => void {
         row.style.setProperty('--swipe', '0px');
         return;
       }
-      if (back?.dataset.side !== 'right') {
+      const side: 'left' | 'right' = dx > 0 ? 'right' : 'left';
+      if (back?.dataset.side !== side) {
         back?.remove();
         armed = false;
-        const isTodo = o.contentOf(key).todo;
-        back = backing('right', isTodo ? 'Убрать задачу' : 'Задача', isTodo ? MINIMAL_UNCHECK : MINIMAL_CHECK);
+        if (side === 'right') {
+          const isTodo = o.contentOf(key).todo;
+          back = backing('right', isTodo ? 'Убрать задачу' : 'Задача', isTodo ? MINIMAL_UNCHECK : MINIMAL_CHECK);
+        } else {
+          back = backing('left', 'Удалить', MINIMAL_TRASH);
+          back.classList.add('destructive');
+        }
         row.append(back);
       }
       row.style.setProperty('--swipe', `${dx}px`);
@@ -109,11 +115,22 @@ export function swipe(o: Outliner, row: HTMLElement, key: RowKey): () => void {
       stop();
       if (!swiping) return;
       swallowClicks();
-      // The focus request can be older than the actual caret; keep where the gesture began.
-      if (focus) o.setFocus(focus);
       const flick = Math.abs(dx) >= FLICK * width && Math.abs(speed) >= FLICK_SPEED && Math.sign(speed) === Math.sign(dx);
-      if (dx > 0 && (armed || flick)) o.swipeCheck(key, false);
-      settle(0, clear);
+      const trigger = armed || flick;
+      if (dx > 0 && trigger) {
+        // The focus request can be older than the actual caret; keep where the gesture began.
+        if (focus) o.setFocus(focus);
+        o.swipeCheck(key, false);
+        settle(0, clear);
+      } else if (dx < 0 && trigger) {
+        settle(-width, () => {
+          clear();
+          o.deleteRows([key], true);
+        });
+      } else {
+        if (focus) o.setFocus(focus);
+        settle(0, clear);
+      }
     };
 
     const cancel = (ev: PointerEvent) => {

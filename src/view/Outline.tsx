@@ -675,7 +675,6 @@ export function Outline(props: { o: Outliner }) {
       <QuickCapture o={o} />
       <header class="minimal-topbar">
         <Crumbs
-          onNewTab={openNewTab}
           o={o}
           scrolled={scrollTop() > 0}
           navOpen={minimalNavOpen()}

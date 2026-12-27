@@ -1702,7 +1702,6 @@ mark,
   position: relative;
   flex: none;
   height: 52px;
-  padding-bottom: env(safe-area-inset-bottom);
   /* Clip, not hidden: a hidden box can still be scrolled, and a tap while a
      set slides in (the sets away stick out by 32px) once left it 24px off. */
   overflow: clip;
@@ -1730,11 +1729,9 @@ mark,
   display: none;
 }
 
-/* A tablet: a compact group in the middle, as iPadOS sets its toolbars,
-   not nine buttons spread across a 1180px screen. */
+/* A tablet: keep full width so all toolbar buttons fit without scrolling when space allows. */
 @media (min-width: 768px) {
   .editbar-set {
-    max-width: 600px;
     margin-inline: auto;
   }
 }
@@ -1994,6 +1991,7 @@ mark,
 .swipe-back.left {
   left: calc(100% + var(--swipe));
   right: 0;
+  justify-content: flex-start;
 }
 
 .swipe-back.right {
@@ -2005,6 +2003,11 @@ mark,
 .swipe-back svg {
   flex: none;
   color: var(--primary);
+}
+
+.swipe-back.destructive,
+.swipe-back.destructive svg {
+  color: var(--danger);
 }
 
 /* Past the threshold: letting go does it. */
@@ -3936,7 +3939,7 @@ body.is-dragging * {
   }
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-nav-history, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button) {
   display: grid;
   place-items: center;
   flex: none;
@@ -3950,30 +3953,18 @@ body.is-dragging * {
   color: var(--muted);
 }
 
-:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
+:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-nav-history, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-nav-history, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
   background: var(--surface-2);
 }
 
 .minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"] {
-  color: var(--key-active-fg);
-  background: var(--key-active-face);
-  box-shadow: var(--key-shadow);
-  border-radius: 9px;
-}
-.minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"]:hover:not(:disabled) {
-  background: var(--key-active-hover);
-  color: var(--key-active-fg);
-}
-@media (max-width: 520px) {
-  .minimal-outline .crumbbar button.minimal-tab-add { display: none; }
-}
-@media (min-width: 521px) {
-  .minimal-outline .minimal-tab-scroll-wrap .minimal-tab-add-wrap { display: none; }
+  color: var(--primary);
+  background: var(--chip);
 }
 .minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="false"],
 .minimal-outline .crumbbar .level-toggle { color: var(--text); }
@@ -3982,7 +3973,7 @@ body.is-dragging * {
   color: var(--primary);
 }
 
-.minimal-outline .crumbbar .level-toggle:disabled {
+.minimal-outline .crumbbar :is(.level-toggle, .minimal-nav-history):disabled {
   opacity: 0.34;
   cursor: default;
 }
@@ -5378,7 +5369,10 @@ body.is-dragging * {
   background: var(--hairline);
 }
 
-.minimal-outline .editbar-main { justify-content: flex-start; }
+.minimal-outline .editbar-main {
+  justify-content: flex-start;
+  justify-content: safe center;
+}
 .minimal-outline .editbar-main > button { flex: 1 0 38px; }
 
 .minimal-outline :is(.editbar, .minimal-selectionbar) button[aria-pressed="true"] {
@@ -5797,7 +5791,7 @@ body.is-dragging * {
 .minimal-outline .minimal-tab-list {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -5988,8 +5982,8 @@ body.is-dragging * {
 .minimal-outline .minimal-tab-add {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 6px;
   background: none;

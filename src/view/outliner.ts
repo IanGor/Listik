@@ -141,6 +141,8 @@ export class Outliner {
   private navBack: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
   private navForward: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[] = [];
   private navNavigating = false;
+  private readonly navVersion: Accessor<number>;
+  private setNavVersion: Setter<number>;
   private lastCaretByZoom = new Map<NodeId | null, { id: RowKey; caret: number }>();
   /** Sparse, synchronized node bookmarks. */
   private readonly favorites: Favorites;
@@ -224,6 +226,7 @@ export class Outliner {
     [this.trashOpen, this.setTrashOpen] = createSignal(readSetting(TRASH_OPEN) === '1' && !narrow());
     [this.hideCompleted, this.setHideCompletedSignal] = createSignal(readSetting(HIDE_COMPLETED) === '1');
     [this.docVersion, this.setDocVersion] = createSignal(0);
+    [this.navVersion, this.setNavVersion] = createSignal(0);
     writeSetting('listik-hide-done', null);
     doc.subscribe(this.nodes);
     this.stopDocument = doc.subscribe({
@@ -497,6 +500,28 @@ export class Outliner {
     return { zoom: z, focus };
   }
 
+  private hasValidNavSpot(list: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[]): boolean {
+    const cur = this.zoom();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const spot = list[i];
+      if (spot.zoom !== null && (!this.doc.has(spot.zoom) || !this.doc.inOutline(spot.zoom))) continue;
+      if (spot.zoom !== cur) return true;
+    }
+    return false;
+  }
+
+  canNavBack(): boolean {
+    this.navVersion();
+    this.docVersion();
+    return this.hasValidNavSpot(this.navBack);
+  }
+
+  canNavForward(): boolean {
+    this.navVersion();
+    this.docVersion();
+    return this.hasValidNavSpot(this.navForward);
+  }
+
   /** Step backward in branch navigation history (Alt+[ / Cmd+[). */
   navGoBack(): boolean {
     return this.stepNavHistory(this.navBack, this.navForward);
@@ -511,12 +536,15 @@ export class Outliner {
     from: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[],
     to: { zoom: NodeId | null; focus: { id: RowKey; caret: number } | null }[],
   ): boolean {
+    let changed = false;
     while (from.length) {
       const spot = from.pop()!;
+      changed = true;
       if (spot.zoom !== null && (!this.doc.has(spot.zoom) || !this.doc.inOutline(spot.zoom))) continue;
       if (spot.zoom === this.zoom()) continue;
       to.push(this.currentNavSpot());
       if (to.length > 50) to.shift();
+      this.setNavVersion((v) => v + 1);
       this.navNavigating = true;
       try {
         batch(() => {
@@ -533,6 +561,7 @@ export class Outliner {
       }
       return true;
     }
+    if (changed) this.setNavVersion((v) => v + 1);
     return false;
   }
 
@@ -558,6 +587,7 @@ export class Outliner {
       this.navBack.push(this.currentNavSpot());
       if (this.navBack.length > 50) this.navBack.shift();
       this.navForward = [];
+      this.setNavVersion((v) => v + 1);
     }
     batch(() => {
       // The new top first: under the filter that rebuild lists only the paths, and the clear then lists the place.

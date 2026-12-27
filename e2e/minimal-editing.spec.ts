@@ -557,7 +557,7 @@ test.describe('tablet software keyboard', () => {
     await expect(editor).toBeFocused();
   });
 
-  test('touch swipe right toggles a checkbox and swipe left does nothing', async ({ page }) => {
+  test('touch swipe right toggles a checkbox and swipe left deletes with undo', async ({ page }) => {
     await page.goto('/?db=minimal-task-swipe&empty');
     const row = page.locator('.row').first();
     const editor = page.locator('.row .text[contenteditable]');
@@ -584,11 +584,6 @@ test.describe('tablet software keyboard', () => {
       }
     };
 
-    // Swipe left does nothing (no delete, no checkbox).
-    await swipeRow(0.8, 0.2);
-    await expect(page.locator('.row')).toHaveCount(1);
-    await expect(row.getByRole('checkbox')).toHaveCount(0);
-
     // Swipe right turns the row into a task.
     await swipeRow(0.2, 0.75);
     await expect(row.getByRole('checkbox')).toBeVisible();
@@ -597,6 +592,15 @@ test.describe('tablet software keyboard', () => {
     // Swipe right again removes the checkbox.
     await swipeRow(0.2, 0.75);
     await expect(row.getByRole('checkbox')).toHaveCount(0);
+    await expect(row).not.toHaveClass(/\bsettling\b/);
+
+    // Swipe left deletes the row to Trash with an Undo toast.
+    await swipeRow(0.8, 0.2);
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText('Удалено');
+    await expect(page.locator('.row .text').first()).toHaveText('');
+    await toast.getByRole('button', { name: 'Отменить' }).tap();
+    await expect(page.locator('.row .text').first()).toHaveText('Свайпнуть');
   });
 });
 

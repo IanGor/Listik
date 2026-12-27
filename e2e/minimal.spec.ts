@@ -486,7 +486,7 @@ test.describe('appearance', () => {
   });
 });
 
-test('calendar Today and New Tab buttons are flat and match header actions', async ({ page }) => {
+test('calendar Today, sidebar toggle, tabbar New Tab and nav history buttons work cleanly', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?db=flat-buttons&empty');
 
@@ -494,36 +494,119 @@ test('calendar Today and New Tab buttons are flat and match header actions', asy
   const todayBtn = page.locator('.minimal-cal-today');
   await expect(navToggle).toBeVisible();
   if ((await navToggle.getAttribute('aria-expanded')) === 'false') await navToggle.click();
+  await expect(navToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(navToggle).toHaveCSS('box-shadow', 'none');
   await expect(todayBtn).toBeVisible();
   await expect(todayBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(todayBtn).toHaveCSS('box-shadow', 'none');
 
+  const backBtn = page.locator('[data-action="minimal.nav.back"]');
+  const forwardBtn = page.locator('[data-action="minimal.nav.forward"]');
+  await expect(backBtn).toBeVisible();
+  await expect(forwardBtn).toBeVisible();
+  await expect(backBtn).toBeDisabled();
+  await expect(forwardBtn).toBeDisabled();
+
+  // Put cursor in a root row, zoom into Today, then step back and forward with cursor restore.
+  const firstText = page.locator('.row .text').first();
+  await firstText.click();
+  await page.keyboard.type('Заметка');
   await todayBtn.click();
   await expect(page.locator('.minimal-cal-day.is-today.is-active')).toBeVisible();
+  await expect(backBtn).toBeEnabled();
+  await expect(forwardBtn).toBeDisabled();
+  await backBtn.click();
+  await expect(page.locator('.row .text').first()).toHaveText('Заметка');
+  await expect(page.locator('.row .text[contenteditable]').first()).toBeFocused();
+  await expect(forwardBtn).toBeEnabled();
+  await forwardBtn.click();
+  await expect(page.locator('.minimal-cal-day.is-today.is-active')).toBeVisible();
+  await expect(backBtn).toBeEnabled();
 
-  const headerNewTab = page.locator('.crumbbar .minimal-tab-add');
-  const notebookBtn = page.locator('.notebook-header-toggle');
-  await expect(headerNewTab).toBeVisible();
-  await expect(headerNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(headerNewTab).toHaveCSS('box-shadow', 'none');
-  await expect(headerNewTab).toHaveCSS('margin-right', '0px');
-  const newTabBox = (await headerNewTab.boundingBox())!;
-  const notebookBox = (await notebookBtn.boundingBox())!;
-  expect(newTabBox.width).toBe(notebookBox.width);
-  expect(newTabBox.height).toBe(notebookBox.height);
-  expect(newTabBox.width).toBe(40);
-  expect(newTabBox.height).toBe(40);
+  // New Tab lives in TabBar immediately after the last tab on both desktop and narrow screens.
+  await expect(page.locator('.crumbbar .minimal-tab-add')).toHaveCount(0);
+  const tabbarNewTab = page.locator('.minimal-tabbar .minimal-tab-add');
+  await expect(tabbarNewTab).toBeVisible();
+  await expect(tabbarNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(tabbarNewTab).toHaveCSS('box-shadow', 'none');
+  const lastTabBox = (await page.locator('.minimal-tab-item').last().boundingBox())!;
+  const newTabBox = (await tabbarNewTab.boundingBox())!;
+  expect(newTabBox.x).toBeGreaterThanOrEqual(lastTabBox.x + lastTabBox.width - 1);
+  expect(newTabBox.x - (lastTabBox.x + lastTabBox.width)).toBeLessThanOrEqual(24);
 
   await expect(page.getByRole('tab')).toHaveCount(1);
-  await headerNewTab.click();
+  await tabbarNewTab.click();
   await expect(page.getByRole('tab')).toHaveCount(2);
 
   await page.setViewportSize({ width: 420, height: 800 });
-  await expect(headerNewTab).toBeHidden();
-  const tabbarNewTab = page.locator('.minimal-tab-add-wrap .minimal-tab-add');
   await expect(tabbarNewTab).toBeVisible();
   await expect(tabbarNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(tabbarNewTab).toHaveCSS('box-shadow', 'none');
   await tabbarNewTab.click();
   await expect(page.getByRole('tab')).toHaveCount(3);
+});
+
+test.describe('touch swipe delete and iPad editbar layout', () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+
+  test('swipe left deletes a row with undo toast and swipe right toggles task checkbox', async ({ page }) => {
+    await page.goto('/?db=swipe-delete&empty');
+    const row = page.locator('.row').first();
+    const text = row.locator('.text');
+    await text.tap();
+    await page.keyboard.type('Удалить свайпом');
+    await page.keyboard.press('Escape');
+    await expect(text).toHaveText('Удалить свайпом');
+
+    const cdp = await page.context().newCDPSession(page);
+    const swipeRow = async (startX: number, endX: number, y: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y }] });
+      const steps = 6;
+      for (let i = 1; i <= steps; i++) {
+        const x = startX + ((endX - startX) * i) / steps;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    const box = (await row.boundingBox())!;
+    const y = box.y + box.height / 2;
+    // Swipe right toggles checkbox on.
+    await swipeRow(box.x + 80, box.x + box.width * 0.65, y);
+    await expect(row.getByRole('checkbox')).toBeVisible();
+    await expect(row).not.toHaveClass(/\bsettling\b/);
+
+    // Swipe left deletes row to Trash and shows undo toast.
+    await swipeRow(box.x + box.width * 0.7, box.x + 40, y);
+    const toast = page.locator('.toast');
+    await expect(toast).toContainText('Удалено');
+    await expect(page.locator('.row')).toHaveCount(1);
+    await expect(page.locator('.row .text').first()).toHaveText('');
+    await toast.getByRole('button', { name: 'Отменить' }).tap();
+    await expect(page.locator('.row .text').first()).toHaveText('Удалить свайпом');
+  });
+
+  test('iPad editbar has no bottom safe-area gap and shows all buttons without scrolling', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 20 } });
+    await page.goto('/?db=ipad-editbar&empty');
+    await page.locator('.row .text').first().tap();
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 460 },
+        offsetTop: { configurable: true, value: 0 },
+      });
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    const toolbar = page.getByRole('toolbar', { name: 'Правка пункта' });
+    await expect(toolbar).toBeVisible();
+    const barBox = (await toolbar.boundingBox())!;
+    expect(barBox.height).toBe(53); // 52px content height + 1px border-top, no bottom safe-area gap.
+    expect(barBox.y + barBox.height).toBeCloseTo(460, 0);
+    const track = toolbar.locator('.editbar-main');
+    await expect(track).not.toHaveClass(/\bmore\b/);
+    const overflow = await track.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
 });

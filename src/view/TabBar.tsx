@@ -199,10 +199,9 @@ export function NewTabButton(props: { onNew: () => void }) {
     <button type="button" class="minimal-tab-add" data-action="minimal.tab.new"
       aria-label="Новая вкладка" title="Новая вкладка (Ctrl/Cmd+T)"
       onMouseDown={(e) => e.preventDefault()} onClick={props.onNew}>
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2.5" y="3.5" width="19" height="17" rx="3" />
-        <path d="M3 8h18M12 11v6M9 14h6" />
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
       </svg>
     </button>
   );

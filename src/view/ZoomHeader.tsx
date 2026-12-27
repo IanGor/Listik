@@ -1,4 +1,3 @@
-import { NewTabButton } from './TabBar';
 import { NotebookIcon } from './WeeklyNotebook';
 import type { NotebookState } from './notebook-state';
 import { DocumentMenu, WriteIcon } from './Menu';
@@ -13,7 +12,7 @@ import { formatKeys } from './keymap';
 import { RefBadge, type RefPopoverRequest } from './MinimalRefs';
 import type { Outliner } from './outliner';
 import { Pieces, pasteLink } from './Row';
-import { MOD, touchCapable } from './screen';
+import { MAC, MOD, touchCapable } from './screen';
 
 /** A mouse moved this far with its button down drags the path instead of pressing a crumb, px. */
 const DRAG_SLOP = 4;
@@ -68,7 +67,6 @@ function mouseScroll(nav: HTMLElement): void {
 export function Crumbs(props: {
   o: Outliner;
   scrolled: boolean;
-  onNewTab: () => void;
   navOpen?: boolean;
   onToggleNav?: () => void;
   navId?: string;
@@ -125,6 +123,34 @@ export function Crumbs(props: {
           <NavigationIcon />
         </button>
       </Show>
+      <button
+        data-action="minimal.nav.back"
+        type="button"
+        class="minimal-nav-history"
+        aria-label="Назад"
+        title={`Назад (${MAC ? '⌘[' : 'Alt+['})`}
+        disabled={!o.canNavBack()}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => o.navGoBack()}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+      </button>
+      <button
+        data-action="minimal.nav.forward"
+        type="button"
+        class="minimal-nav-history"
+        aria-label="Вперёд"
+        title={`Вперёд (${MAC ? '⌘]' : 'Alt+]'})`}
+        disabled={!o.canNavForward()}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => o.navGoForward()}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+      </button>
       <nav ref={nav} class="crumbs" aria-label="Путь" onScroll={clip}>
         <button data-action="ZoomHeader.1"
           type="button"
@@ -151,7 +177,6 @@ export function Crumbs(props: {
           )}
         </For>
       </nav>
-      <NewTabButton onNew={props.onNewTab} />
       <Show when={!props.notebook?.session() && level().kids.length > 0}>
         <button data-action="ZoomHeader.3"
           type="button"
