@@ -34,6 +34,7 @@ export function DocumentMenu(props: {
   o: Outliner;
   onAttachFile?: () => void;
   onConfigureDrive?: () => void;
+  onOpenBackups?: () => void;
 }) {
   const o = props.o;
   const [open, setOpen] = createSignal(false);
@@ -131,6 +132,20 @@ export function DocumentMenu(props: {
               }}
             >
               Google Диск…
+              <CLOUD />
+            </button>
+          </Show>
+          <Show when={!o.readOnly && props.onOpenBackups}>
+            <button
+              type="button"
+              role="menuitem"
+              data-action="minimal.backups"
+              onClick={() => {
+                close();
+                props.onOpenBackups?.();
+              }}
+            >
+              Резервные копии…
               <CLOUD />
             </button>
           </Show>

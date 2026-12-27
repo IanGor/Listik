@@ -17,6 +17,7 @@ import { insertTemplate } from '../model/templates';
 import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Persistence } from '../persist/idb';
+import { deserialize } from '../persist/serialize';
 import type { NotebookStorage } from '../persist/notebook';
 import type { SyncStatus } from '../sync/engine';
 import { plural } from '../util/plural';
@@ -1654,6 +1655,100 @@ export class Outliner {
   }
 
   refreshView(): void { this.syncRows(); }
+
+  /** Replaces outline and trash contents from a serialized snapshot JSON using a diff transaction (undo-safe and sync-friendly). */
+  restoreFromSnapshot(json: string): void {
+    if (this.readOnly) return;
+    const backup = deserialize(json);
+    const mapParent = (p: NodeId): NodeId => (p === backup.root ? this.doc.root : p);
+    const backupIds = new Set<NodeId>();
+    const walkBackup = (parent: NodeId, out: NodeId[]) => {
+      for (const c of backup.get(parent).children) {
+        backupIds.add(c);
+        out.push(c);
+        walkBackup(c, out);
+      }
+    };
+    const backupOrder: NodeId[] = [];
+    walkBackup(backup.root, backupOrder);
+    walkBackup(TRASH, backupOrder);
+
+    const ops = this.doc.transact(() => {
+      // 1. Park surviving nodes that are reparenting or under a node slated for removal under root (prevents cycles and accidental deletion).
+      const park: NodeId[] = [];
+      for (const n of this.doc.nodes.values()) {
+        if (n.id === this.doc.root || n.id === TRASH || !backupIds.has(n.id)) continue;
+        const wantParent = mapParent(backup.get(n.id).parent!);
+        const parentRemoved = n.parent !== this.doc.root && n.parent !== TRASH && !backupIds.has(n.parent!);
+        if (n.parent !== this.doc.root && (parentRemoved || n.parent !== wantParent)) park.push(n.id);
+      }
+      if (park.length) {
+        const tempOrders = this.doc.ordersAt(this.doc.root, this.doc.get(this.doc.root).children.length, park.length);
+        park.forEach((id, i) => {
+          const cur = this.doc.get(id);
+          this.doc.apply({ t: 'move', id, from: { parent: cur.parent!, order: cur.order }, to: { parent: this.doc.root, order: tempOrders[i] } });
+        });
+      }
+
+      // 2. Remove nodes absent from backup (top-most absent subtrees only; all surviving descendants were parked in step 1).
+      const removeAbsent = (parent: NodeId) => {
+        for (const id of [...this.doc.get(parent).children].reverse()) {
+          if (!backupIds.has(id)) {
+            this.doc.apply({ t: 'remove', parent, node: this.doc.snapshot(id) });
+          } else {
+            removeAbsent(id);
+          }
+        }
+      };
+      removeAbsent(this.doc.root);
+      removeAbsent(TRASH);
+
+      // 3. Insert nodes present in backup but absent from current doc (top-down, single node without children to avoid duplicating surviving children).
+      for (const id of backupOrder) {
+        if (this.doc.has(id)) continue;
+        const bn = backup.get(id);
+        const snap = { ...backup.snapshot(id), children: [] };
+        this.doc.apply({ t: 'insert', parent: mapParent(bn.parent!), node: snap });
+      }
+
+      // 4. Move all nodes to their exact (parent, order) from backup.
+      for (const id of backupOrder) {
+        const cur = this.doc.get(id);
+        const bn = backup.get(id);
+        const wantParent = mapParent(bn.parent!);
+        if (cur.parent !== wantParent || cur.order !== bn.order) {
+          this.doc.apply({ t: 'move', id, from: { parent: cur.parent!, order: cur.order }, to: { parent: wantParent, order: bn.order } });
+        }
+      }
+
+      // 5. Sync scalar fields on surviving nodes.
+      for (const id of backupOrder) {
+        const cur = this.doc.get(id);
+        const bn = backup.get(id);
+        if (cur.text !== bn.text) this.doc.apply({ t: 'setText', id, from: cur.text, to: bn.text, at: bn.updated });
+        if (cur.note !== bn.note) this.doc.apply({ t: 'setNote', id, from: cur.note, to: bn.note, at: bn.updated });
+        if (cur.collapsed !== bn.collapsed) this.doc.apply({ t: 'setCollapsed', id, from: cur.collapsed, to: bn.collapsed });
+        if (!!cur.favorite !== !!bn.favorite) this.doc.apply({ t: 'setFavorite', id, from: !!cur.favorite, to: !!bn.favorite });
+        if (cur.done && !bn.done) this.doc.apply({ t: 'setDone', id, from: true, to: false });
+        if (cur.todo !== bn.todo) this.doc.apply({ t: 'setTodo', id, from: cur.todo, to: bn.todo });
+        if (!cur.done && bn.done) this.doc.apply({ t: 'setDone', id, from: false, to: true, ...(bn.doneAt !== undefined ? { at: bn.doneAt } : {}) });
+        if ((cur.mirrorOf ?? null) !== (bn.mirrorOf ?? null)) {
+          this.doc.apply({ t: 'setMirror', id, from: cur.mirrorOf ?? null, to: bn.mirrorOf ?? null });
+        }
+        if (JSON.stringify(cur.strokes ?? []) !== JSON.stringify(bn.strokes ?? [])) {
+          if (cur.strokes?.length) this.doc.apply({ t: 'removeStrokes', id, strokes: cur.strokes });
+          if (bn.strokes?.length) this.doc.apply({ t: 'addStrokes', id, strokes: bn.strokes });
+        }
+      }
+    });
+    if (ops.length) this.history.record({ ops, before: null, after: null });
+    batch(() => {
+      this.select(null);
+      this.setFocus(null);
+      this.zoomTo(null, false);
+      this.syncRows();
+    });
+  }
 
   private syncRows(): void {
     const s = this.selection();

@@ -4,7 +4,9 @@ import { watchWindowControls } from './window-controls';
 import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
 import { RefPopover, type RefPopoverRequest } from './MinimalRefs';
-import { formatDriveLink, pickAnyFiles, readDriveClientId, uploadToGoogleDrive, writeDriveClientId } from './gdrive';
+import { formatDriveLink, maybeAutoBackup, pickAnyFiles, readDriveClientId, uploadToGoogleDrive, writeDriveClientId } from './gdrive';
+import { BackupDialog } from './BackupDialog';
+import { serialize } from '../persist/serialize';
 import { plural } from '../util/plural';
 import { SelectionBar } from './SelectionBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
@@ -93,6 +95,7 @@ export function Outline(props: { o: Outliner }) {
   const [fileDrop, setFileDrop] = createSignal(false);
   const [driveConfigOpen, setDriveConfigOpen] = createSignal(false);
   const [driveClientDraft, setDriveClientDraft] = createSignal('');
+  const [backupsOpen, setBackupsOpen] = createSignal(false);
   const openDriveConfig = () => {
     setDriveClientDraft(readDriveClientId());
     setDriveConfigOpen(true);
@@ -125,6 +128,7 @@ export function Outline(props: { o: Outliner }) {
           });
         }
         o.notify(`Файл «${uploaded.name}» загружен на Google Диск`);
+        void maybeAutoBackup(() => serialize(o.doc));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg === 'NO_CLIENT_ID') {
@@ -311,6 +315,11 @@ export function Outline(props: { o: Outliner }) {
   }, { defer: true }));
 
   onMount(() => {
+    if (!o.readOnly) {
+      void maybeAutoBackup(() => serialize(o.doc));
+      const backupTimer = setInterval(() => void maybeAutoBackup(() => serialize(o.doc)), 30 * 60_000);
+      onCleanup(() => clearInterval(backupTimer));
+    }
     updateMetrics();
     let width = scroller.clientWidth;
     let height = scroller.clientHeight;
@@ -684,6 +693,7 @@ export function Outline(props: { o: Outliner }) {
           notebook={notebook}
           onAttachFile={() => void attachFromPicker()}
           onConfigureDrive={openDriveConfig}
+          onOpenBackups={() => setBackupsOpen(true)}
         />
       </header>
       <div class="workspace" classList={{ 'with-notebook': !!tabs.activeTab().sheet }}>
@@ -846,6 +856,15 @@ export function Outline(props: { o: Outliner }) {
       <Suggest o={o} />
       <MinimalOmnibox o={o} request={omnibox()} onClose={() => setOmnibox(null)} />
       <RefPopover o={o} notebook={notebook} request={refPop()} onClose={() => setRefPop(null)} />
+      <BackupDialog
+        o={o}
+        open={backupsOpen()}
+        onClose={() => setBackupsOpen(false)}
+        onConfigureDrive={() => {
+          setBackupsOpen(false);
+          openDriveConfig();
+        }}
+      />
       <Show when={driveConfigOpen()}>
         <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDriveConfigOpen(false); }}>
           <form

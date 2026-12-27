@@ -49,7 +49,7 @@ test('default view, empty branch, keyboard and menu items', async ({ page }) => 
   await expect(page.locator('.row-menu')).toHaveCount(0);
 
   await openMenu();
-  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Прикрепить файл…', 'Google Диск…', 'Экспорт ветки в HTML', 'Корзина', 'Синхронизация…']);
+  await expect(page.getByRole('menuitem')).toContainText(['Записать в Inbox', 'Прикрепить файл…', 'Google Диск…', 'Резервные копии…', 'Экспорт ветки в HTML', 'Корзина', 'Синхронизация…']);
   await expect(page.getByRole('menuitemcheckbox', { name: /Скрыть выполненные/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /прежнем/i })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -609,4 +609,120 @@ test.describe('touch swipe delete and iPad editbar layout', () => {
     const overflow = await track.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   });
+});
+
+test('dragging a row into a collapsed parent keeps the parent collapsed', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/?db=drag-keep-collapsed&empty');
+  const rows = page.locator('.row');
+  const editor = page.locator('.row .text[contenteditable]');
+
+  await rows.first().locator('.text').click();
+  await editor.fill('Родитель');
+  await editor.press('Enter');
+  await editor.fill('Ребёнок');
+  await editor.press('Tab');
+  await editor.press('Enter');
+  await editor.fill('Сосед');
+  await editor.press('Shift+Tab');
+  await editor.press('Escape');
+
+  await rows.first().getByRole('button', { name: 'Свернуть пункт' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+
+  const sourceBullet = (await rows.nth(1).locator('.bullet').boundingBox())!;
+  const parentBox = (await rows.first().boundingBox())!;
+  await page.mouse.move(sourceBullet.x + sourceBullet.width / 2, sourceBullet.y + sourceBullet.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(parentBox.x + 120, parentBox.y + parentBox.height - 2, { steps: 10 });
+  await expect(page.locator('.drop-line')).toBeVisible();
+  await page.mouse.up();
+
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator('.text')).toHaveText('Родитель');
+  await expect(rows.first().locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+
+  await rows.first().getByRole('button', { name: 'Развернуть пункт' }).click();
+  await expect(rows.locator('.text')).toHaveText(['Родитель', 'Сосед', 'Ребёнок']);
+});
+
+test('daily Google Drive auto-backup runs once per day and supports manual backup and rollback', async ({ page }) => {
+  await page.addInitScript(() => {
+    const KEY = '__test_drive_backups__';
+    const load = () => {
+      try { return JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch { return []; }
+    };
+    const save = (list: unknown[]) => sessionStorage.setItem(KEY, JSON.stringify(list));
+    (window as unknown as {
+      __listikDriveBackups: {
+        uploadBackup(name: string, content: string): Promise<{ id: string; name: string; modifiedTime: string; size: number }>;
+        listBackups(): Promise<{ id: string; name: string; modifiedTime: string; size: number }[]>;
+        downloadBackup(id: string): Promise<string>;
+      };
+    }).__listikDriveBackups = {
+      async uploadBackup(name: string, content: string) {
+        const list = load();
+        const file = {
+          id: `b-${list.length + 1}`,
+          name,
+          modifiedTime: new Date().toISOString(),
+          size: content.length,
+          content,
+        };
+        list.unshift(file);
+        save(list);
+        return { id: file.id, name: file.name, modifiedTime: file.modifiedTime, size: file.size };
+      },
+      async listBackups() {
+        return load().map(({ id, name, modifiedTime, size }: { id: string; name: string; modifiedTime: string; size: number }) => ({
+          id, name, modifiedTime, size,
+        }));
+      },
+      async downloadBackup(id: string) {
+        const found = load().find((f: { id: string }) => f.id === id);
+        if (!found) throw new Error('Backup not found');
+        return found.content;
+      },
+    };
+  });
+
+  await page.goto('/?db=gdrive-backups&empty');
+  const countBackups = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('__test_drive_backups__') || '[]').length);
+  await expect.poll(countBackups).toBe(1);
+
+  // Reloading on the same day must not create another automatic backup.
+  await page.reload();
+  await expect(page.locator('.row').first()).toBeVisible();
+  await page.waitForTimeout(200);
+  expect(await countBackups()).toBe(1);
+
+  // Write initial text and create a manual backup.
+  const firstText = page.locator('.row .text').first();
+  await firstText.click();
+  await page.keyboard.type('Версия 1');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: menu }).click();
+  await page.getByRole('menuitem', { name: 'Резервные копии…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Резервные копии' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Создать бэкап сейчас' }).click();
+  await expect(dialog.locator('.minimal-backup-item')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Закрыть' }).click();
+
+  // Change text, then roll back to the manual backup.
+  await firstText.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Версия 2');
+  await page.keyboard.press('Escape');
+  await expect(firstText).toHaveText('Версия 2');
+
+  await page.getByRole('button', { name: menu }).click();
+  await page.getByRole('menuitem', { name: 'Резервные копии…' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator('.minimal-backup-item').first().getByRole('button', { name: 'Откатиться' }).click();
+  await dialog.getByRole('button', { name: 'Подтвердить откат' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(firstText).toHaveText('Версия 1');
 });

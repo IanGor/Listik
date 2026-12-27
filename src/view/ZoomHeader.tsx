@@ -74,6 +74,7 @@ export function Crumbs(props: {
   notebook?: NotebookState;
   onAttachFile?: () => void;
   onConfigureDrive?: () => void;
+  onOpenBackups?: () => void;
 }) {
   const o = props.o;
   let nav!: HTMLElement;
@@ -234,7 +235,7 @@ export function Crumbs(props: {
           </svg>
         </button>
       </Show>
-      <DocumentMenu o={o} onAttachFile={props.onAttachFile} onConfigureDrive={props.onConfigureDrive} />
+      <DocumentMenu o={o} onAttachFile={props.onAttachFile} onConfigureDrive={props.onConfigureDrive} onOpenBackups={props.onOpenBackups} />
     </div>
   );
 }

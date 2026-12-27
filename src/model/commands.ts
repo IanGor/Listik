@@ -729,7 +729,6 @@ export function moveManyTo({ doc, rows }: Ctx, keys: RowKey[], parentKey: RowKey
   while (k >= 0 && moving.has(children[k])) k--; // dropped right after a moving bullet: after its predecessor
   const orders = doc.ordersAt(parent, k + 1, ids.length);
   if (ids.length > 2) rows.expectMany();
-  if (nodeOf(parentKey) !== doc.root) unfold({ doc, rows }, parentKey);
   ids.forEach((id, i) => {
     const n = doc.get(id);
     doc.apply({ t: 'move', id, from: { parent: n.parent!, order: n.order }, to: { parent, order: orders[i] } });

@@ -306,12 +306,12 @@ describe('moveManyTo (drag and drop)', () => {
     checkInvariants(doc);
   });
 
-  it('refuses a drop inside a moved subtree, and expands a collapsed new parent', () => {
+  it('refuses a drop inside a moved subtree, and keeps a collapsed new parent collapsed', () => {
     const { doc, ctx, run } = setup(['a', '  a1', 'b [+]', '  b1']);
     run(() => cmd.moveManyTo(ctx, ['a'], 'a1', null));
     expect(dump(doc)).toEqual(['a', '  a1', 'b [+]', '  b1']);
     run(() => cmd.moveManyTo(ctx, ['a'], 'b', 'b1'));
-    expect(dump(doc)).toEqual(['b', '  b1', '  a', '    a1']);
+    expect(dump(doc)).toEqual(['b [+]', '  b1', '  a', '    a1']);
   });
 });
 
