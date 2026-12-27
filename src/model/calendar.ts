@@ -3,6 +3,7 @@ import type { Doc } from './doc';
 import { compareOrder, titleOf } from './links';
 import type { Tree } from './outline-text';
 import { parseTags, type TagIndex } from './tags';
+import { findTemplates, TEMPLATE_TAG, templateTitle, templateTree } from './templates';
 import type { NodeId } from './types';
 
 /** Calendar → year → month → ISO week → day. Legacy root years/quarters remain readable. */
@@ -468,10 +469,63 @@ export function addCalendarWeek(ctx: Ctx, tags: TagIndex, p: Extract<Period, { k
 }
 
 export const DAY_TEMPLATE = ['#daynote', '#notes', '📅'] as const;
+export const DAY_TEMPLATE_NAME = 'daynote_template';
+export const DAY_TEMPLATE_TITLE = 'daynote_template #template';
 
-export function fillDay(ctx: Ctx, day: NodeId): boolean {
+/** Finds the outline node named `daynote_template` tagged `#template` (case-insensitive, any tag position). */
+export function findDayTemplate(doc: Doc, tags?: TagIndex): NodeId | null {
+  if (tags) {
+    const match = findTemplates(doc, tags).find((t) => t.title.toLowerCase() === DAY_TEMPLATE_NAME);
+    return match ? match.id : null;
+  }
+  const matches: NodeId[] = [];
+  for (const [id, n] of doc.nodes) {
+    if (id === doc.root || n.mirrorOf || !doc.inOutline(id)) continue;
+    if (!parseTags(n.text).includes(TEMPLATE_TAG)) continue;
+    if (templateTitle(n.text).toLowerCase() === DAY_TEMPLATE_NAME) matches.push(id);
+  }
+  if (!matches.length) return null;
+  matches.sort((a, b) => compareOrder(doc, a, b));
+  return matches[0];
+}
+
+/** Ensures `daynote_template #template` exists at the document root with the default 3-row structure. */
+export function ensureDayTemplate(ctx: Ctx, tags?: TagIndex): NodeId {
+  const existing = findDayTemplate(ctx.doc, tags);
+  if (existing) return existing;
+  const tree: Tree = {
+    text: DAY_TEMPLATE_TITLE,
+    collapsed: true,
+    children: DAY_TEMPLATE.map((text) => ({ text, children: [] })),
+  };
+  const made = placeTrees(
+    ctx,
+    ctx.doc.root,
+    ctx.doc.get(ctx.doc.root).children.length,
+    fixedIds([tree], `${ctx.doc.root}~daynote_template~`),
+  );
+  return made!.id;
+}
+
+/** Whether `childIds` exactly match `trees` (untouched copy of a template). */
+export function matchesTemplateTrees(doc: Doc, childIds: readonly NodeId[], trees: readonly Tree[]): boolean {
+  if (childIds.length !== trees.length) return false;
+  for (let i = 0; i < trees.length; i++) {
+    const n = doc.nodes.get(childIds[i]);
+    const t = trees[i];
+    if (!n || n.mirrorOf) return false;
+    if (n.text !== t.text || n.note !== (t.note ?? '') || n.todo !== !!t.todo || n.done) return false;
+    if (!matchesTemplateTrees(doc, n.children, t.children)) return false;
+  }
+  return true;
+}
+
+export function fillDay(ctx: Ctx, day: NodeId, tags?: TagIndex): boolean {
   if (ctx.doc.get(day).children.length) return false;
-  placeTrees(ctx, day, 0, fixedIds(DAY_TEMPLATE.map(text => ({ text, children: [] })), `${day}~`));
+  const tpl = ensureDayTemplate(ctx, tags);
+  const trees = templateTree(ctx.doc, tpl).children;
+  if (!trees.length) return false;
+  placeTrees(ctx, day, 0, fixedIds(trees, `${day}~`));
   return true;
 }
 

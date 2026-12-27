@@ -726,3 +726,40 @@ test('daily Google Drive auto-backup runs once per day and supports manual backu
   await expect(dialog).toBeHidden();
   await expect(firstText).toHaveText('Версия 1');
 });
+
+test('calendar days use editable daynote_template #template node created at root', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?db=daynote-template-e2e');
+
+  const navToggle = page.getByRole('button', { name: /боковую панель/i });
+  await expect(navToggle).toBeVisible();
+  if ((await navToggle.getAttribute('aria-expanded')) === 'false') await navToggle.click();
+
+  // Opening Today creates daynote_template #template at root and seeds Today with default 3 rows.
+  await page.locator('.minimal-cal-today').click();
+  await expect(page.locator('.minimal-cal-day.is-today.is-active')).toBeVisible();
+  await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
+
+  // Go home and customize daynote_template #template.
+  await page.getByRole('button', { name: 'Главная', exact: true }).click();
+  const tplRow = page.locator('.row', { hasText: 'daynote_template' });
+  await expect(tplRow).toBeVisible();
+  await tplRow.locator('.bullet').click();
+  await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
+  await page.locator('.row .text').first().click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Утро');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Фокус');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+
+  // Open another day in the same month: it receives the updated nested template.
+  const otherDay = page.locator('.minimal-cal-day:not(.other-month):not(.is-today)').first();
+  await otherDay.click();
+  await expect(page.locator('.row .text')).toHaveText(['Утро', 'Фокус', '#notes', '📅']);
+
+  // Today keeps its previously created rows intact.
+  await page.locator('.minimal-cal-today').click();
+  await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
+});

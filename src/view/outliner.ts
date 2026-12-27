@@ -1,7 +1,7 @@
 import { Favorites, toggleFavorite } from '../model/favorites';
 import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
 import {
-  addCalendarWeek, addYear, createStructure, DAY_TEMPLATE, dayOf, fillDay, findInbox, findPeriod, hasStructure, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
+  addCalendarWeek, addYear, createStructure, DAY_TEMPLATE, dayOf, fillDay, findDayTemplate, findInbox, findPeriod, hasStructure, matchesTemplateTrees, packCalendar, calendarPackingPlan, openPeriods, periodAt, periodName, hasYear, sameDate, yearTags, type DayDate, type Period,
 } from '../model/calendar';
 import { appendTrees, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setOutlineDepth, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
@@ -13,7 +13,7 @@ import { VisibleRows, contextOf, keepSet, nodeOf, type RowKey } from '../model/r
 import { TextIndex, findMatches, isEmptyQuery, parseQuery, type Query } from '../model/search';
 import { TagIndex, searchable, tagText } from '../model/tags';
 import { timeOfDay } from '../model/time';
-import { insertTemplate } from '../model/templates';
+import { insertTemplate, templateTree } from '../model/templates';
 import { deletedEntries, purgeTrash, restoreDeleted, type Deleted } from '../model/trash';
 import type { Focus, NodeId, Op } from '../model/types';
 import type { Persistence } from '../persist/idb';
@@ -702,7 +702,7 @@ export class Outliner {
     if (this.readOnly || this.doc.get(id).children.length || periodAt(this.doc, id)?.kind !== 'day') return;
     const fill = () => {
       if (this.zoom() !== id || !this.doc.has(id)) return;
-      this.scaffold((ctx) => fillDay(ctx, id));
+      this.scaffold((ctx) => fillDay(ctx, id, this.tags));
     };
     if (this.syncing() && !this.synced) this.afterSync.push(fill);
     else fill();
@@ -829,7 +829,7 @@ export class Outliner {
       this.notify(waiting ? 'День ещё не пришёл с сервера: попробуйте через минуту' : `В календаре нет дня ${periodName(p)}`);
       return null;
     }
-    if (!this.doc.get(day).children.length) this.scaffold((ctx) => fillDay(ctx, day));
+    if (!this.doc.get(day).children.length) this.scaffold((ctx) => fillDay(ctx, day, this.tags));
     return day;
   }
 
@@ -851,15 +851,17 @@ export class Outliner {
     const id = findPeriod(this.doc, this.tags, { kind: 'day', ...date });
     if (id === null || !this.doc.has(id)) return false;
     const host = this.doc.host(id);
-    if (!host) return false;
-    const template = host.children.length === DAY_TEMPLATE.length &&
-      DAY_TEMPLATE.every((text, i) => this.doc.nodes.get(host.children[i])?.text === text);
+    if (!host || !host.children.length) return false;
+    const defaultTrees = DAY_TEMPLATE.map((text) => ({ text, children: [] }));
+    if (matchesTemplateTrees(this.doc, host.children, defaultTrees)) return false;
+    const tpl = findDayTemplate(this.doc, this.tags);
+    if (tpl && matchesTemplateTrees(this.doc, host.children, templateTree(this.doc, tpl).children)) return false;
     for (const childId of host.children) {
       const child = this.doc.nodes.get(childId);
       if (!child || child.mirrorOf) continue;
       if (child.todo || child.note.trim() || child.children.length > 0) return true;
       const text = child.text.trim();
-      if (!template && text && text !== '#daynote' && !/^\d{2}:\d{2}$/.test(text)) return true;
+      if (text && text !== '#daynote' && !/^\d{2}:\d{2}$/.test(text)) return true;
     }
     return false;
   }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as cmd from '../src/model/commands';
 import {
-  STRUCTURE, addYear, createStructure, dayOf, fillDay, findInbox, findPeriod, firstWord, findQuarter, findCalendar, hasStructure, isoWeek, periodAt,
+  DAY_TEMPLATE_TITLE, STRUCTURE, addYear, createStructure, dayOf, fillDay, findDayTemplate, findInbox, findPeriod, firstWord, findQuarter, findCalendar, hasStructure, isoWeek, periodAt,
   openPeriods, periodName, periodText, structureTrees, weeksOf, yearTags, yearTree, type Period,
 } from '../src/model/calendar';
+import { Outliner } from '../src/view/outliner';
 import { invert, type Doc } from '../src/model/doc';
 import { applyMerged } from '../src/model/merge';
 import { VisibleRows } from '../src/model/rows';
@@ -328,16 +329,108 @@ describe('fillDay', () => {
     expect(dump(doc)).toEqual(['day', '  #daynote']);
   });
 
-  it('adds three sibling rows to an empty day only once', () => {
+  it('auto-creates daynote_template #template at root and adds three sibling rows to an empty day only once', () => {
     const { doc, ctx, run } = setup(['@d19 @m10 @понедельник']);
     const id = '@d19 @m10 @понедельник';
     expect(run(() => fillDay(ctx, id))).toBe(true);
-    expect(dump(doc)).toEqual([id, '  #daynote', '  #notes', '  📅']);
+    expect(dump(doc)).toEqual([
+      id,
+      '  #daynote',
+      '  #notes',
+      '  📅',
+      `${DAY_TEMPLATE_TITLE} [+]`,
+      '  #daynote',
+      '  #notes',
+      '  📅',
+    ]);
     const [notes] = doc.get(id).children;
     expect(doc.get(notes).children).toEqual([]);
     expect(doc.get(notes).todo).toBe(false);
     expect(doc.get(notes).note).toBe('');
     expect(run(() => fillDay(ctx, id))).toBe(false);
     checkInvariants(doc);
+  });
+
+  it('copies nested structure, notes and unchecked tasks from a custom #template daynote_template node', () => {
+    const { doc, ctx, run } = setup([
+      '@d20 @m10 @вторник',
+      '#Template DayNote_Template',
+      '  План',
+      '    Главное',
+      '  Итоги',
+    ]);
+    const tags = new TagIndex(doc);
+    const tplId = '#Template DayNote_Template';
+    const [tplPlan, noteChild] = doc.get(tplId).children;
+    const [tplMain] = doc.get(tplPlan).children;
+    run(() => {
+      cmd.toggleTask(ctx, [tplMain]);
+      cmd.toggleDone(ctx, [tplMain]);
+      cmd.setNote(ctx, noteChild, 'Заметка');
+    });
+    expect(findDayTemplate(doc, tags)).toBe(tplId);
+
+    const dayId = '@d20 @m10 @вторник';
+    expect(run(() => fillDay(ctx, dayId, tags))).toBe(true);
+    expect(doc.get(doc.root).children).toHaveLength(2); // no duplicate template created
+    const [plan, summary] = doc.get(dayId).children;
+    expect(doc.get(plan).text).toBe('План');
+    const [main] = doc.get(plan).children;
+    expect(doc.get(main).text).toBe('Главное');
+    expect(doc.get(main).todo).toBe(true);
+    expect(doc.get(main).done).toBe(false);
+    expect(doc.get(summary).text).toBe('Итоги');
+    expect(doc.get(summary).note).toBe('Заметка');
+    checkInvariants(doc);
+  });
+
+  it('leaves the day empty when daynote_template #template has no children', () => {
+    const { doc, ctx, run } = setup(['@d21 @m10 @среда', DAY_TEMPLATE_TITLE]);
+    const tags = new TagIndex(doc);
+    expect(run(() => fillDay(ctx, '@d21 @m10 @среда', tags))).toBe(false);
+    expect(doc.get('@d21 @m10 @среда').children).toEqual([]);
+    expect(doc.get(doc.root).children).toHaveLength(2);
+  });
+
+  it('dayHasEntries ignores untouched days matching default or custom template, and counts edited or legacy days', () => {
+    const { doc, ctx, run } = setup([]);
+    run(() => createStructure(ctx, 2026));
+    const o = new Outliner(doc);
+    const d1 = { y: 2026, m: 10, d: 19 };
+    const d2 = { y: 2026, m: 10, d: 20 };
+    const d3 = { y: 2026, m: 10, d: 21 };
+    const id1 = findPeriod(doc, o.tags, { kind: 'day', ...d1 })!;
+    const id2 = findPeriod(doc, o.tags, { kind: 'day', ...d2 })!;
+    const id3 = findPeriod(doc, o.tags, { kind: 'day', ...d3 })!;
+
+    // Default template day has no entries.
+    run(() => fillDay(ctx, id1, o.tags));
+    expect(o.dayHasEntries(d1)).toBe(false);
+
+    // Customize daynote_template; older day with default template still has no entries.
+    const tpl = findDayTemplate(doc, o.tags)!;
+    o.run((c) => {
+      const extra = cmd.appendChild(c, tpl);
+      cmd.setText(c, extra.id, 'Привычки');
+    });
+    expect(o.dayHasEntries(d1)).toBe(false);
+
+    // New day created from custom template also has no entries until edited.
+    run(() => fillDay(ctx, id2, o.tags));
+    expect(o.dayHasEntries(d2)).toBe(false);
+
+    // Editing a child marks the day as having entries.
+    o.run((c) => {
+      const target = doc.get(id2).children[0];
+      cmd.setText(c, target, 'Запись дня');
+    });
+    expect(o.dayHasEntries(d2)).toBe(true);
+
+    // An older day filled with an outdated custom template is still counted as a day entry.
+    o.run((c) => {
+      const old = cmd.appendChild(c, id3);
+      cmd.setText(c, old.id, 'Старый шаблон');
+    });
+    expect(o.dayHasEntries(d3)).toBe(true);
   });
 });
