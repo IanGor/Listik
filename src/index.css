@@ -3936,7 +3936,7 @@ body.is-dragging * {
   }
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button) {
   display: grid;
   place-items: center;
   flex: none;
@@ -3950,12 +3950,12 @@ body.is-dragging * {
   color: var(--muted);
 }
 
-:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
+:where(:root.mouse) .minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
 }
 
-.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
+.minimal-outline .crumbbar :is(button[data-action="ZoomHeader.1"], .minimal-nav-toggle, .minimal-tab-add, .level-toggle, .minimal-capture-toggle, .notebook-header-toggle, .minimal-search-toggle, .menu-button):active:not(:disabled) {
   background: var(--surface-2);
 }
 
@@ -3968,11 +3968,6 @@ body.is-dragging * {
 .minimal-outline .crumbbar .minimal-nav-toggle[aria-expanded="true"]:hover:not(:disabled) {
   background: var(--key-active-hover);
   color: var(--key-active-fg);
-}
-.minimal-outline .crumbbar .minimal-tab-add {
-  width: 36px;
-  height: 36px;
-  margin-right: 6px;
 }
 @media (max-width: 520px) {
   .minimal-outline .crumbbar .minimal-tab-add { display: none; }
@@ -4659,12 +4654,12 @@ body.is-dragging * {
   padding: 0 6px;
   border: 0;
   border-radius: 6px;
-  background: var(--key-face);
-  box-shadow: var(--key-shadow);
-  color: var(--text);
+  background: transparent;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .minimal-outline .minimal-cal-step {
@@ -5995,10 +5990,10 @@ body.is-dragging * {
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 6px;
-  background: var(--key-face);
-  box-shadow: var(--key-shadow);
+  background: none;
+  box-shadow: none;
   color: var(--muted);
   cursor: pointer;
   padding: 0;

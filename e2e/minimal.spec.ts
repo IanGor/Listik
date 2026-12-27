@@ -485,3 +485,44 @@ test.describe('appearance', () => {
     await expect(paper).toBeVisible();
   });
 });
+
+test('calendar Today and New Tab buttons are flat and match header actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?db=flat-buttons&empty');
+
+  const navToggle = page.getByRole('button', { name: /боковую панель/i });
+  const todayBtn = page.locator('.minimal-cal-today');
+  await expect(navToggle).toBeVisible();
+  if ((await navToggle.getAttribute('aria-expanded')) === 'false') await navToggle.click();
+  await expect(todayBtn).toBeVisible();
+  await expect(todayBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(todayBtn).toHaveCSS('box-shadow', 'none');
+
+  await todayBtn.click();
+  await expect(page.locator('.minimal-cal-day.is-today.is-active')).toBeVisible();
+
+  const headerNewTab = page.locator('.crumbbar .minimal-tab-add');
+  const notebookBtn = page.locator('.notebook-header-toggle');
+  await expect(headerNewTab).toBeVisible();
+  await expect(headerNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(headerNewTab).toHaveCSS('box-shadow', 'none');
+  await expect(headerNewTab).toHaveCSS('margin-right', '0px');
+  const newTabBox = (await headerNewTab.boundingBox())!;
+  const notebookBox = (await notebookBtn.boundingBox())!;
+  expect(newTabBox.width).toBe(notebookBox.width);
+  expect(newTabBox.height).toBe(notebookBox.height);
+  expect(newTabBox.width).toBe(40);
+  expect(newTabBox.height).toBe(40);
+
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await headerNewTab.click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+
+  await page.setViewportSize({ width: 420, height: 800 });
+  const tabbarNewTab = page.locator('.minimal-tab-add-wrap .minimal-tab-add');
+  await expect(tabbarNewTab).toBeVisible();
+  await expect(tabbarNewTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(tabbarNewTab).toHaveCSS('box-shadow', 'none');
+  await tabbarNewTab.click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+});
