@@ -1292,3 +1292,19 @@ test('active row with caret has a subtle background highlight distinct from sele
   const idleBg = await rows.nth(0).evaluate((row) => getComputedStyle(row, '::after').backgroundColor);
   expect(idleBg).toBe('rgba(0, 0, 0, 0)');
 });
+
+test('closing markdown marker clears italic overhang', async ({ page }) => {
+  await page.goto('/?db=minimal-italic-marker&empty');
+  const rows = page.locator('.row');
+  const editor = rows.locator('.text[contenteditable]');
+  await rows.locator('.text').first().tap();
+  await editor.fill('*2027*');
+  await editor.press('Escape');
+
+  const margins = await rows.first().locator('.md-marker').evaluateAll((els) =>
+    els.map((el) => parseFloat(getComputedStyle(el).marginLeft)),
+  );
+  expect(margins).toHaveLength(2);
+  expect(margins[0]).toBe(0);
+  expect(margins[1]).toBeGreaterThan(0);
+});

@@ -24,6 +24,7 @@ a { color:var(--link); text-underline-offset:3px }
 .tag { color:var(--tag); background:var(--tag-chip); border-radius:4px; padding:0 3px }
 .tag-at { color:var(--tag-at); background:var(--tag-at-chip) }
 .md-marker { color:var(--faint); font-weight:400; font-style:normal }
+em + .md-marker, mark:has(em) + .md-marker { margin-left:.14em }
 strong { color:var(--bold) } em { color:var(--italic) } strong em, em strong { color:var(--bold-italic) }
 mark { color:inherit; background:var(--hl-y); border-radius:3px }
 mark.g { background:var(--hl-g) } mark.r { background:var(--hl-r) } mark.c { background:var(--hl-c) }

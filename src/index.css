@@ -949,6 +949,12 @@ mark,
   color: var(--italic);
 }
 
+/* Keep closing markers clear of italic overhang (e.g. *2027*). */
+.md-italic + .md-marker,
+.md-hl:has(.md-italic) + .md-marker {
+  margin-left: 0.14em;
+}
+
 .row.done .md-bold,
 .row.done .md-italic {
   color: inherit;
