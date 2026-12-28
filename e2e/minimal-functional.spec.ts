@@ -820,14 +820,26 @@ test('existing tasks can be checked and unchecked by pointer and keyboard', asyn
   await openStoredOutline(page, 'minimal-existing-task', { lines: ['Дело', 'Следующее'], task: 'Дело' });
 
   const box = page.getByRole('checkbox');
-  const opacity = () => box.locator('.check-face').evaluate((el) => getComputedStyle(el).opacity);
+  const face = box.locator('.check-face');
+  const opacity = () => face.evaluate((el) => getComputedStyle(el).opacity);
+  const size = () => face.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { width: r.width, height: r.height };
+  });
   await expect(box).not.toBeChecked();
   await expect.poll(opacity).toBe('1');
-  const radius = await box.locator('.check-face').evaluate((el) => getComputedStyle(el).borderRadius);
+  const radius = await face.evaluate((el) => getComputedStyle(el).borderRadius);
   expect(radius).toBe('4px');
+  const baseSize = await size();
+  await box.hover();
+  expect(await page.evaluate(() => document.documentElement.classList.contains('mouse'))).toBe(true);
+  expect(await size()).toEqual(baseSize);
   await box.click();
   await expect(box).toBeChecked();
   await expect.poll(opacity).toBe('0.8');
+  expect(await size()).toEqual(baseSize);
+  await page.mouse.move(0, 0);
+  expect(await size()).toEqual(baseSize);
   await expect(box).toHaveAccessibleName('Снять отметку');
   // Completed task stays in place in minimal mode.
   await page.waitForTimeout(350);
