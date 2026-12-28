@@ -339,6 +339,7 @@ for (const touch of [false, true]) {
       if (touch) await parentText.tap();
       else await parentText.click();
       await editor.fill('Длинная строка с переносом '.repeat(5).trimEnd());
+      await editor.press('Escape');
       const wrapped = (await parent.boundingBox())!;
       expect(wrapped.height).toBeGreaterThan(empty.height);
       const descendant = (await child.boundingBox())!;

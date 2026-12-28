@@ -261,17 +261,33 @@ export function Row(props: RowProps) {
     if (node()) o.fold(id);
   };
 
+  const selected = () => o.selectedSet().has(id);
+  const bounds = () => o.selectionBounds();
+
   return (
     <div
       ref={el}
       class="row"
-      classList={{ done: !!content()?.done, mirror: mirror(), orphan: orphan(), selected: o.selectedSet().has(id), dragged: o.dragged().has(id) }}
+      classList={{
+        done: !!content()?.done,
+        mirror: mirror(),
+        orphan: orphan(),
+        selected: selected(),
+        focused: focused(),
+        'selected-first': selected() && bounds().first === id,
+        'selected-last': selected() && bounds().last === id,
+        dragged: o.dragged().has(id),
+      }}
       data-id={id}
       data-depth={props.depth}
       onPointerDown={onRowPointerDown}
       onMouseDown={onRowMouseDown}
       onContextMenu={onContextMenu}
-      style={{ 'padding-left': 'var(--shift)', '--depth': String(props.depth) }}
+      style={{
+        'padding-left': 'var(--shift)',
+        '--depth': String(props.depth),
+        '--selected-depth': selected() ? String(bounds().minDepth) : undefined,
+      }}
     >
       <Show when={hasChildren()}>
         <button type="button" class="toggle" classList={{ open: open() }} onMouseDown={onToggleMouseDown} onClick={(e) => { if (e.detail === 0) o.fold(id); }} aria-label={open() ? 'Свернуть пункт' : 'Развернуть пункт'} aria-expanded={open()}>

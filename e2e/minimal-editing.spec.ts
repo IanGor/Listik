@@ -1158,3 +1158,137 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
     await expect(page.locator('.minimal-branch-title .md-hl')).toHaveText('Заголовок');
   });
 });
+
+test('selected nodes form one connected rectangle aligned to the shallowest row', async ({ page }) => {
+  await page.goto('/?db=minimal-selection-rect&empty');
+  const rows = page.locator('.row');
+  const editor = rows.locator('.text[contenteditable]');
+  await rows.locator('.text').first().tap();
+  await editor.fill('Parent');
+  await editor.press('Enter');
+  await editor.fill('Child one');
+  await editor.press('Tab');
+  await editor.press('Enter');
+  await editor.fill('Child two');
+  await editor.press('Enter');
+  await editor.fill('Grandchild');
+  await editor.press('Tab');
+
+  await editor.press('Escape');
+  // Select Parent (includes Child one, Child two, Grandchild as one subtree).
+  await rows.first().locator('.text').tap();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+a');
+
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator('.row.selected')).toHaveCount(4);
+
+  const metrics = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll('.row')).map((row) => {
+      const after = getComputedStyle(row, '::after');
+      const rect = row.getBoundingClientRect();
+      return {
+        classes: Array.from(row.classList),
+        depth: row.getAttribute('data-depth'),
+        topLeft: after.borderTopLeftRadius,
+        topRight: after.borderTopRightRadius,
+        bottomLeft: after.borderBottomLeftRadius,
+        bottomRight: after.borderBottomRightRadius,
+        afterLeft: rect.left + parseFloat(after.left),
+        bg: after.backgroundColor,
+      };
+    });
+  });
+
+  // First row: rounded top corners only.
+  expect(metrics[0].classes).toContain('selected-first');
+  expect(metrics[0].classes).not.toContain('selected-last');
+  expect(parseFloat(metrics[0].topLeft)).toBeGreaterThan(0);
+  expect(parseFloat(metrics[0].topRight)).toBeGreaterThan(0);
+  expect(parseFloat(metrics[0].bottomLeft)).toBe(0);
+  expect(parseFloat(metrics[0].bottomRight)).toBe(0);
+
+  // Middle rows: completely square joints.
+  for (const middle of [metrics[1], metrics[2]]) {
+    expect(middle.classes).not.toContain('selected-first');
+    expect(middle.classes).not.toContain('selected-last');
+    expect(parseFloat(middle.topLeft)).toBe(0);
+    expect(parseFloat(middle.topRight)).toBe(0);
+    expect(parseFloat(middle.bottomLeft)).toBe(0);
+    expect(parseFloat(middle.bottomRight)).toBe(0);
+  }
+
+  // Last row: rounded bottom corners only.
+  expect(metrics[3].classes).not.toContain('selected-first');
+  expect(metrics[3].classes).toContain('selected-last');
+  expect(parseFloat(metrics[3].topLeft)).toBe(0);
+  expect(parseFloat(metrics[3].topRight)).toBe(0);
+  expect(parseFloat(metrics[3].bottomLeft)).toBeGreaterThan(0);
+  expect(parseFloat(metrics[3].bottomRight)).toBeGreaterThan(0);
+
+  // All selected rows share the exact same left edge (aligned to shallowest row).
+  const expectedLeft = metrics[0].afterLeft;
+  for (const m of metrics) {
+    expect(Math.abs(m.afterLeft - expectedLeft)).toBeLessThan(0.5);
+  }
+
+  // Single selected row gets both classes and all four rounded corners.
+  await page.keyboard.press('Escape');
+  await rows.nth(3).locator('.text').tap();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(page.locator('.row.selected')).toHaveCount(1);
+  const single = await page.evaluate(() => {
+    const row = document.querySelector('.row.selected')!;
+    const after = getComputedStyle(row, '::after');
+    return {
+      classes: Array.from(row.classList),
+      topLeft: parseFloat(after.borderTopLeftRadius),
+      topRight: parseFloat(after.borderTopRightRadius),
+      bottomLeft: parseFloat(after.borderBottomLeftRadius),
+      bottomRight: parseFloat(after.borderBottomRightRadius),
+    };
+  });
+  expect(single.classes).toContain('selected-first');
+  expect(single.classes).toContain('selected-last');
+  expect(single.topLeft).toBeGreaterThan(0);
+  expect(single.topRight).toBeGreaterThan(0);
+  expect(single.bottomLeft).toBeGreaterThan(0);
+  expect(single.bottomRight).toBeGreaterThan(0);
+});
+
+test('active row with caret has a subtle background highlight distinct from selection', async ({ page }) => {
+  await page.goto('/?db=minimal-active-row&empty');
+  const rows = page.locator('.row');
+  const editor = rows.locator('.text[contenteditable]');
+  await rows.locator('.text').first().tap();
+  await editor.fill('First row');
+  await editor.press('Enter');
+  await editor.fill('Second row');
+
+  await expect(rows.nth(1)).toHaveClass(/\bfocused\b/);
+  await expect(rows.nth(0)).not.toHaveClass(/\bfocused\b/);
+
+  const activeBg = await rows.nth(1).evaluate((row) => getComputedStyle(row, '::after').backgroundColor);
+  expect(activeBg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(activeBg).not.toBe('transparent');
+
+  // ArrowUp moves the highlight to the first row.
+  await editor.press('ArrowUp');
+  await expect(rows.nth(0)).toHaveClass(/\bfocused\b/);
+  await expect(rows.nth(1)).not.toHaveClass(/\bfocused\b/);
+
+  // Selection uses a distinct color from active row highlight.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(rows.nth(0)).toHaveClass(/\bselected\b/);
+  const selectedBg = await rows.nth(0).evaluate((row) => getComputedStyle(row, '::after').backgroundColor);
+  expect(selectedBg).not.toBe(activeBg);
+
+  // Escape removes selection and focus highlight.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.row.focused')).toHaveCount(0);
+  await expect(page.locator('.row.selected')).toHaveCount(0);
+  const idleBg = await rows.nth(0).evaluate((row) => getComputedStyle(row, '::after').backgroundColor);
+  expect(idleBg).toBe('rgba(0, 0, 0, 0)');
+});

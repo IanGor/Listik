@@ -822,6 +822,12 @@ kbd {
   inset: 0 -8px 0 calc(var(--shift) - 8px);
   z-index: -1;
   background: var(--chip);
+  pointer-events: none;
+}
+
+.row.selected::after {
+  --selected-shift: calc(var(--indent) * min(var(--selected-depth, var(--depth)), var(--deep)) + var(--indent-deep) * max(0, var(--selected-depth, var(--depth)) - var(--deep)));
+  inset: 0 -8px 0 calc(var(--selected-shift) - 8px);
 }
 
 .row.selected .text,
@@ -3830,6 +3836,7 @@ body.is-dragging * {
     --text: light-dark(#202220, #e3e5e3);
     --muted: light-dark(#585b57, #aeb5b2);
     --faint: light-dark(#696b68, #a5aba9);
+    --row-focused: light-dark(rgb(32 34 32 / .045), rgb(227 229 227 / .055));
   }
 }
 
@@ -4025,7 +4032,27 @@ body.is-dragging * {
 }
 
 .minimal-outline .row.selected::after {
-  border-radius: 4px;
+  border-radius: 0;
+}
+
+.minimal-outline .row.selected.selected-first::after {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+
+.minimal-outline .row.selected.selected-last::after {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+
+.minimal-outline .row.focused:not(.selected):not(.menu-target)::after {
+  content: '';
+  position: absolute;
+  inset: 0 -8px 0 calc(var(--shift) - 8px);
+  z-index: -1;
+  border-radius: 6px;
+  background: var(--row-focused);
+  pointer-events: none;
 }
 
 .minimal-outline .tag {

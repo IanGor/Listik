@@ -193,7 +193,7 @@ export class Outliner {
   private setHomeRequests: Setter<number>;
   private setToast: Setter<string | null>;
   private setSelectionSignal: Setter<Selection | null>;
-  private selectionCache: { selection: Selection; version: number; set: Set<RowKey>; roots: RowKey[] } | null = null;
+  private selectionCache: { selection: Selection; version: number; set: Set<RowKey>; roots: RowKey[]; first: RowKey | null; last: RowKey | null; minDepth: number } | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCheck = new Map<NodeId, Sinking>();
   private pendingSearch: number | null = null;
@@ -306,6 +306,12 @@ export class Outliner {
     return this.selectionInfo().roots;
   }
 
+  /** First and last visible selected rows and their shallowest nesting depth. Reactive. */
+  selectionBounds(): { first: RowKey | null; last: RowKey | null; minDepth: number } {
+    const { first, last, minDepth } = this.selectionInfo();
+    return { first, last, minDepth };
+  }
+
   /** Does the row show one of two or more copies of a bullet (model/mirrors.ts)? Backspace at its start takes out that copy alone. */
   isCopy(key: RowKey): boolean {
     const id = nodeOf(key);
@@ -317,16 +323,19 @@ export class Outliner {
     return this.doc.content(nodeOf(key));
   }
 
-  private selectionInfo(): { set: Set<RowKey>; roots: RowKey[] } {
+  private selectionInfo(): { set: Set<RowKey>; roots: RowKey[]; first: RowKey | null; last: RowKey | null; minDepth: number } {
     const selection = this.selection();
     const version = this.rowsVersion();
-    if (!selection) return { set: new Set(), roots: [] };
+    if (!selection) return { set: new Set(), roots: [], first: null, last: null, minDepth: 0 };
     const cache = this.selectionCache;
     if (cache && cache.selection === selection && cache.version === version) return cache;
     const a = this.rows.indexOf(selection.anchor);
     const h = this.rows.indexOf(selection.head);
     const set = new Set<RowKey>();
     const roots: RowKey[] = [];
+    let first: RowKey | null = null;
+    let last: RowKey | null = null;
+    let minDepth = Infinity;
     if (a >= 0 && h >= 0) {
       const start = Math.min(a, h);
       let end = Math.max(a, h) + 1;
@@ -337,13 +346,17 @@ export class Outliner {
         if (!selection.exact) end = Math.max(end, sub);
         const key = this.rows.ids[i];
         set.add(key);
+        if (first === null) first = key;
+        last = key;
+        const depth = this.rows.depths[i];
+        if (depth < minDepth) minDepth = depth;
         if (i >= rootEnd) {
           roots.push(key);
           rootEnd = sub;
         }
       }
     }
-    this.selectionCache = { selection, version, set, roots };
+    this.selectionCache = { selection, version, set, roots, first, last, minDepth: set.size ? minDepth : 0 };
     return this.selectionCache;
   }
 
