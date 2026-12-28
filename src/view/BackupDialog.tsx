@@ -86,6 +86,7 @@ export function BackupDialog(props: {
   };
 
   const confirmRestore = async (file: DriveBackupFile) => {
+    if (props.o.readOnly) return;
     setBusy(true);
     setError(null);
     setNeedsClientId(false);
@@ -187,7 +188,7 @@ export function BackupDialog(props: {
                     type="button"
                     class="minimal-drive-btn minimal-backup-danger"
                     data-action="minimal.backups.confirm-restore"
-                    disabled={busy()}
+                    disabled={busy() || props.o.readOnly}
                     onClick={() => void confirmRestore(file())}
                   >
                     {busy() ? 'Восстанавливаю…' : 'Подтвердить откат'}
@@ -214,7 +215,7 @@ export function BackupDialog(props: {
                     type="button"
                     class="minimal-drive-btn"
                     data-action="minimal.backups.restore"
-                    disabled={busy()}
+                    disabled={busy() || props.o.readOnly}
                     onClick={() => setConfirming(file)}
                   >
                     Откатиться

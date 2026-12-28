@@ -212,26 +212,43 @@ async function requestAccessToken(clientId: string, silent = false): Promise<str
   });
 }
 
+function assertDriveAuth(res: Response): void {
+  if (res.status === 401) {
+    saveSessionToken(null);
+    throw new Error('Сессия Google истекла — повторите вход');
+  }
+}
+
 async function ensureListikFolder(token: string): Promise<string> {
+  let saved: string | null = null;
   try {
-    const saved = localStorage.getItem(FOLDER_ID_KEY);
-    if (saved) {
-      const check = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(saved)}?fields=id,trashed`, {
+    saved = localStorage.getItem(FOLDER_ID_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+  if (saved) {
+    let check: Response | null = null;
+    try {
+      check = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(saved)}?fields=id,trashed`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+    } catch {
+      // Fall through to search/create.
+    }
+    if (check) {
+      assertDriveAuth(check);
       if (check.ok) {
         const meta = await check.json() as { id?: string; trashed?: boolean };
         if (meta.id && !meta.trashed) return meta.id;
       }
     }
-  } catch {
-    // Fall through to search/create.
   }
 
   const q = encodeURIComponent(`name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
   const search = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  assertDriveAuth(search);
   if (search.ok) {
     const data = await search.json() as { files?: { id: string }[] };
     if (data.files?.[0]?.id) {
@@ -251,6 +268,7 @@ async function ensureListikFolder(token: string): Promise<string> {
       mimeType: 'application/vnd.google-apps.folder',
     }),
   });
+  assertDriveAuth(create);
   if (!create.ok) throw new Error(`Не удалось создать папку ${FOLDER_NAME} на Google Диске (${create.status})`);
   const created = await create.json() as { id: string };
   try { localStorage.setItem(FOLDER_ID_KEY, created.id); } catch { /* noop */ }
@@ -290,19 +308,28 @@ export async function uploadToGoogleDrive(file: File): Promise<UploadedFile> {
 }
 
 async function ensureBackupsFolder(token: string): Promise<string> {
+  let saved: string | null = null;
   try {
-    const saved = localStorage.getItem(BACKUPS_FOLDER_ID_KEY);
-    if (saved) {
-      const check = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(saved)}?fields=id,trashed`, {
+    saved = localStorage.getItem(BACKUPS_FOLDER_ID_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+  if (saved) {
+    let check: Response | null = null;
+    try {
+      check = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(saved)}?fields=id,trashed`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+    } catch {
+      // Fall through to search/create.
+    }
+    if (check) {
+      assertDriveAuth(check);
       if (check.ok) {
         const meta = await check.json() as { id?: string; trashed?: boolean };
         if (meta.id && !meta.trashed) return meta.id;
       }
     }
-  } catch {
-    // Fall through to search/create.
   }
 
   const parentId = await ensureListikFolder(token);
@@ -310,6 +337,7 @@ async function ensureBackupsFolder(token: string): Promise<string> {
   const search = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  assertDriveAuth(search);
   if (search.ok) {
     const data = await search.json() as { files?: { id: string }[] };
     if (data.files?.[0]?.id) {
@@ -330,6 +358,7 @@ async function ensureBackupsFolder(token: string): Promise<string> {
       parents: [parentId],
     }),
   });
+  assertDriveAuth(create);
   if (!create.ok) throw new Error(`Не удалось создать папку ${BACKUPS_FOLDER_NAME} на Google Диске (${create.status})`);
   const created = await create.json() as { id: string };
   try { localStorage.setItem(BACKUPS_FOLDER_ID_KEY, created.id); } catch { /* noop */ }

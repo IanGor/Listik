@@ -833,3 +833,95 @@ test('calendar days use editable daynote_template #template node created at root
   await page.locator('.minimal-cal-today').click();
   await expect(page.locator('.row .text')).toHaveText(['#daynote', '#notes', '📅']);
 });
+
+test('expanding a node by chevron keeps the parent pinned without jumping to focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('/?db=chevron-scroll-pin-e2e');
+
+  const firstText = page.locator('.row .text').first();
+  await firstText.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Верх 1');
+  for (let i = 2; i <= 30; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(`Строка ${i}`);
+  }
+
+  // Turn row 22 into a collapsed parent with 5 children.
+  const parentText = page.locator('.row .text', { hasText: /^Строка 22$/ });
+  await parentText.click();
+  for (let c = 1; c <= 5; c++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(`Ребёнок ${c}`);
+    if (c === 1) await page.keyboard.press('Tab');
+  }
+  const parentRow = page.locator('.row', { hasText: /^Строка 22$/ });
+  await parentRow.locator('.toggle').click();
+  await expect(page.locator('.row .text', { hasText: /^Ребёнок 1$/ })).toHaveCount(0);
+
+  // 1) Put caret in the very first row, scroll down so it is above the viewport, then expand parent.
+  const scroller = page.locator('.scroller');
+  await scroller.evaluate((el) => { el.scrollTop = 0; });
+  await page.locator('.row .text', { hasText: /^Верх 1$/ }).click();
+  await parentRow.scrollIntoViewIfNeeded();
+  await scroller.evaluate((el) => { el.scrollTop = Math.max(0, el.scrollTop - 120); });
+  await page.waitForTimeout(100);
+
+  const before1 = await page.evaluate(() => {
+    const s = document.querySelector('.scroller')!;
+    const rows = Array.from(document.querySelectorAll('.row'));
+    const p = rows.find((r) => r.querySelector('.text')?.textContent === 'Строка 22')!;
+    return {
+      scrollTop: s.scrollTop,
+      parentTop: p.getBoundingClientRect().top,
+      firstTop: rows[0].getBoundingClientRect().top,
+      scrollerTop: s.getBoundingClientRect().top,
+    };
+  });
+  expect(before1.scrollTop).toBeGreaterThan(200);
+  expect(before1.firstTop).toBeLessThan(before1.scrollerTop);
+
+  await parentRow.locator('.toggle').click();
+  await expect(page.locator('.row .text', { hasText: /^Ребёнок 1$/ })).toBeVisible();
+  await page.waitForTimeout(150);
+
+  const after1 = await page.evaluate(() => {
+    const s = document.querySelector('.scroller')!;
+    const p = Array.from(document.querySelectorAll('.row')).find((r) => r.querySelector('.text')?.textContent === 'Строка 22')!;
+    const c = Array.from(document.querySelectorAll('.row')).find((r) => r.querySelector('.text')?.textContent === 'Ребёнок 1')!;
+    return {
+      scrollTop: s.scrollTop,
+      parentTop: p.getBoundingClientRect().top,
+      childTop: c.getBoundingClientRect().top,
+    };
+  });
+  expect(Math.abs(after1.scrollTop - before1.scrollTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after1.parentTop - before1.parentTop)).toBeLessThanOrEqual(1);
+  expect(after1.childTop).toBeGreaterThan(after1.parentTop);
+
+  // Collapse again, then 2) put caret in a row below the parent and expand it.
+  await parentRow.locator('.toggle').click();
+  await expect(page.locator('.row .text', { hasText: /^Ребёнок 1$/ })).toHaveCount(0);
+
+  const belowText = page.locator('.row .text', { hasText: /^Строка 25$/ });
+  await belowText.click();
+  await page.waitForTimeout(100);
+
+  const before2 = await page.evaluate(() => {
+    const s = document.querySelector('.scroller')!;
+    const p = Array.from(document.querySelectorAll('.row')).find((r) => r.querySelector('.text')?.textContent === 'Строка 22')!;
+    return { scrollTop: s.scrollTop, parentTop: p.getBoundingClientRect().top };
+  });
+
+  await parentRow.locator('.toggle').click();
+  await expect(page.locator('.row .text', { hasText: /^Ребёнок 5$/ })).toBeVisible();
+  await page.waitForTimeout(150);
+
+  const after2 = await page.evaluate(() => {
+    const s = document.querySelector('.scroller')!;
+    const p = Array.from(document.querySelectorAll('.row')).find((r) => r.querySelector('.text')?.textContent === 'Строка 22')!;
+    return { scrollTop: s.scrollTop, parentTop: p.getBoundingClientRect().top };
+  });
+  expect(Math.abs(after2.scrollTop - before2.scrollTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after2.parentTop - before2.parentTop)).toBeLessThanOrEqual(1);
+});

@@ -635,9 +635,9 @@ export function Outline(props: { o: Outliner }) {
   createEffect(() => {
     const focus = o.focus();
     if (focus && focus === viewportCaret) return;
-    const id = focus?.id ?? o.selection()?.head;
+    const selection = o.selection();
+    const id = focus?.id ?? selection?.head;
     if (!id) return;
-    o.rowsVersion();
     const i = o.rows.indexOf(id);
     if (i >= 0) ensureVisible(i);
     if (focus) requestAnimationFrame(revealCaret);

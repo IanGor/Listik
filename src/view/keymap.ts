@@ -147,7 +147,11 @@ export function onSelectionKeys(e: KeyboardEvent, o: Outliner): boolean {
   if (e.key === 'Escape') return handle(() => o.select(null));
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     const up = e.key === 'ArrowUp';
-    if ((mod || e.altKey) && e.shiftKey) return handle(() => o.run((ctx) => (up ? cmd.moveUpMany : cmd.moveDownMany)(ctx, roots())));
+    if ((mod || e.altKey) && e.shiftKey) return handle(() => {
+      o.run((ctx) => (up ? cmd.moveUpMany : cmd.moveDownMany)(ctx, roots()));
+      const next = o.selection();
+      if (next) o.select({ ...next });
+    });
     if (mod || e.altKey) return false;
     if (e.shiftKey) return handle(() => o.extendSelection(up ? -1 : 1));
     return handle(() => o.setFocus({ id: selection.head, caret: 0 }));

@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { Doc, TRASH } from '../src/model/doc';
 import { checkInvariants } from '../src/model/invariants';
 import { serialize } from '../src/persist/serialize';
 import { Outliner } from '../src/view/outliner';
 import * as cmd from '../src/model/commands';
+import { hasCachedDriveToken, listGoogleDriveBackups, uploadBackupToGoogleDrive } from '../src/view/gdrive';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 describe('Outliner.restoreFromSnapshot', () => {
   it('restores outline, trash, tasks, favorites, and mirrors while preserving invariants and undo', () => {
@@ -68,5 +75,44 @@ describe('Outliner.restoreFromSnapshot', () => {
     expect(() => o.restoreFromSnapshot('{broken')).toThrow();
     expect(doc.get(first).text).toBe('Целый');
     checkInvariants(doc);
+  });
+});
+
+describe('Google Drive backup auth handling', () => {
+  const seedToken = () => {
+    localStorage.setItem('listik-gdrive-client-id', 'test-client.apps.googleusercontent.com');
+    sessionStorage.setItem('listik-gdrive-token', JSON.stringify({
+      value: 'expired-token',
+      expiresAt: Date.now() + 60 * 60_000,
+    }));
+  };
+
+  it('clears cached token on 401 while checking a saved folder', async () => {
+    seedToken();
+    localStorage.setItem('listik-gdrive-backups-folder-id', 'saved-folder');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
+
+    await expect(listGoogleDriveBackups()).rejects.toThrow('Сессия Google истекла');
+    expect(hasCachedDriveToken()).toBe(false);
+    expect(sessionStorage.getItem('listik-gdrive-token')).toBeNull();
+  });
+
+  it('clears cached token on 401 while searching or creating backup folders', async () => {
+    seedToken();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
+
+    await expect(listGoogleDriveBackups()).rejects.toThrow('Сессия Google истекла');
+    expect(hasCachedDriveToken()).toBe(false);
+
+    // 401 on folder creation during upload also clears the token.
+    seedToken();
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Response('{}', { status: 401 });
+      return new Response(JSON.stringify({ files: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(uploadBackupToGoogleDrive('{}', { manual: true })).rejects.toThrow('Сессия Google истекла');
+    expect(hasCachedDriveToken()).toBe(false);
   });
 });

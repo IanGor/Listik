@@ -46,6 +46,11 @@ export function SelectionBar(props: { o: Outliner }) {
     void copy();
     o.deleteRows(targetRoots);
   };
+  const moveSelection = (up: boolean) => {
+    o.run((ctx) => (up ? cmd.moveUpMany : cmd.moveDownMany)(ctx, roots()));
+    const next = o.selection();
+    if (next) o.select({ ...next });
+  };
   const visible = () => !!o.selection()?.touch;
 
   const scrolling = (el: HTMLElement) => {
@@ -90,10 +95,10 @@ export function SelectionBar(props: { o: Outliner }) {
             <button type="button" data-action="SelectionBar.8" title="Вложить" aria-label="Вложить" onClick={() => o.run((ctx) => cmd.indentMany(ctx, roots()))}>
               <Icon paths={INDENT_ICON} />
             </button>
-            <button type="button" data-action="SelectionBar.5" title="Вверх" aria-label="Вверх" onClick={() => o.run((ctx) => cmd.moveUpMany(ctx, roots()))}>
+            <button type="button" data-action="SelectionBar.5" title="Вверх" aria-label="Вверх" onClick={() => moveSelection(true)}>
               <Icon paths={UP_ICON} />
             </button>
-            <button type="button" data-action="SelectionBar.6" title="Вниз" aria-label="Вниз" onClick={() => o.run((ctx) => cmd.moveDownMany(ctx, roots()))}>
+            <button type="button" data-action="SelectionBar.6" title="Вниз" aria-label="Вниз" onClick={() => moveSelection(false)}>
               <Icon paths={DOWN_ICON} />
             </button>
             <span class="selectionbar-sep" aria-hidden="true" />
