@@ -274,3 +274,28 @@ describe('isWrapMarker and wrapSelection', () => {
     expect(wrapSelection('a \n b', 1, 4, '_')).toBeNull();
   });
 });
+
+describe('decorate linkSyntax vs text formatting markers', () => {
+  it('keeps formatting markers visible and marks only link/URL delimiters as linkSyntax', () => {
+    const pieces = decorate('**жирный** *курсив* _ещё_ ==g:маркер== [[ссылка]] [текст](https://example.com) [**ссылка**](https://example.org)', [], true);
+    const markers = pieces.filter((p) => p.marker).map((p) => ({ text: p.text, linkSyntax: !!p.linkSyntax }));
+    expect(markers).toEqual([
+      { text: '**', linkSyntax: false },
+      { text: '**', linkSyntax: false },
+      { text: '*', linkSyntax: false },
+      { text: '*', linkSyntax: false },
+      { text: '_', linkSyntax: false },
+      { text: '_', linkSyntax: false },
+      { text: '==g:', linkSyntax: false },
+      { text: '==', linkSyntax: false },
+      { text: '[[', linkSyntax: true },
+      { text: ']]', linkSyntax: true },
+      { text: '[', linkSyntax: true },
+      { text: '](https://example.com)', linkSyntax: true },
+      { text: '[', linkSyntax: true },
+      { text: '**', linkSyntax: false },
+      { text: '**', linkSyntax: false },
+      { text: '](https://example.org)', linkSyntax: true },
+    ]);
+  });
+});

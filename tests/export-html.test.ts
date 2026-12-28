@@ -35,10 +35,13 @@ describe('standalone branch HTML', () => {
   it('retains rich formatting and links only to targets included in the exported branch', () => {
     const o = source(['Outside', 'Project', '  **Bold** *Italic* ==g:Highlight== [[Inside]] [[Outside]] [Website](https://example.com)', '  Inside'], 'Project');
     const { html } = exportBranchHtml(o);
-    expect(html).toContain('<strong>Bold</strong>');
-    expect(html).toContain('<em>Italic</em>');
-    expect(html).toContain('<mark class="g">Highlight</mark>');
+    expect(html).toContain('.md-marker { color:var(--faint); font-weight:400; font-style:normal }');
+    expect(html).toContain('<span class="md-marker">**</span><strong>Bold</strong><span class="md-marker">**</span>');
+    expect(html).toContain('<span class="md-marker">*</span><em>Italic</em><span class="md-marker">*</span>');
+    expect(html).toContain('<span class="md-marker">==g:</span><mark class="g">Highlight</mark><span class="md-marker">==</span>');
     expect(html).toContain('<a href="#node-1">Inside</a>');
+    expect(html).not.toContain('[[Inside]]');
+    expect(html).not.toContain('[Website](https://example.com)');
     expect(html).not.toMatch(/<a[^>]*>Outside<\/a>/);
     expect(html).toContain('href="https://example.com"');
   });

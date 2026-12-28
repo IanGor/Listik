@@ -54,7 +54,7 @@ export function Pieces(props: { o: Outliner; pieces: Piece[]; query: Query | nul
   return (
     <For each={props.pieces}>
       {(p) => {
-        if (p.marker) return <span class="md-marker">{p.text}</span>;
+        if (p.marker) return <span class={p.linkSyntax ? 'md-marker-hidden' : 'md-marker'}>{p.text}</span>;
         const plain = p.hit ? <mark>{p.text}</mark> : p.text;
         const inner = p.link !== undefined
           ? (!resolveLink(props.o.doc, props.o.text, p.link)

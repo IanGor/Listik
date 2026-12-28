@@ -922,9 +922,15 @@ mark,
   text-decoration-color: currentColor;
 }
 
-/* Formatting (model/format.ts): markers hidden, what they enclose coloured. */
-.md-marker {
+/* Formatting (model/format.ts): text markers stay visible and muted; link delimiters stay hidden. */
+.md-marker-hidden {
   display: none;
+}
+
+.md-marker {
+  color: var(--faint);
+  font-weight: 400;
+  font-style: normal;
 }
 
 .md-bold {

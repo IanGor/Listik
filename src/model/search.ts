@@ -326,8 +326,10 @@ export interface Piece {
   /** Inside `**bold**` or `*italic*` (model/format.ts). */
   bold?: true;
   italic?: true;
-  /** A formatting marker itself: hidden in the static view. */
+  /** A formatting marker itself. */
   marker?: true;
+  /** Link/URL delimiter syntax (`[[`, `]]`, `[`, `](url)`): stays hidden in static view and HTML export. */
+  linkSyntax?: true;
   /** Part of a `[[link]]` (model/links.ts): the title it leads to. Tags inside a link are just text. */
   link?: string;
   /** Part of a web address (model/format.ts): where it leads. */
@@ -360,6 +362,26 @@ export function decorate(text: string, terms: string[], withHighlights = false):
   let link = 0;
   const web = flags ? webLinks(text) : [];
   let w = 0;
+  const isLinkSyntaxAt = (idx: number): boolean => {
+    const f = marks[idx];
+    if (!(f & MARKER)) return false;
+    if (f & LINK) {
+      let ll = link;
+      while (ll < links.length && links[ll].index + links[ll][0].length <= idx) ll++;
+      const mLink = links[ll];
+      if (!mLink) return false;
+      const lStart = mLink.index;
+      const lEnd = lStart + mLink[0].length;
+      return idx < lStart + 2 || idx >= lEnd - 2;
+    }
+    if (f & URL) {
+      let ww = w;
+      while (ww < web.length && web[ww].end <= idx) ww++;
+      const lbl = web[ww]?.label;
+      return !!lbl && (idx < lbl.start || idx >= lbl.end);
+    }
+    return false;
+  };
   const highlights = withHighlights && flags ? highlightsOf(text) : [];
   let hl = 0;
   let pos = 0;
@@ -367,8 +389,9 @@ export function decorate(text: string, terms: string[], withHighlights = false):
     const end = pos + s.text.length;
     for (let cur = pos; cur < end;) {
       const m = marks[cur];
+      const ls = isLinkSyntaxAt(cur);
       let next = cur + 1;
-      while (next < end && marks[next] === m) next++;
+      while (next < end && marks[next] === m && isLinkSyntaxAt(next) === ls) next++;
       const piece: Piece = { text: text.slice(cur, next) };
       if (m & LINK) {
         while (links[link].index + links[link][0].length <= cur) link++;
@@ -378,8 +401,10 @@ export function decorate(text: string, terms: string[], withHighlights = false):
         piece.url = web[w].href;
       } else if (s.tag) piece.tag = s.tag;
       if (m & HIT) piece.hit = true;
-      if (m & MARKER) piece.marker = true;
-      else {
+      if (m & MARKER) {
+        piece.marker = true;
+        if (ls) piece.linkSyntax = true;
+      } else {
         if (m & BOLD) piece.bold = true;
         if (m & ITALIC) piece.italic = true;
         if (m & HIGHLIGHT) {

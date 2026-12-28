@@ -33,7 +33,7 @@ async function openStoredOutline(page: Page, name: string, outline: StoredOutlin
 
 test('inline formatting and internal links work in a stored outline', async ({ page }) => {
   await openStoredOutline(page, 'minimal-internal-link', {
-    lines: ['Обычный **Жирный** *курсив* ***вместе*** [[Цель]]', 'Раздел', '  Цель', '    Содержимое цели'],
+    lines: ['Обычный **Жирный** *курсив* ***вместе*** ==маркер== [[Цель]]', 'Раздел', '  Цель', '    Содержимое цели'],
   });
 
   const row = page.locator('.row').first();
@@ -44,6 +44,34 @@ test('inline formatting and internal links work in a stored outline', async ({ p
   await expect(italic).toHaveCSS('font-style', 'italic');
   await expect(both).toHaveCSS('font-weight', '700');
   await expect(both).toHaveCSS('font-style', 'italic');
+
+  // Text formatting markers stay visible and muted; link delimiters remain hidden.
+  const markerInfo = await row.evaluate((el) => {
+    const textColor = getComputedStyle(el.querySelector('.text')!).color;
+    const shown = [...el.querySelectorAll('.md-marker')].map((m) => ({
+      text: m.textContent,
+      display: getComputedStyle(m).display,
+      color: getComputedStyle(m).color,
+      weight: getComputedStyle(m).fontWeight,
+      style: getComputedStyle(m).fontStyle,
+    }));
+    const hidden = [...el.querySelectorAll('.md-marker-hidden')].map((m) => ({
+      text: m.textContent,
+      display: getComputedStyle(m).display,
+    }));
+    return { textColor, shown, hidden };
+  });
+  expect(markerInfo.shown.map((m) => m.text)).toEqual(['**', '**', '*', '*', '**', '*', '*', '**', '==', '==']);
+  for (const m of markerInfo.shown) {
+    expect(m.display).not.toBe('none');
+    expect(m.color).not.toBe(markerInfo.textColor);
+    expect(m.weight).toBe('400');
+    expect(m.style).toBe('normal');
+  }
+  expect(markerInfo.hidden.map((m) => m.text)).toEqual(['[[', ']]']);
+  for (const m of markerInfo.hidden) {
+    expect(m.display).toBe('none');
+  }
 
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });

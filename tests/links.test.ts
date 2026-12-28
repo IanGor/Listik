@@ -74,10 +74,10 @@ describe('decorate with links', () => {
     const pieces = decorate(text, []);
     expect(pieces).toEqual([
       { text: 'см. ' },
-      { text: '[[', marker: true, link: 'Пьер #герой' },
+      { text: '[[', marker: true, linkSyntax: true, link: 'Пьер #герой' },
       { text: 'Пьер ', link: 'Пьер #герой' },
       { text: '#герой', link: 'Пьер #герой' },
-      { text: ']]', marker: true, link: 'Пьер #герой' },
+      { text: ']]', marker: true, linkSyntax: true, link: 'Пьер #герой' },
       { text: ' и ' },
       { text: '#салон', tag: 'салон' },
     ]);
@@ -86,13 +86,15 @@ describe('decorate with links', () => {
 
   it('keeps search hits and formatting inside a link', () => {
     expect(decorate('[[**Пьер**]] [[Анна]]', ['пьер'])).toEqual([
-      { text: '[[**', marker: true, link: '**Пьер**' },
+      { text: '[[', marker: true, linkSyntax: true, link: '**Пьер**' },
+      { text: '**', marker: true, link: '**Пьер**' },
       { text: 'Пьер', link: '**Пьер**', hit: true, bold: true },
-      { text: '**]]', marker: true, link: '**Пьер**' },
+      { text: '**', marker: true, link: '**Пьер**' },
+      { text: ']]', marker: true, linkSyntax: true, link: '**Пьер**' },
       { text: ' ' },
-      { text: '[[', marker: true, link: 'Анна' },
+      { text: '[[', marker: true, linkSyntax: true, link: 'Анна' },
       { text: 'Анна', link: 'Анна' },
-      { text: ']]', marker: true, link: 'Анна' },
+      { text: ']]', marker: true, linkSyntax: true, link: 'Анна' },
     ]);
   });
 

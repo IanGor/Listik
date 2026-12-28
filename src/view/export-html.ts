@@ -23,6 +23,7 @@ input[type=checkbox] { accent-color:var(--primary); width:15px; height:15px; mar
 a { color:var(--link); text-underline-offset:3px }
 .tag { color:var(--tag); background:var(--tag-chip); border-radius:4px; padding:0 3px }
 .tag-at { color:var(--tag-at); background:var(--tag-at-chip) }
+.md-marker { color:var(--faint); font-weight:400; font-style:normal }
 strong { color:var(--bold) } em { color:var(--italic) } strong em, em strong { color:var(--bold-italic) }
 mark { color:inherit; background:var(--hl-y); border-radius:3px }
 mark.g { background:var(--hl-g) } mark.r { background:var(--hl-r) } mark.c { background:var(--hl-c) }
@@ -88,7 +89,8 @@ export function exportBranchHtml(o: Pick<Outliner, 'doc' | 'rows' | 'text' | 'zo
     for (let i=children.length-1;i>=0;i--) stack.push({ key:o.rows.childKey(key, children[i]), depth:depth+1 });
   }
   const linkCache = new Map<string, string | undefined>();
-  const inline = (text: string) => decorate(text, [], true).filter(p => !p.marker).map(p => {
+  const inline = (text: string) => decorate(text, [], true).filter(p => !p.linkSyntax).map(p => {
+    if (p.marker) return `<span class="md-marker">${escape(p.text)}</span>`;
     let html = escape(p.text);
     if (p.link !== undefined) {
       if (!linkCache.has(p.link)) {
