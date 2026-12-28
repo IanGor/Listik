@@ -10,7 +10,7 @@ import { decorate, type Piece, type Query } from '../model/search';
 import { TIME_COMMAND, timeCommandBefore, timeOfDay } from '../model/time';
 import { lineHeight, offsetFromPoint, offsetNear, selectRange, selectionIn, setCaret } from './caret';
 import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
-import { onEditorKeyDown } from './keymap';
+import { onEditorKeyDown, wrapBeforeInput } from './keymap';
 import { RefBadge, type RefPopoverRequest } from './MinimalRefs';
 import type { FocusRequest, Outliner } from './outliner';
 import { LINE_TEXT, readBullets } from './outline-clipboard';
@@ -529,7 +529,9 @@ function Editable(props: { o: Outliner; id: RowKey; onMouseDown?: (e: MouseEvent
       onInput={onInput}
       onCopy={onCopy}
       onPaste={onPaste}
-      onBeforeInput={(e) => beforeInput(e, o, el, () => el.textContent ?? '', write, (t) => o.type(id, t))}
+      onBeforeInput={(e) => {
+        if (!wrapBeforeInput(e, o, id, el)) beforeInput(e, o, el, () => el.textContent ?? '', write, (t) => o.type(id, t));
+      }}
     />
   );
 }

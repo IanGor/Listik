@@ -1,4 +1,5 @@
 import * as cmd from '../model/commands';
+import { isWrapMarker } from '../model/format';
 import { nodeOf, type RowKey } from '../model/rows';
 import { caretOnFirstLine, caretOnLastLine, caretX, focusIn, selectRange, selectionIn } from './caret';
 import type { Outliner } from './outliner';
@@ -28,6 +29,21 @@ export function highlightSelection(o: Outliner, id: RowKey, el: HTMLElement): vo
   const [start, end] = selectionIn(el) ?? [0, 0];
   const r = o.toggleHighlight(id, start, end);
   if (r) selectRange(el, r.start, r.end);
+}
+
+/**
+ * Wraps the current selection when the user types `*`, `_`, or `=` instead of
+ * replacing it; leaves the inner text selected so repeated presses build `**`/`==`.
+ */
+export function wrapBeforeInput(e: InputEvent, o: Outliner, id: RowKey, el: HTMLElement): boolean {
+  if (e.isComposing || !e.cancelable || e.inputType !== 'insertText' || !e.data || !isWrapMarker(e.data)) return false;
+  const sel = selectionIn(el);
+  if (!sel || sel[0] >= sel[1]) return false;
+  const r = o.wrap(id, sel[0], sel[1], e.data);
+  if (!r) return false;
+  e.preventDefault();
+  selectRange(el, r.start, r.end);
+  return true;
 }
 
 /** Keyboard handling for the row being edited (`el` is its contenteditable). */

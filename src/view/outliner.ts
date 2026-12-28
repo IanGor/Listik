@@ -6,7 +6,7 @@ import {
 import { appendTrees, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setOutlineDepth, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
-import { highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, type HighlightColor } from '../model/format';
+import { highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, wrapSelection, type HighlightColor, type WrapMarker } from '../model/format';
 import { History, focusAfter, type HistoryEntry } from '../model/history';
 import { linkEnd, resolveLink, titleOf } from '../model/links';
 import { VisibleRows, contextOf, keepSet, nodeOf, type RowKey } from '../model/rows';
@@ -1509,6 +1509,19 @@ export class Outliner {
     if (this.readOnly) return null;
     const n = this.contentOf(id);
     const next = toggleHighlight(n.text, start, end);
+    this.run((ctx) => {
+      setText(ctx, id, next.text);
+      return { id, caret: next.end };
+    }, { id, caret: end });
+    return next;
+  }
+
+  /** Wrap `[start, end]` in a single typed marker (`*`, `_`, or `=`) as one undo step. */
+  wrap(id: RowKey, start: number, end: number, marker: WrapMarker): { start: number; end: number } | null {
+    if (this.readOnly) return null;
+    const n = this.contentOf(id);
+    const next = wrapSelection(n.text, start, end, marker);
+    if (!next) return null;
     this.run((ctx) => {
       setText(ctx, id, next.text);
       return { id, caret: next.end };

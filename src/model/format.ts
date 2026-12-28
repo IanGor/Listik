@@ -324,3 +324,34 @@ export function toggleFormat(text: string, start: number, end: number, marker: '
   if (wrapped) return { text: text.slice(0, start - n) + text.slice(start, end) + text.slice(end + n), start: start - n, end: end - n };
   return { text: text.slice(0, start) + marker + text.slice(start, end) + marker + text.slice(end), start: start + n, end: end + n };
 }
+
+export type WrapMarker = '*' | '_' | '=';
+
+/** Whether a single typed character wraps a non-empty selection instead of replacing it. */
+export function isWrapMarker(ch: string): ch is WrapMarker {
+  return ch === '*' || ch === '_' || ch === '=';
+}
+
+/**
+ * Wraps the selected text in `marker` (`*`, `_`, or `=`), keeping leading and
+ * trailing whitespace outside the markers and the selection on the inner text.
+ * Returns null for empty or whitespace-only selections.
+ */
+export function wrapSelection(
+  text: string,
+  start: number,
+  end: number,
+  marker: WrapMarker,
+): { text: string; start: number; end: number } | null {
+  if (start >= end) return null;
+  const selected = text.slice(start, end);
+  const core = selected.trim();
+  if (!core) return null;
+  const coreStart = start + selected.indexOf(core);
+  const coreEnd = coreStart + core.length;
+  return {
+    text: text.slice(0, coreStart) + marker + core + marker + text.slice(coreEnd),
+    start: coreStart + marker.length,
+    end: coreEnd + marker.length,
+  };
+}

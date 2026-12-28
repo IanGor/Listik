@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOLD, HIGHLIGHT, ITALIC, MARKER, URL, caretOutside, emptyHighlightAt, formatFlags, highlightAt, highlightsOf, inlineStyleAt, linkOver, plainText, setHighlightColor, toggleFormat, toggleHighlight, webLinks } from '../src/model/format';
+import { BOLD, HIGHLIGHT, ITALIC, MARKER, URL, caretOutside, emptyHighlightAt, formatFlags, highlightAt, highlightsOf, inlineStyleAt, isWrapMarker, linkOver, plainText, setHighlightColor, toggleFormat, toggleHighlight, webLinks, wrapSelection } from '../src/model/format';
 import { decorate } from '../src/model/search';
 
 /** Flags as a string: b bold, i italic, B bold+italic, m marker, . plain. */
@@ -228,5 +228,49 @@ describe('Markdown links [words](address)', () => {
     expect(linkOver('слово', 2, 2, 'https://ya.ru')).toBeNull();
     expect(linkOver('   ', 0, 3, 'https://ya.ru')).toBeNull();
     expect(linkOver('[[Пьер]]', 0, 8, 'https://ya.ru')).toBeNull();
+  });
+});
+
+describe('isWrapMarker and wrapSelection', () => {
+  it('recognizes only single *, _ and =', () => {
+    expect(isWrapMarker('*')).toBe(true);
+    expect(isWrapMarker('_')).toBe(true);
+    expect(isWrapMarker('=')).toBe(true);
+    expect(isWrapMarker('**')).toBe(false);
+    expect(isWrapMarker('a')).toBe(false);
+    expect(isWrapMarker('')).toBe(false);
+    expect(isWrapMarker('[')).toBe(false);
+  });
+
+  it('builds *, **, *** sequentially while keeping inner text selected', () => {
+    const r1 = wrapSelection('hello world', 6, 11, '*')!;
+    expect(r1).toEqual({ text: 'hello *world*', start: 7, end: 12 });
+    const r2 = wrapSelection(r1.text, r1.start, r1.end, '*')!;
+    expect(r2).toEqual({ text: 'hello **world**', start: 8, end: 13 });
+    const r3 = wrapSelection(r2.text, r2.start, r2.end, '*')!;
+    expect(r3).toEqual({ text: 'hello ***world***', start: 9, end: 14 });
+  });
+
+  it('wraps with _ and builds == in two presses of =', () => {
+    expect(wrapSelection('слово', 0, 5, '_')).toEqual({ text: '_слово_', start: 1, end: 6 });
+    const e1 = wrapSelection('слово', 0, 5, '=')!;
+    expect(e1).toEqual({ text: '=слово=', start: 1, end: 6 });
+    expect(highlightsOf(e1.text)).toEqual([]);
+    const e2 = wrapSelection(e1.text, e1.start, e1.end, '=')!;
+    expect(e2).toEqual({ text: '==слово==', start: 2, end: 7 });
+    expect(highlightsOf(e2.text)).toHaveLength(1);
+  });
+
+  it('keeps leading and trailing whitespace outside the markers', () => {
+    expect(wrapSelection('  слово  ', 0, 9, '*')).toEqual({ text: '  *слово*  ', start: 3, end: 8 });
+    expect(wrapSelection('слово тест', 0, 6, '_')).toEqual({ text: '_слово_ тест', start: 1, end: 6 });
+    expect(wrapSelection('тест слово', 4, 10, '=')).toEqual({ text: 'тест =слово=', start: 6, end: 11 });
+  });
+
+  it('returns null for empty or whitespace-only selections', () => {
+    expect(wrapSelection('слово', 2, 2, '*')).toBeNull();
+    expect(wrapSelection('слово', 3, 1, '*')).toBeNull();
+    expect(wrapSelection('   ', 0, 3, '=')).toBeNull();
+    expect(wrapSelection('a \n b', 1, 4, '_')).toBeNull();
   });
 });

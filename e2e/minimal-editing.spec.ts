@@ -1085,4 +1085,76 @@ test.describe('minimal list operations (keyboard, mouse, touch)', () => {
     await page.keyboard.press('Escape');
     await expect.poll(readHighlights).toEqual({});
   });
+
+  test('typing *, _ or = over selected text wraps it in rows and branch titles', async ({ page }) => {
+    await page.goto('/?db=minimal-wrap-selection&empty');
+    const row = page.locator('.row').first();
+    const editor = row.locator('.text[contenteditable]');
+    const selectRange = (locator: typeof editor, start: number, end: number) =>
+      locator.evaluate((el, [s, e]) => {
+        const range = document.createRange();
+        range.setStart(el.firstChild!, s);
+        range.setEnd(el.firstChild!, e);
+        const sel = getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }, [start, end] as const);
+
+    // Row: * -> italic, second * -> bold, Ctrl+Z undoes one wrap step.
+    await row.locator('.text').click();
+    await editor.fill('слово');
+    await selectRange(editor, 0, 5);
+    await page.keyboard.type('*');
+    await expect.poll(() => editor.textContent()).toBe('*слово*');
+    await page.keyboard.type('*');
+    await expect.poll(() => editor.textContent()).toBe('**слово**');
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => editor.textContent()).toBe('*слово*');
+    await page.keyboard.press('Escape');
+    await expect(row.locator('.md-italic')).toHaveText('слово');
+
+    // Row: trailing space stays outside _ markers.
+    await row.locator('.text').click();
+    await editor.fill('слово рядом');
+    await selectRange(editor, 0, 6);
+    await page.keyboard.type('_');
+    await expect.poll(() => editor.textContent()).toBe('_слово_ рядом');
+    await page.keyboard.press('Escape');
+    await expect(row.locator('.md-italic')).toHaveText('слово');
+
+    // Row: single = stays plain text, second = creates highlight.
+    await row.locator('.text').click();
+    await editor.fill('важно');
+    await selectRange(editor, 0, 5);
+    await page.keyboard.type('=');
+    await expect.poll(() => editor.textContent()).toBe('=важно=');
+    await page.keyboard.press('Escape');
+    await expect(row.locator('.md-hl')).toHaveCount(0);
+    await row.locator('.text').click();
+    await selectRange(editor, 1, 6);
+    await page.keyboard.type('=');
+    await expect.poll(() => editor.textContent()).toBe('==важно==');
+    await page.keyboard.press('Escape');
+    await expect(row.locator('.md-hl')).toHaveText('важно');
+
+    // Branch title: double * and double = wrap the selection without losing focus or selection.
+    await row.locator('.bullet').click();
+    await page.getByRole('tab', { selected: true }).tap();
+    await page.locator('.minimal-branch-title').click();
+    const titleEdit = page.locator('.minimal-branch-title-edit');
+    await titleEdit.fill('Заголовок');
+    await selectRange(titleEdit, 0, 9);
+    await page.keyboard.type('*');
+    await expect.poll(() => titleEdit.textContent()).toBe('*Заголовок*');
+    await expect(titleEdit).toBeFocused();
+    await page.keyboard.type('*');
+    await expect.poll(() => titleEdit.textContent()).toBe('**Заголовок**');
+    await page.keyboard.type('=');
+    await expect.poll(() => titleEdit.textContent()).toBe('**=Заголовок=**');
+    await page.keyboard.type('=');
+    await expect.poll(() => titleEdit.textContent()).toBe('**==Заголовок==**');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.minimal-branch-title .md-bold')).toBeVisible();
+    await expect(page.locator('.minimal-branch-title .md-hl')).toHaveText('Заголовок');
+  });
 });

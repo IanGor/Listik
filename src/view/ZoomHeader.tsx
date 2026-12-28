@@ -8,7 +8,7 @@ import { decorate } from '../model/search';
 import type { NodeId } from '../model/types';
 import { offsetFromPoint, selectionIn, setCaret } from './caret';
 import { clearEditHighlights, syncEditHighlights } from './edit-highlights';
-import { formatKeys } from './keymap';
+import { formatKeys, wrapBeforeInput } from './keymap';
 import { RefBadge, type RefPopoverRequest } from './MinimalRefs';
 import type { Outliner } from './outliner';
 import { Pieces, pasteLink } from './Row';
@@ -399,6 +399,7 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
       role="textbox"
       aria-label="Заголовок ветки"
       onInput={onInput}
+      onBeforeInput={(e) => { wrapBeforeInput(e, props.o, props.id, el); }}
       onPaste={(e) => pasteLink(e, el)}
       onKeyDown={onKeyDown}
       onBlur={props.onDone}
