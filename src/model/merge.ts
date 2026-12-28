@@ -50,6 +50,11 @@ function mergeOp(doc: Doc, op: Exclude<Op, { t: 'insert' }>): Op[] {
     case 'setText':
       return mergeText(doc, op, 'text');
     case 'setNote':
+      if (op.id === doc.root) {
+        const root = doc.get(doc.root);
+        if (root.note === op.to) return [];
+        return (op.at ?? 0) >= root.updated ? [{ ...op, from: root.note }] : [];
+      }
       return mergeText(doc, op, 'note');
     case 'setCollapsed': {
       const n = doc.nodes.get(op.id);

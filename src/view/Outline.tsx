@@ -5,6 +5,7 @@ import { MinimalSidebar } from './MinimalSidebar';
 import { MinimalOmnibox, type OmniboxRequest } from './MinimalOmnibox';
 import { RefPopover, type RefPopoverRequest } from './MinimalRefs';
 import { formatDriveLink, maybeAutoBackup, pickAnyFiles, readDriveClientId, uploadToGoogleDrive, writeDriveClientId } from './gdrive';
+import { AutoReplaceDialog } from './AutoReplaceDialog';
 import { BackupDialog } from './BackupDialog';
 import { serialize } from '../persist/serialize';
 import { plural } from '../util/plural';
@@ -96,6 +97,7 @@ export function Outline(props: { o: Outliner }) {
   const [driveConfigOpen, setDriveConfigOpen] = createSignal(false);
   const [driveClientDraft, setDriveClientDraft] = createSignal('');
   const [backupsOpen, setBackupsOpen] = createSignal(false);
+  const [autoReplaceOpen, setAutoReplaceOpen] = createSignal(false);
   const openDriveConfig = () => {
     setDriveClientDraft(readDriveClientId());
     setDriveConfigOpen(true);
@@ -694,6 +696,7 @@ export function Outline(props: { o: Outliner }) {
           onAttachFile={() => void attachFromPicker()}
           onConfigureDrive={openDriveConfig}
           onOpenBackups={() => setBackupsOpen(true)}
+          onOpenAutoReplace={() => setAutoReplaceOpen(true)}
         />
       </header>
       <div class="workspace" classList={{ 'with-notebook': !!tabs.activeTab().sheet }}>
@@ -865,6 +868,7 @@ export function Outline(props: { o: Outliner }) {
           openDriveConfig();
         }}
       />
+      <AutoReplaceDialog o={o} open={autoReplaceOpen()} onClose={() => setAutoReplaceOpen(false)} />
       <Show when={driveConfigOpen()}>
         <div class="omnibox-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDriveConfigOpen(false); }}>
           <form

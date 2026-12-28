@@ -1,4 +1,5 @@
 import * as cmd from '../model/commands';
+import { applyAutoReplaces } from '../model/autoreplace';
 import { isWrapMarker } from '../model/format';
 import { nodeOf, type RowKey } from '../model/rows';
 import { caretOnFirstLine, caretOnLastLine, caretX, focusIn, selectRange, selectionIn } from './caret';
@@ -84,8 +85,12 @@ export function onEditorKeyDown(e: KeyboardEvent, o: Outliner, id: RowKey, el: H
         }
         o.run((ctx) => {
           const text = ctx.doc.content(nodeOf(id)).text;
-          if (!collapsed) cmd.setText(ctx, id, text.slice(0, start) + text.slice(end));
-          return cmd.split(ctx, id, start);
+          const base = collapsed ? text : text.slice(0, start) + text.slice(end);
+          const before = applyAutoReplaces(base.slice(0, start), o.autoReplaces());
+          const nextText = before.text + base.slice(start);
+          const splitAt = before.text.length;
+          if (!collapsed || before.changed) cmd.setText(ctx, id, nextText);
+          return cmd.split(ctx, id, splitAt);
         }, here);
       });
 

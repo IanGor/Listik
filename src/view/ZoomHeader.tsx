@@ -3,6 +3,8 @@ import type { NotebookState } from './notebook-state';
 import { DocumentMenu, WriteIcon } from './Menu';
 import { NavigationIcon, Star } from './TopBar';
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { applyAutoReplaces, autoReplaceBeforeCaret } from '../model/autoreplace';
+import { setText } from '../model/commands';
 import { caretOutside, plainText } from '../model/format';
 import { decorate } from '../model/search';
 import type { NodeId } from '../model/types';
@@ -75,6 +77,7 @@ export function Crumbs(props: {
   onAttachFile?: () => void;
   onConfigureDrive?: () => void;
   onOpenBackups?: () => void;
+  onOpenAutoReplace?: () => void;
 }) {
   const o = props.o;
   let nav!: HTMLElement;
@@ -235,7 +238,7 @@ export function Crumbs(props: {
           </svg>
         </button>
       </Show>
-      <DocumentMenu o={o} onAttachFile={props.onAttachFile} onConfigureDrive={props.onConfigureDrive} onOpenBackups={props.onOpenBackups} />
+      <DocumentMenu o={o} onAttachFile={props.onAttachFile} onConfigureDrive={props.onConfigureDrive} onOpenBackups={props.onOpenBackups} onOpenAutoReplace={props.onOpenAutoReplace} />
     </div>
   );
 }
@@ -371,7 +374,16 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
     props.o.highlightFor(props.id);
     syncHighlights();
   });
-  const onInput = () => {
+  const finish = () => {
+    const res = applyAutoReplaces(props.o.contentOf(props.id).text, props.o.autoReplaces());
+    if (res.changed && !props.o.readOnly) {
+      props.o.run((ctx) => {
+        setText(ctx, props.id, res.text);
+      }, undefined);
+    }
+    props.onDone();
+  };
+  const onInput = (e: InputEvent) => {
     const raw = el.textContent ?? '';
     if (raw.includes('\n')) {
       const clean = raw.replace(/\r?\n/g, ' ');
@@ -379,8 +391,31 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
       el.textContent = clean;
       setCaret(el, Math.min(caret, clean.length));
     }
+    const text = el.textContent ?? '';
     syncHighlights();
-    props.o.type(props.id, el.textContent ?? '');
+    props.o.type(props.id, text);
+    if (!e.isComposing) {
+      const caret = selectionIn(el)?.[0];
+      if (caret !== undefined) {
+        const m = autoReplaceBeforeCaret(text, caret, props.o.autoReplaces());
+        if (m) {
+          const nextCaret = m.start + m.replacement.length + (caret - m.end);
+          props.o.replaceRange(props.id, m.start, m.end, m.replacement, nextCaret);
+          setCaret(el, nextCaret);
+          syncHighlights();
+        }
+      }
+    }
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    pasteLink(e, el);
+    if (e.defaultPrevented) return;
+    const pasted = e.clipboardData?.getData('text/plain');
+    if (pasted == null) return;
+    const replaced = applyAutoReplaces(pasted, props.o.autoReplaces());
+    if (!replaced.changed) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, replaced.text);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;
@@ -388,7 +423,7 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
     if (e.key === 'Enter' || e.key === 'Escape') {
       e.preventDefault();
       el.blur();
-      props.onDone();
+      finish();
     }
   };
   return (
@@ -400,9 +435,9 @@ function MinimalTitleEditable(props: { o: Outliner; id: NodeId; text: () => stri
       aria-label="Заголовок ветки"
       onInput={onInput}
       onBeforeInput={(e) => { wrapBeforeInput(e, props.o, props.id, el); }}
-      onPaste={(e) => pasteLink(e, el)}
+      onPaste={onPaste}
       onKeyDown={onKeyDown}
-      onBlur={props.onDone}
+      onBlur={finish}
     />
   );
 }

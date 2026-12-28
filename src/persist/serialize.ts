@@ -23,6 +23,8 @@ export type SnapshotRow = [
 export interface Snapshot {
   v: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   root: NodeId;
+  /** Document-level metadata stored on the hidden root node (e.g. synced auto-replace rules). */
+  rootNote?: string;
   rows: SnapshotRow[];
 }
 
@@ -57,7 +59,8 @@ export function serialize(doc: Doc): string {
     rows.push(row);
     pushChildren(n.children, index);
   }
-  const snapshot: Snapshot = { v: 9, root: doc.root, rows };
+  const rootNote = doc.get(doc.root).note;
+  const snapshot: Snapshot = { v: 9, root: doc.root, ...(rootNote ? { rootNote } : {}), rows };
   return JSON.stringify(snapshot);
 }
 
@@ -71,6 +74,7 @@ export function deserialize(json: string): Doc {
   const s = JSON.parse(json) as Snapshot;
   if (s.v !== 1 && s.v !== 2 && s.v !== 3 && s.v !== 4 && s.v !== 5 && s.v !== 6 && s.v !== 7 && s.v !== 8 && s.v !== 9) throw new Error(`Unsupported snapshot version ${s.v}`);
   const doc = new Doc(s.root);
+  if (s.rootNote) doc.get(s.root).note = own(s.rootNote);
   const ids = new Array<NodeId>(s.rows.length);
   s.rows.forEach(([rawId, p, order, text, collapsed, created, updated, done, note, todo, mirror, strokes, doneAt, paraOrigin, favorite], i) => {
     const parent = p === -1 ? s.root : p === -2 ? TRASH : ids[p];

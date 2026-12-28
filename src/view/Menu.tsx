@@ -25,6 +25,7 @@ const OPEN = () => <Symbol><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 
 const CHECK = () => <Symbol><path d="M5 12.5l4.5 4.5L19 7.5" /></Symbol>;
 const TRASH = () => <Symbol><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></Symbol>;
 const CLOUD = () => <Symbol><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.78A6 6 0 0 0 4.6 12.6 3.5 3.5 0 0 0 6.5 19z" /></Symbol>;
+const REPLACE = () => <Symbol><path d="m17 3 4 4-4 4" /><path d="M3 11V9a2 2 0 0 1 2-2h16" /><path d="m7 21-4-4 4-4" /><path d="M21 13v2a2 2 0 0 1-2 2H3" /></Symbol>;
 
 /**
  * The document menu: quick capture, Google Drive attachments, completed tasks
@@ -35,6 +36,7 @@ export function DocumentMenu(props: {
   onAttachFile?: () => void;
   onConfigureDrive?: () => void;
   onOpenBackups?: () => void;
+  onOpenAutoReplace?: () => void;
 }) {
   const o = props.o;
   const [open, setOpen] = createSignal(false);
@@ -147,6 +149,20 @@ export function DocumentMenu(props: {
             >
               Резервные копии…
               <CLOUD />
+            </button>
+          </Show>
+          <Show when={!o.readOnly && props.onOpenAutoReplace}>
+            <button
+              type="button"
+              role="menuitem"
+              data-action="minimal.autoreplace"
+              onClick={() => {
+                close();
+                props.onOpenAutoReplace?.();
+              }}
+            >
+              Автозамены…
+              <REPLACE />
             </button>
           </Show>
           <button

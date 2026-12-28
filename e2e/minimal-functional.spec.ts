@@ -1490,3 +1490,103 @@ test.describe('mobile branch navigation', () => {
     await expect(title).toBeHidden();
   });
 });
+
+test('omnibox and quick capture align at the same top position and style on desktop and mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?db=minimal-align-omni-capture&empty');
+  await expect(page.locator('.row').first()).toBeVisible();
+
+  await page.keyboard.press('Control+k');
+  const omni = page.locator('.omnibox');
+  await expect(omni).toBeVisible();
+  const omniBox = (await omni.boundingBox())!;
+  const omniBorder = await omni.evaluate((el) => getComputedStyle(el).borderTopColor);
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+Shift+Space');
+  const capture = page.locator('.capture');
+  await expect(capture).toBeVisible();
+  await expect.poll(async () => Math.abs(((await capture.boundingBox())?.y ?? -999) - omniBox.y)).toBeLessThanOrEqual(1);
+  const captureBox = (await capture.boundingBox())!;
+  const captureStyle = await capture.evaluate((el) => ({
+    border: getComputedStyle(el).borderTopColor,
+    bg: getComputedStyle(el).backgroundColor,
+    radius: getComputedStyle(el).borderRadius,
+  }));
+  expect(Math.abs(captureBox.x - omniBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(captureBox.width - omniBox.width)).toBeLessThanOrEqual(1);
+  expect(captureStyle.border).toBe(omniBorder);
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('Control+k');
+  const mOmniBox = (await omni.boundingBox())!;
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+Shift+Space');
+  await expect.poll(async () => Math.abs(((await capture.boundingBox())?.y ?? -999) - mOmniBox.y)).toBeLessThanOrEqual(1);
+  const mCaptureBox = (await capture.boundingBox())!;
+  expect(Math.abs(mCaptureBox.x - mOmniBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mCaptureBox.width - mOmniBox.width)).toBeLessThanOrEqual(1);
+});
+
+test('auto-replace converts OPERPOS tickets across row, branch title, Inbox, and settings dialog', async ({ page }) => {
+  await page.goto('/?db=minimal-autoreplace&empty');
+  const row = page.locator('.row').first();
+  const editor = row.locator('.text[contenteditable]');
+
+  // Row: strict OPERPOS-5418 converts on space; lowercase stays plain; Ctrl+Z undoes the replace.
+  await row.locator('.text').click();
+  await page.keyboard.type('OPERPOS-5418 ');
+  await expect.poll(() => editor.textContent()).toBe('[OPERPOS-5418](https://jira.corp.tander.ru/browse/OPERPOS-5418) ');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => editor.textContent()).toBe('OPERPOS-5418 ');
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => editor.textContent()).toBe('[OPERPOS-5418](https://jira.corp.tander.ru/browse/OPERPOS-5418) ');
+  await page.keyboard.press('End');
+  await page.keyboard.type('operpos-99 ');
+  await expect.poll(() => editor.textContent()).toBe('[OPERPOS-5418](https://jira.corp.tander.ru/browse/OPERPOS-5418) operpos-99 ');
+  await page.keyboard.press('Escape');
+  const link = row.locator('a');
+  await expect(link).toHaveText('OPERPOS-5418');
+  await expect(link).toHaveAttribute('href', 'https://jira.corp.tander.ru/browse/OPERPOS-5418');
+
+  // Branch title: converts on space (click past the link text so editing opens).
+  await row.locator('.bullet').click();
+  const branchTitle = page.locator('.minimal-branch-title');
+  const titleBox = (await branchTitle.boundingBox())!;
+  await branchTitle.click({ position: { x: titleBox.width - 8, y: titleBox.height / 2 } });
+  const titleEdit = page.locator('.minimal-branch-title-edit');
+  await titleEdit.fill('');
+  await page.keyboard.type('OPERPOS-77 ');
+  await expect.poll(() => titleEdit.textContent()).toBe('[OPERPOS-77](https://jira.corp.tander.ru/browse/OPERPOS-77) ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.minimal-branch-title a')).toHaveAttribute('href', 'https://jira.corp.tander.ru/browse/OPERPOS-77');
+
+  // QuickCapture (Inbox): converts on save/separator.
+  await page.keyboard.press('Control+Shift+Space');
+  const captureInput = page.getByRole('dialog', { name: 'Запись в Inbox' }).locator('input');
+  await page.keyboard.type('См. OPERPOS-123');
+  await captureInput.press('Enter');
+
+  // Menu -> Auto-replace dialog: default OPERPOS rule is present; add a custom rule and verify it works.
+  await page.getByRole('button', { name: 'Меню документа' }).click();
+  await page.getByRole('menuitem', { name: 'Автозамены…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Автозамены' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Регулярное выражение 1')).toHaveValue('OPERPOS-(\\d{1,99})');
+  await dialog.getByRole('button', { name: '+ Добавить правило' }).click();
+  await dialog.getByLabel('Регулярное выражение 2').fill('TASK-(\\d+)');
+  await dialog.getByLabel('Замена 2').fill('[TASK-$1](https://example.com/$1)');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Check Inbox saved converted OPERPOS link and test the new custom rule in a row.
+  await page.getByRole('button', { name: 'Главная' }).click();
+  await page.locator('.row', { hasText: 'Inbox' }).first().locator('.bullet').click();
+  await expect(page.locator('.row a').first()).toHaveAttribute('href', 'https://jira.corp.tander.ru/browse/OPERPOS-123');
+  await page.locator('.row').first().locator('.text').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' TASK-42 ');
+  await expect.poll(() => page.locator('.row .text[contenteditable]').textContent()).toContain('[TASK-42](https://example.com/42) ');
+});

@@ -1,6 +1,7 @@
 import type { NotebookState } from './notebook-state';
 import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 import * as cmd from '../model/commands';
+import { applyAutoReplaces, autoReplaceBeforeCaret } from '../model/autoreplace';
 import { caretOutside, linkOver, type HighlightColor } from '../model/format';
 import { closesLink, opensLink, resolveLink } from '../model/links';
 import { closesMirror, opensMirror } from '../model/mirrors';
@@ -481,8 +482,21 @@ function Editable(props: { o: Outliner; id: RowKey; onMouseDown?: (e: MouseEvent
       const caret = selectionIn(el)?.[0];
       if (caret !== undefined && timeCommandBefore(val, caret)) {
         o.insert({ id, caret }, timeOfDay(), TIME_COMMAND.length);
+      } else if (caret !== undefined) {
+        const m = autoReplaceBeforeCaret(val, caret, o.autoReplaces());
+        if (m) o.replaceRange(id, m.start, m.end, m.replacement, m.start + m.replacement.length + (caret - m.end));
       }
     }
+  };
+
+  const onBlur = () => {
+    if (o.readOnly) return;
+    const text = o.contentOf(id).text;
+    const res = applyAutoReplaces(text, o.autoReplaces());
+    if (!res.changed) return;
+    o.run((ctx) => {
+      cmd.setText(ctx, id, res.text);
+    }, undefined);
   };
 
   const onCopy = (e: ClipboardEvent) => {
@@ -515,8 +529,11 @@ function Editable(props: { o: Outliner; id: RowKey; onMouseDown?: (e: MouseEvent
     const pasted = clipboard.getData('text/plain');
     const link = start < end ? linkOver(el.textContent ?? '', start, end, pasted) : null;
     if (link) o.run((ctx) => cmd.insertText(ctx, id, start, end, [link]));
-    else if (/[\r\n]/.test(pasted)) o.run((ctx) => cmd.insertTrees(ctx, id, start, end, parseIndented(pasted)));
-    else o.run((ctx) => cmd.insertText(ctx, id, start, end, [pasted]));
+    else {
+      const text = applyAutoReplaces(pasted, o.autoReplaces()).text;
+      if (/[\r\n]/.test(text)) o.run((ctx) => cmd.insertTrees(ctx, id, start, end, parseIndented(text)));
+      else o.run((ctx) => cmd.insertText(ctx, id, start, end, [text]));
+    }
   };
 
   return (
@@ -527,6 +544,7 @@ function Editable(props: { o: Outliner; id: RowKey; onMouseDown?: (e: MouseEvent
       onMouseDown={props.onMouseDown}
       onKeyDown={(e) => { if (!suggestKey(e)) onEditorKeyDown(e, o, id, el); }}
       onInput={onInput}
+      onBlur={onBlur}
       onCopy={onCopy}
       onPaste={onPaste}
       onBeforeInput={(e) => {

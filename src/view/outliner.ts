@@ -6,6 +6,8 @@ import {
 import { appendTrees, deleteMany, deleteNode, mergeUp, moveManyInto, placeTrees, relink, setCollapsed, setNote, setOutlineDepth, setText, sinkDone, toggleDone, toggleTask, type Ctx, makeMirror } from '../model/commands';
 import { invert, TRASH, type Doc } from '../model/doc';
 import { deletionPlan } from '../model/commands';
+import { parseAutoReplaceRules, serializeAutoReplaceRules, type AutoReplaceRule } from '../model/autoreplace';
+import { clock } from '../model/clock';
 import { highlightAt, plainText, setHighlightColor, toggleFormat, toggleHighlight, wrapSelection, type HighlightColor, type WrapMarker } from '../model/format';
 import { History, focusAfter, type HistoryEntry } from '../model/history';
 import { linkEnd, resolveLink, titleOf } from '../model/links';
@@ -1527,6 +1529,33 @@ export class Outliner {
       return { id, caret: next.end };
     }, { id, caret: end });
     return next;
+  }
+
+  /** Synced auto-replace rules stored on `doc.root.note`. */
+  autoReplaces(): AutoReplaceRule[] {
+    this.docVersion();
+    return parseAutoReplaceRules(this.doc.get(this.doc.root).note);
+  }
+
+  /** Saves auto-replace rules on `doc.root.note` (persisted and synced without cluttering undo history). */
+  setAutoReplaces(rules: readonly AutoReplaceRule[]): void {
+    if (this.readOnly) return;
+    const root = this.doc.get(this.doc.root);
+    const to = serializeAutoReplaceRules(rules);
+    if (to === root.note) return;
+    this.transact(() => {
+      this.doc.apply({ t: 'setNote', id: this.doc.root, from: root.note, to, at: clock.now() });
+    });
+  }
+
+  /** Atomically replaces `[start, end)` in a row's text as one undo step. */
+  replaceRange(id: RowKey, start: number, end: number, replacement: string, caretAfter = start + replacement.length): void {
+    if (this.readOnly) return;
+    this.run((ctx) => {
+      const cur = ctx.doc.content(nodeOf(id)).text;
+      setText(ctx, id, cur.slice(0, start) + replacement + cur.slice(end));
+      return { id, caret: caretAfter };
+    }, { id, caret: end });
   }
 
   /** Minimal UI: recolor or remove an existing `==…==` highlight span in one undo step. */

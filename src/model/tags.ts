@@ -153,7 +153,7 @@ export class TagIndex implements DocListener {
   private unsubscribe: () => void;
 
   constructor(doc: Doc) {
-    walkSearchable(doc, doc.root, (n) => this.set(n.id, content(n)));
+    walkSearchable(doc, doc.root, (n) => { if (n.id !== doc.root) this.set(n.id, content(n)); });
     this.unsubscribe = doc.subscribe(this);
   }
 
