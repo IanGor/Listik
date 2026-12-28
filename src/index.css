@@ -3830,7 +3830,6 @@ body.is-dragging * {
     --text: light-dark(#202220, #e3e5e3);
     --muted: light-dark(#585b57, #aeb5b2);
     --faint: light-dark(#696b68, #a5aba9);
-    --bold: light-dark(#1c1e1b, #f5f6f4);
   }
 }
 

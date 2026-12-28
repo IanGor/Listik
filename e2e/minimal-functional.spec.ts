@@ -88,6 +88,9 @@ test('inline formatting and internal links work in a stored outline', async ({ p
       };
     });
     expect(new Set([styles.plain.color, styles.bold.color, styles.italic.color, styles.both.color]).size, `${theme} colors`).toBe(4);
+    const boldRgb = styles.bold.color.match(/\d+/g)?.map(Number) ?? [];
+    expect(boldRgb.length, `${theme} bold rgb`).toBeGreaterThanOrEqual(3);
+    expect(boldRgb[2], `${theme} bold should be colored (blue tint), got ${styles.bold.color}`).toBeGreaterThan(boldRgb[0] + 20);
     for (const key of ['bold', 'italic', 'both'] as const) {
       expect(styles[key].bg, `${theme} ${key} bg`).toBe('rgba(0, 0, 0, 0)');
     }
