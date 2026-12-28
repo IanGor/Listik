@@ -627,9 +627,9 @@ export class VisibleRows implements DocListener {
     const siblings = this.shownChildren(parentKey);
     const k = siblings.indexOf(n.id);
     if (k < 0) return;
-    const at = k === 0
-      ? parentRow + 1
-      : this.subtreeEnd(this.indexOf(keyIn(context, siblings[k - 1]), parentRow + 1));
+    const prevIdx = k === 0 ? -1 : this.indexOf(keyIn(context, siblings[k - 1]), parentRow + 1);
+    if (k > 0 && prevIdx < 0) return this.refreshRow(parentKey);
+    const at = k === 0 ? parentRow + 1 : this.subtreeEnd(prevIdx);
     const depth = parentRow < 0 ? 0 : this.depths[parentRow] + 1;
     this.insertRows(at, keyIn(context, n.id), depth);
   }

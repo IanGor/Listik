@@ -307,11 +307,58 @@ describe('moveManyTo (drag and drop)', () => {
   });
 
   it('refuses a drop inside a moved subtree, and keeps a collapsed new parent collapsed', () => {
-    const { doc, ctx, run } = setup(['a', '  a1', 'b [+]', '  b1']);
+    const { doc, ctx, rows, run } = setup(['a', '  a1', 'b [+]', '  b1']);
     run(() => cmd.moveManyTo(ctx, ['a'], 'a1', null));
     expect(dump(doc)).toEqual(['a', '  a1', 'b [+]', '  b1']);
     run(() => cmd.moveManyTo(ctx, ['a'], 'b', 'b1'));
     expect(dump(doc)).toEqual(['b [+]', '  b1', '  a', '    a1']);
+    expect(rows.unfolded('b')).toBe(false);
+    expect(rows.ids).toEqual(['b']);
+  });
+
+  it('keeps an empty (leaf) target parent collapsed when dragging a child from another branch into it', () => {
+    const { doc, ctx, rows, run } = setup(['a', '  a1', 'b']);
+    expect(rows.unfolded('b')).toBe(false);
+    run(() => cmd.moveManyTo(ctx, ['a1'], 'b', null));
+    expect(dump(doc)).toEqual(['a', 'b [+]', '  a1']);
+    expect(doc.get('b').collapsed).toBe(true);
+    expect(rows.unfolded('b')).toBe(false);
+    expect(rows.ids).toEqual(['a', 'b']);
+    checkInvariants(doc);
+  });
+
+  it('keeps an already open target parent open when dragging a node into it', () => {
+    const { doc, ctx, rows, run } = setup(['a', '  a1', 'b', '  b1']);
+    expect(rows.unfolded('b')).toBe(true);
+    run(() => cmd.moveManyTo(ctx, ['a1'], 'b', 'b1'));
+    expect(dump(doc)).toEqual(['a', 'b', '  b1', '  a1']);
+    expect(rows.unfolded('b')).toBe(true);
+    expect(rows.ids).toEqual(['a', 'b', 'b1', 'a1']);
+    checkInvariants(doc);
+  });
+
+  it('keeps a manually folded target parent closed under an active filter', () => {
+    const { doc, ctx, rows, run } = setup(['a', '  a1', 'b', '  b1']);
+    rows.setFilter({ keep: new Set(['a', 'a1', 'b', 'b1']), open: new Set(['a', 'b']), shut: new Set() });
+    rows.foldOnPath('b', true);
+    expect(rows.unfolded('b')).toBe(false);
+    run(() => cmd.moveManyTo(ctx, ['a1'], 'b', null));
+    expect(rows.unfolded('b')).toBe(false);
+    expect(rows.ids).toEqual(['a', 'b']);
+    checkInvariants(doc);
+  });
+
+  it('keeps a collapsed mirror parent closed when dragging a node from another branch into it', () => {
+    const { doc, ctx, rows, run } = setup(['a', '  a1', 'b', '  b1', 'm']);
+    run(() => doc.apply({ t: 'setMirror', id: 'm', from: null, to: 'b' }));
+    run(() => cmd.setCollapsed(ctx, 'm', true));
+    expect(rows.unfolded('m')).toBe(false);
+    run(() => cmd.moveManyTo(ctx, ['a1'], 'm', null));
+    expect(doc.get('b').children).toEqual(['a1', 'b1']);
+    expect(doc.get('m').collapsed).toBe(true);
+    expect(rows.unfolded('m')).toBe(false);
+    expect(rows.ids).not.toContain('m/a1');
+    checkInvariants(doc);
   });
 });
 

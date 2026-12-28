@@ -611,40 +611,110 @@ test.describe('touch swipe delete and iPad editbar layout', () => {
   });
 });
 
-test('dragging a row into a collapsed parent keeps the parent collapsed', async ({ page }) => {
+test('dragging a row into a collapsed or empty parent keeps the parent closed', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/?db=drag-keep-collapsed&empty');
   const rows = page.locator('.row');
   const editor = page.locator('.row .text[contenteditable]');
 
   await rows.first().locator('.text').click();
-  await editor.fill('Родитель');
+  await editor.fill('Узел 1');
   await editor.press('Enter');
-  await editor.fill('Ребёнок');
+  await editor.fill('Элемент 1');
   await editor.press('Tab');
   await editor.press('Enter');
-  await editor.fill('Сосед');
+  await editor.fill('Элемент 2');
+  await editor.press('Enter');
+  await editor.fill('Узел 2');
+  await editor.press('Shift+Tab');
+  await editor.press('Enter');
+  await editor.fill('Вложенный 2');
+  await editor.press('Tab');
+  await editor.press('Enter');
+  await editor.fill('Узел 3');
   await editor.press('Shift+Tab');
   await editor.press('Escape');
 
-  await rows.first().getByRole('button', { name: 'Свернуть пункт' }).click();
-  await expect(rows).toHaveCount(2);
-  await expect(rows.first().locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+  // Collapse Узел 2.
+  const branch2 = rows.filter({ hasText: 'Узел 2' });
+  await branch2.getByRole('button', { name: 'Свернуть пункт' }).click();
+  await expect(rows.locator('.text')).toHaveText(['Узел 1', 'Элемент 1', 'Элемент 2', 'Узел 2', 'Узел 3']);
+  await expect(branch2.locator('.bullet')).toHaveClass(/\bcollapsed\b/);
 
-  const sourceBullet = (await rows.nth(1).locator('.bullet').boundingBox())!;
-  const parentBox = (await rows.first().boundingBox())!;
-  await page.mouse.move(sourceBullet.x + sourceBullet.width / 2, sourceBullet.y + sourceBullet.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(parentBox.x + 120, parentBox.y + parentBox.height - 2, { steps: 10 });
-  await expect(page.locator('.drop-line')).toBeVisible();
-  await page.mouse.up();
+  const dragInto = async (src: ReturnType<typeof page.locator>, target: ReturnType<typeof page.locator>) => {
+    const sb = (await src.locator('.bullet').boundingBox())!;
+    const tb = (await target.boundingBox())!;
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(tb.x + 120, tb.y + tb.height - 2, { steps: 10 });
+    await expect(page.locator('.drop-line')).toBeVisible();
+    await page.mouse.up();
+  };
 
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first().locator('.text')).toHaveText('Родитель');
-  await expect(rows.first().locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+  // Drag Элемент 1 from Узел 1 into collapsed Узел 2 -> Узел 2 stays collapsed.
+  await dragInto(rows.filter({ hasText: 'Элемент 1' }), branch2);
+  await expect(rows.locator('.text')).toHaveText(['Узел 1', 'Элемент 2', 'Узел 2', 'Узел 3']);
+  await expect(branch2.locator('.bullet')).toHaveClass(/\bcollapsed\b/);
 
-  await rows.first().getByRole('button', { name: 'Развернуть пункт' }).click();
-  await expect(rows.locator('.text')).toHaveText(['Родитель', 'Сосед', 'Ребёнок']);
+  // Drag Элемент 2 from Узел 1 into empty (leaf) Узел 3 -> Узел 3 stays closed (collapsed).
+  const branch3 = rows.filter({ hasText: 'Узел 3' });
+  await dragInto(rows.filter({ hasText: 'Элемент 2' }), branch3);
+  await expect(rows.locator('.text')).toHaveText(['Узел 1', 'Узел 2', 'Узел 3']);
+  await expect(branch3.locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+
+  // Expand both targets and confirm moved children landed inside.
+  await branch2.getByRole('button', { name: 'Развернуть пункт' }).click();
+  await branch3.getByRole('button', { name: 'Развернуть пункт' }).click();
+  await expect(rows.locator('.text')).toHaveText(['Узел 1', 'Узел 2', 'Элемент 1', 'Вложенный 2', 'Узел 3', 'Элемент 2']);
+});
+
+test.describe('touch drag into closed parent', () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+
+  test('touch-dragging a child into an empty or collapsed parent keeps the parent closed', async ({ page }) => {
+    await page.goto('/?db=touch-drag-keep-closed&empty');
+    const rows = page.locator('.row');
+    const editor = page.locator('.row .text[contenteditable]');
+
+    await rows.first().locator('.text').tap();
+    await editor.fill('Ветка А');
+    await editor.press('Enter');
+    await editor.fill('Задача А');
+    await editor.press('Tab');
+    await editor.press('Enter');
+    await editor.fill('Ветка Б');
+    await editor.press('Shift+Tab');
+    await editor.press('Escape');
+
+    const dispatchTouch = async (target: ReturnType<typeof page.locator>, type: string, dx = 0, dy = 0) => {
+      await target.evaluate((el, { type, dx, dy }) => {
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0,
+          clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 + dy,
+        }));
+      }, { type, dx, dy });
+    };
+
+    const srcBullet = rows.filter({ hasText: 'Задача А' }).locator('.bullet');
+    const targetRow = rows.filter({ hasText: 'Ветка Б' });
+    const sb = (await srcBullet.boundingBox())!;
+    const tb = (await targetRow.boundingBox())!;
+    const dx = (tb.x + 140) - (sb.x + sb.width / 2);
+    const dy = (tb.y + tb.height - 2) - (sb.y + sb.height / 2);
+
+    await dispatchTouch(srcBullet, 'pointerdown');
+    await page.waitForTimeout(260);
+    await dispatchTouch(srcBullet, 'pointermove', dx, dy);
+    await expect(page.locator('.drop-line')).toBeVisible();
+    await dispatchTouch(srcBullet, 'pointerup', dx, dy);
+
+    await expect(rows.locator('.text')).toHaveText(['Ветка А', 'Ветка Б']);
+    await expect(targetRow.locator('.bullet')).toHaveClass(/\bcollapsed\b/);
+
+    await targetRow.getByRole('button', { name: 'Развернуть пункт' }).tap();
+    await expect(rows.locator('.text')).toHaveText(['Ветка А', 'Ветка Б', 'Задача А']);
+  });
 });
 
 test('daily Google Drive auto-backup runs once per day and supports manual backup and rollback', async ({ page }) => {
