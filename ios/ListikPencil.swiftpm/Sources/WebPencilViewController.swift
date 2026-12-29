@@ -103,17 +103,38 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         loadConfiguredURL()
     }
 
+    private func resolveWebAppDirectory() -> URL? {
+        let fm = FileManager.default
+        if let direct = Bundle.main.url(forResource: "WebApp", withExtension: nil),
+           fm.fileExists(atPath: direct.appendingPathComponent("index.html").path) {
+            return direct
+        }
+        if let resourceRoot = Bundle.main.resourceURL {
+            let candidate = resourceRoot.appendingPathComponent("WebApp")
+            if fm.fileExists(atPath: candidate.appendingPathComponent("index.html").path) {
+                return candidate
+            }
+            if let items = try? fm.contentsOfDirectory(at: resourceRoot, includingPropertiesForKeys: nil) {
+                for item in items where item.pathExtension == "bundle" {
+                    let nested = item.appendingPathComponent("WebApp")
+                    if fm.fileExists(atPath: nested.appendingPathComponent("index.html").path) {
+                        return nested
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     private func startBundledServerAndLoad() {
-        let webAppDir = Bundle.module.url(forResource: "WebApp", withExtension: nil)
-            ?? Bundle.main.url(forResource: "WebApp", withExtension: nil)
-        guard let webAppDir else {
+        guard let webAppDir = resolveWebAppDirectory() else {
             onStatusChanged?("Встроенный бандл WebApp не найден")
             loadConfiguredURL()
             return
         }
         let localServer = LocalWebServer(rootDirectory: webAppDir)
         self.server = localServer
-        localServer.start { [weak self] result in
+        localServer.start { [weak self] (result: Result<URL, Error>) in
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
