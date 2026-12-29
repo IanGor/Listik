@@ -48,6 +48,7 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.translatesAutoresizingMaskIntoConstraints = false
+        wv.isUserInteractionEnabled = true
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.scrollView.bounces = false
@@ -87,6 +88,8 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         let settingsTap = UITapGestureRecognizer(target: self, action: #selector(handleSettingsGesture))
         settingsTap.numberOfTouchesRequired = 3
         settingsTap.numberOfTapsRequired = 2
+        settingsTap.cancelsTouchesInView = false
+        settingsTap.delaysTouchesBegan = false
         view.addGestureRecognizer(settingsTap)
 
         startBundledServerAndLoad()
@@ -95,17 +98,6 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     deinit {
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
         server?.stop()
-    }
-
-    override var keyCommands: [UIKeyCommand]? {
-        [
-            UIKeyCommand(
-                title: "Настройки оболочки PencilKit",
-                action: #selector(handleSettingsGesture),
-                input: ",",
-                modifierFlags: .command
-            )
-        ]
     }
 
     @objc private func handleSettingsGesture() {

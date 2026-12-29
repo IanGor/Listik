@@ -39,6 +39,8 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     private var palette: BridgePalette = .lightFallback
     private var obscured: Bool = false
     private var pickerUserHidden: Bool = false
+    private var isToolPickerAttached: Bool = false
+    private var pickerFocusGeneration: Int = 0
     private var hasInitializedTool: Bool = false
     private var trackedStrokes: [TrackedStroke] = []
     private var unscaledWidth: Double = NotebookConstants.defaultUnscaledWidth
@@ -70,6 +72,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     private func setupViews() {
         clipsToBounds = true
         isHidden = true
+        isUserInteractionEnabled = false
 
         addSubview(paperView)
         addSubview(canvasView)
@@ -92,8 +95,6 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         canvasView.contentSize = CGSize(width: unscaledWidth, height: unscaledHeight)
 
         toolPicker.showsDrawingPolicyControls = true
-        toolPicker.addObserver(canvasView)
-        toolPicker.addObserver(self)
 
         applyDrawingPolicy()
 
@@ -217,12 +218,22 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     }
 
     private func syncToolPickerVisibility(focusIfVisible: Bool) {
+        pickerFocusGeneration += 1
+        let generation = pickerFocusGeneration
+
         if shouldDisplayToolPicker {
+            if !isToolPickerAttached {
+                toolPicker.addObserver(canvasView)
+                toolPicker.addObserver(self)
+                isToolPickerAttached = true
+            }
             toolPicker.colorUserInterfaceStyle = palette.dark ? .dark : .light
             toolPicker.setVisible(true, forFirstResponder: canvasView)
             if focusIfVisible {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                    guard let self, self.shouldDisplayToolPicker else { return }
+                    guard let self,
+                          self.pickerFocusGeneration == generation,
+                          self.shouldDisplayToolPicker else { return }
                     self.toolPicker.setVisible(true, forFirstResponder: self.canvasView)
                     if !self.canvasView.isFirstResponder {
                         self.canvasView.becomeFirstResponder()
@@ -234,6 +245,11 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
             if canvasView.isFirstResponder {
                 canvasView.resignFirstResponder()
             }
+            if isToolPickerAttached {
+                toolPicker.removeObserver(canvasView)
+                toolPicker.removeObserver(self)
+                isToolPickerAttached = false
+            }
         }
     }
 
@@ -241,6 +257,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         let shouldShow = activeSheetId != nil && !obscured && frame.width > 1 && frame.height > 1
         let wasHidden = isHidden
         isHidden = !shouldShow
+        isUserInteractionEnabled = shouldShow
         syncToolPickerVisibility(focusIfVisible: shouldShow && wasHidden)
     }
 
@@ -397,14 +414,21 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
             guard payload.sheetId == activeSheetId else { return }
             activeSheetId = nil
             trackedStrokes = []
+            pickerFocusGeneration += 1
             toolPicker.setVisible(false, forFirstResponder: canvasView)
             if canvasView.isFirstResponder {
                 canvasView.resignFirstResponder()
+            }
+            if isToolPickerAttached {
+                toolPicker.removeObserver(canvasView)
+                toolPicker.removeObserver(self)
+                isToolPickerAttached = false
             }
             isApplyingRemoteDrawing = true
             canvasView.drawing = PKDrawing()
             isApplyingRemoteDrawing = false
             isHidden = true
+            isUserInteractionEnabled = false
         }
     }
 
@@ -415,19 +439,20 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         canvasView.overrideUserInterfaceStyle = style
         toolPicker.colorUserInterfaceStyle = style
 
-        // Automatically adapt monochrome pen tool color to theme (white on dark, black on light).
+        // PencilKit stores colors in light-mode canonical space and auto-inverts .black -> white in dark mode.
         if let inking = toolPicker.selectedTool as? PKInkingTool,
-           StrokeMapper.isMonochromeColor(inking.color, dark: nextPalette.dark) {
-            let adapted = PKInkingTool(inking.inkType, color: .label, width: inking.width)
+           StrokeMapper.isMonochromeColor(inking.color, dark: false) {
+            let adapted = PKInkingTool(inking.inkType, color: .black, width: inking.width)
             toolPicker.selectedTool = adapted
             if activeTool != .portal && activeTool != .eraser {
                 canvasView.tool = adapted
             }
         } else if let inking = canvasView.tool as? PKInkingTool,
-                  StrokeMapper.isMonochromeColor(inking.color, dark: nextPalette.dark) {
-            canvasView.tool = PKInkingTool(inking.inkType, color: .label, width: inking.width)
+                  StrokeMapper.isMonochromeColor(inking.color, dark: false) {
+            canvasView.tool = PKInkingTool(inking.inkType, color: .black, width: inking.width)
         }
 
+        canvasView.setNeedsDisplay()
         portalsView.updatePalette(nextPalette)
         syncVisualLayersFromScrollView()
     }

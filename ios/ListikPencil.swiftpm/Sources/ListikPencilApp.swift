@@ -25,7 +25,7 @@ private struct RootContainerView: View {
             onOpenSettings: { showSettings = true },
             onStatusChanged: { statusText = $0 }
         )
-        .ignoresSafeArea()
+        .ignoresSafeArea(.container, edges: .all)
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 Form {

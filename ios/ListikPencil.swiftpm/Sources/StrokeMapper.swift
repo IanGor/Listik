@@ -53,8 +53,10 @@ enum StrokeMapper {
     static func color(for ink: ListikInk, palette: BridgePalette) -> UIColor {
         switch ink {
         case .pen:
-            // Dynamic label color adapts automatically between black (light) and white (dark).
-            return UIColor.label
+            // PencilKit stores colors in light-mode canonical space and auto-inverts
+            // black -> white when overrideUserInterfaceStyle / colorUserInterfaceStyle is .dark.
+            // Passing UIColor.label causes double-inversion (invisible black-on-dark!).
+            return .black
         case .yellow:
             return UIColor.fromCSS(palette.yellow, fallback: UIColor.systemYellow.withAlphaComponent(0.45))
         case .red:
@@ -85,7 +87,7 @@ enum StrokeMapper {
     static func pkTool(for tool: ListikTool, palette: BridgePalette) -> PKTool {
         switch tool {
         case .pen:
-            return PKInkingTool(.pen, color: .label, width: NotebookConstants.penRadius * 2.0)
+            return PKInkingTool(.pen, color: .black, width: NotebookConstants.penRadius * 2.0)
         case .yellow:
             return PKInkingTool(.marker, color: color(for: .yellow, palette: palette), width: NotebookConstants.markerRadius * 2.0)
         case .red:
@@ -95,7 +97,7 @@ enum StrokeMapper {
         case .eraser:
             return PKEraserTool(.vector)
         case .portal:
-            return PKInkingTool(.pen, color: .label, width: NotebookConstants.penRadius * 2.0)
+            return PKInkingTool(.pen, color: .black, width: NotebookConstants.penRadius * 2.0)
         }
     }
 
@@ -172,9 +174,9 @@ enum StrokeMapper {
             points.append([worldX, worldY, radius])
         }
 
-        // Keep default black/white pen theme-adaptive across platforms (color = nil);
-        // serialize explicit CSS color for any custom colored pen or marker.
-        var colorRGBA = rgba(from: pkStroke.ink.color, dark: palette.dark)
+        // Keep default monochrome pen theme-adaptive across platforms (color = nil).
+        // Resolve in light-mode canonical space because PencilKit stores stroke colors in light space.
+        var colorRGBA = rgba(from: pkStroke.ink.color, dark: false)
         if ink != .pen && colorRGBA.a > 0.65 {
             colorRGBA.a = 0.45
         }
