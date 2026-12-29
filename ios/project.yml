@@ -23,10 +23,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: App/Assets.xcassets
-    info:
-      path: App/Info.plist
     settings:
       base:
+        INFOPLIST_FILE: App/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: dev.listik.app
         PRODUCT_NAME: Listik
         MARKETING_VERSION: "1.0.0"

@@ -182,4 +182,23 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("HTTP/1.1 200 OK\r\n"))
         XCTAssertTrue(text.hasSuffix("\r\n\r\nhi"))
     }
+
+    func testLocalHTTPProxyParsingAndRequestHead() {
+        let valid = LocalHTTPHelper.parseProxyTargetURL(from: "/__sync_proxy?url=https%3A%2F%2Fsync.example.com%2Fdocs%2Fabc%2Fkeyslot")
+        XCTAssertEqual(valid?.absoluteString, "https://sync.example.com/docs/abc/keyslot")
+        XCTAssertNil(LocalHTTPHelper.parseProxyTargetURL(from: "/__sync_proxy?url=http%3A%2F%2Fsync.example.com%2Fdocs"))
+        XCTAssertNil(LocalHTTPHelper.parseProxyTargetURL(from: "/__sync_proxy?url=file%3A%2F%2F%2Fetc%2Fpasswd"))
+        XCTAssertNil(LocalHTTPHelper.parseProxyTargetURL(from: "/other?url=https%3A%2F%2Fsync.example.com"))
+
+        var raw = Data("PUT /__sync_proxy?url=https%3A%2F%2Fsync.example.com%2Fsnapshot HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok\r\nContent-Length: 4\r\n\r\n".utf8)
+        let body = Data([0x01, 0x02, 0x03, 0x04])
+        raw.append(body)
+        let head = LocalHTTPHelper.parseHTTPRequestHead(from: raw)
+        XCTAssertNotNil(head)
+        XCTAssertEqual(head?.method, "PUT")
+        XCTAssertEqual(head?.contentLength, 4)
+        let start = raw.index(raw.startIndex, offsetBy: head!.bodyStartIndex)
+        XCTAssertEqual(Data(raw[start...]), body)
+        XCTAssertTrue(head!.headers.contains(where: { $0.0 == "Authorization" && $0.1 == "Bearer tok" }))
+    }
 }

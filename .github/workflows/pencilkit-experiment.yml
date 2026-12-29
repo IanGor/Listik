@@ -77,6 +77,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
           test -f ios/build/Build/Products/Release-iphoneos/Listik.app/WebApp/index.html
+          plutil -p ios/build/Build/Products/Release-iphoneos/Listik.app/Info.plist | grep -q "UILaunchScreen"
+          plutil -p ios/build/Build/Products/Release-iphoneos/Listik.app/Info.plist | grep -q "NSAllowsLocalNetworking"
           rm -rf ios/ipa-stage Listik.ipa
           mkdir -p ios/ipa-stage/Payload
           cp -R ios/build/Build/Products/Release-iphoneos/Listik.app ios/ipa-stage/Payload/

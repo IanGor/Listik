@@ -556,4 +556,45 @@ public enum LocalHTTPHelper {
         }
         return data
     }
+
+    public static func parseHTTPRequestHead(from data: Data) -> (method: String, target: String, headers: [(String, String)], bodyStartIndex: Int, contentLength: Int)? {
+        let separator = Data([0x0D, 0x0A, 0x0D, 0x0A]) // \r\n\r\n
+        guard let sepRange = data.range(of: separator) else { return nil }
+        guard let headString = String(data: data[data.startIndex..<sepRange.lowerBound], encoding: .utf8) else {
+            return nil
+        }
+        let lines = headString.components(separatedBy: "\r\n")
+        guard let firstLine = lines.first else { return nil }
+        let parts = firstLine.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        let method = String(parts[0]).uppercased()
+        let target = String(parts[1])
+
+        var headers: [(String, String)] = []
+        var contentLength = 0
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            headers.append((key, value))
+            if key.lowercased() == "content-length", let n = Int(value), n >= 0 {
+                contentLength = n
+            }
+        }
+        let bodyStartOffset = data.distance(from: data.startIndex, to: sepRange.upperBound)
+        return (method, target, headers, bodyStartOffset, contentLength)
+    }
+
+    /// Extracts and validates the HTTPS target URL from `/__sync_proxy?url=<encoded>`.
+    public static func parseProxyTargetURL(from rawTarget: String) -> URL? {
+        guard let comps = URLComponents(string: "http://127.0.0.1\(rawTarget)"),
+              comps.path == "/__sync_proxy",
+              let rawURL = comps.queryItems?.first(where: { $0.name == "url" })?.value,
+              let target = URL(string: rawURL),
+              target.scheme?.lowercased() == "https",
+              target.host != nil else {
+            return nil
+        }
+        return target
+    }
 }
