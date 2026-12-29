@@ -59,12 +59,14 @@ describe('pencilkit-bridge', () => {
         onFollowPortal: () => calls.push('follow'),
         onRemovePortal: () => calls.push('remove'),
         onToolChange: () => calls.push('tool'),
+        onUndoRedo: () => calls.push('undoredo'),
         onEngage: () => calls.push('engage'),
       };
       const unregister = registerPencilCallbacks(cb);
       expect(fakeWindow.__listikPencil).toBe(cb);
       (fakeWindow.__listikPencil as IncomingPencilCallbacks).onEngage({ sheetId: 'w1' });
-      expect(calls).toEqual(['engage']);
+      (fakeWindow.__listikPencil as IncomingPencilCallbacks).onUndoRedo({ sheetId: 'w1', redo: false });
+      expect(calls).toEqual(['engage', 'undoredo']);
       unregister();
       expect(fakeWindow.__listikPencil).toBeUndefined();
     } finally {
@@ -73,15 +75,16 @@ describe('pencilkit-bridge', () => {
     }
   });
 
-  it('serializes NotebookInk strokes in deterministic order', () => {
-    const s2 = makeStroke('b', 'yellow', [[10, 20, 13], [30, 40, 13]], 2);
+  it('serializes NotebookInk strokes in deterministic order with optional custom color', () => {
+    const s2 = makeStroke('b', 'yellow', [[10, 20, 13], [30, 40, 13]], 2, 'rgba(245, 217, 108, 0.45)');
     const s1 = makeStroke('a', 'pen', [[1, 2, 1.4], [5, 6, 1.5]], 1);
     const ink = new NotebookInk([s2, s1]);
     expect(ink.get('a')).toBe(s1);
     expect(ink.get('missing')).toBeUndefined();
+    expect(s1).not.toHaveProperty('color');
     expect(ink.allStrokes().map(serializeStroke)).toEqual([
       { id: 'a', ink: 'pen', order: 1, points: [[1, 2, 1.4], [5, 6, 1.5]] },
-      { id: 'b', ink: 'yellow', order: 2, points: [[10, 20, 13], [30, 40, 13]] },
+      { id: 'b', ink: 'yellow', color: 'rgba(245, 217, 108, 0.45)', order: 2, points: [[10, 20, 13], [30, 40, 13]] },
     ]);
   });
 

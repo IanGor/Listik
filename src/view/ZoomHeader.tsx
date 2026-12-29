@@ -195,6 +195,7 @@ export function Crumbs(props: {
           </svg>
         </button>
       </Show>
+      <span class="notebook-topbar-slot" />
       <Show when={!o.readOnly && touchCapable()}>
         <button
           data-action="minimal.capture"

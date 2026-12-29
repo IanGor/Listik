@@ -35,6 +35,7 @@ export interface BridgePortal {
 export interface BridgeStroke {
   id: string;
   ink: Ink;
+  color?: string;
   order: number;
   points: InkPoint[];
 }
@@ -66,6 +67,7 @@ export type OutgoingPencilMessage =
 export interface IncomingStrokeAdd {
   id: string;
   ink: Ink;
+  color?: string;
   points: InkPoint[];
 }
 
@@ -76,6 +78,7 @@ export interface IncomingPencilCallbacks {
   onFollowPortal: (payload: { sheetId: string; id: string }) => void;
   onRemovePortal: (payload: { sheetId: string; id: string }) => void;
   onToolChange: (payload: { sheetId: string; tool: PencilTool }) => void;
+  onUndoRedo: (payload: { sheetId: string; redo: boolean }) => void;
   onEngage: (payload: { sheetId: string }) => void;
 }
 
@@ -114,12 +117,9 @@ export function registerPencilCallbacks(callbacks: IncomingPencilCallbacks): () 
 }
 
 export function serializeStroke(stroke: Stroke): BridgeStroke {
-  return {
-    id: stroke.id,
-    ink: stroke.ink,
-    order: stroke.order,
-    points: stroke.points,
-  };
+  return stroke.color
+    ? { id: stroke.id, ink: stroke.ink, color: stroke.color, order: stroke.order, points: stroke.points }
+    : { id: stroke.id, ink: stroke.ink, order: stroke.order, points: stroke.points };
 }
 
 export const OVERLAY_SELECTOR = [

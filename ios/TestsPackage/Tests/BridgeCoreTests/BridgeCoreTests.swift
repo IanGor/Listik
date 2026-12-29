@@ -32,7 +32,8 @@ final class BridgeCoreTests: XCTestCase {
             "dark": false
           },
           "strokes": [
-            { "id": "s1", "ink": "pen", "order": 1, "points": [[120.5, 45.2, 1.45], [140.0, 50.0, 1.5]] }
+            { "id": "s1", "ink": "pen", "color": "#2563eb", "order": 1, "points": [[120.5, 45.2, 4.5], [140.0, 50.0, 4.5]] },
+            { "id": "s2", "ink": "pen", "order": 2, "points": [[10, 20, 1.45]] }
           ],
           "portals": [
             { "id": "p1", "y": 200, "title": "Встреча" }
@@ -45,8 +46,10 @@ final class BridgeCoreTests: XCTestCase {
         }
         XCTAssertEqual(payload.sheetId, "week-52")
         XCTAssertEqual(payload.rect, BridgeRect(x: 260, y: 88, width: 764, height: 680))
-        XCTAssertEqual(payload.strokes.count, 1)
+        XCTAssertEqual(payload.strokes.count, 2)
         XCTAssertEqual(payload.strokes[0].ink, .pen)
+        XCTAssertEqual(payload.strokes[0].color, "#2563eb")
+        XCTAssertNil(payload.strokes[1].color)
         XCTAssertEqual(payload.portals, [BridgePortal(id: "p1", y: 200, title: "Встреча")])
 
         let frame = try IncomingBridgeMessage.decode(from: #"{"type":"frame","sheetId":"week-52","rect":{"x":0,"y":88,"width":1024,"height":680},"obscured":true}"#)
@@ -133,6 +136,12 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertEqual(srgb!.a, 0.8, accuracy: 0.001)
 
         XCTAssertNil(RGBAColor.parse(css: "not-a-color"))
+
+        XCTAssertTrue(RGBAColor(r: 0, g: 0, b: 0, a: 1).isMonochrome)
+        XCTAssertTrue(RGBAColor(r: 0.95, g: 0.95, b: 0.94, a: 1).isMonochrome)
+        XCTAssertFalse(RGBAColor(r: 0.145, g: 0.388, b: 0.922, a: 1).isMonochrome)
+        XCTAssertEqual(RGBAColor(r: 0.145, g: 0.388, b: 0.922, a: 1).cssString, "#2563eb")
+        XCTAssertEqual(RGBAColor(r: 1.0, g: 0.0, b: 0.0, a: 0.45).cssString, "rgba(255, 0, 0, 0.45)")
     }
 
     func testStrokeDifferHandlesAdditionsRemovalsAndDuplicates() {

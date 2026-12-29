@@ -142,13 +142,15 @@ public struct BridgePortal: Codable, Equatable, Sendable {
 public struct BridgeStroke: Codable, Equatable, Sendable {
     public var id: String
     public var ink: ListikInk
+    public var color: String?
     public var order: Int
     /// Array of [x, y, radius] tuples in Listik world coordinates.
     public var points: [[Double]]
 
-    public init(id: String, ink: ListikInk, order: Int, points: [[Double]]) {
+    public init(id: String, ink: ListikInk, order: Int, points: [[Double]], color: String? = nil) {
         self.id = id
         self.ink = ink
+        self.color = color
         self.order = order
         self.points = points
     }
@@ -157,11 +159,13 @@ public struct BridgeStroke: Codable, Equatable, Sendable {
 public struct OutgoingStrokeAdd: Codable, Equatable, Sendable {
     public var id: String
     public var ink: ListikInk
+    public var color: String?
     public var points: [[Double]]
 
-    public init(id: String, ink: ListikInk, points: [[Double]]) {
+    public init(id: String, ink: ListikInk, points: [[Double]], color: String? = nil) {
         self.id = id
         self.ink = ink
+        self.color = color
         self.points = points
     }
 }
@@ -421,6 +425,22 @@ public struct RGBAColor: Equatable, Sendable {
 
     private static func clamp01(_ v: Double) -> Double {
         min(1.0, max(0.0, v))
+    }
+
+    public var isMonochrome: Bool {
+        max(r, g, b) - min(r, g, b) < 0.08
+    }
+
+    public var cssString: String {
+        let ri = Int((Self.clamp01(r) * 255.0).rounded())
+        let gi = Int((Self.clamp01(g) * 255.0).rounded())
+        let bi = Int((Self.clamp01(b) * 255.0).rounded())
+        let ai = Self.clamp01(a)
+        if ai >= 0.99 {
+            return String(format: "#%02x%02x%02x", ri, gi, bi)
+        }
+        let roundedA = (ai * 100.0).rounded() / 100.0
+        return "rgba(\(ri), \(gi), \(bi), \(roundedA))"
     }
 }
 

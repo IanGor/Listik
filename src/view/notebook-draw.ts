@@ -131,10 +131,10 @@ function tracePenSegment(
   ctx.closePath();
 }
 
-export function drawInk(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: Ink, palette: InkPalette): void {
+export function drawInk(ctx: CanvasRenderingContext2D, points: InkPoint[], ink: Ink, palette: InkPalette, customColor?: string): void {
   if (!points.length) return;
   const isPen = ink === 'pen';
-  const color = palette[ink];
+  const color = customColor || palette[ink];
   const radius = points[0][2];
   ctx.globalCompositeOperation = !isPen && !palette.dark ? 'multiply' : 'source-over';
 

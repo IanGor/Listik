@@ -8,18 +8,19 @@ protocol NativePencilHostDelegate: AnyObject {
     func pencilHost(_ host: NativePencilHostView, didFollowPortal sheetId: String, id: String)
     func pencilHost(_ host: NativePencilHostView, didRemovePortal sheetId: String, id: String)
     func pencilHost(_ host: NativePencilHostView, didSwitchTool sheetId: String, tool: ListikTool)
+    func pencilHost(_ host: NativePencilHostView, didRequestUndoRedo sheetId: String, redo: Bool)
     func pencilHost(_ host: NativePencilHostView, didEngage sheetId: String)
 }
 
 /// Three-layer native notebook surface embedded directly over the PWA's `.notebook-scroll` slot:
 /// 1. `NotebookPaperView` (bottom): crisp 120 Hz dot grid, margin band, right column guide.
 /// 2. `PKCanvasView` (middle): native Apple Pencil drawing with Apple's floating `PKToolPicker`,
-///    2-finger pan/zoom (20%..100%), vector/bitmap eraser, lasso, ruler.
+///    native 1-finger scroll + 2-finger pinch-zoom (20%..100%) on iPad, vector/bitmap eraser, lasso, ruler.
 /// 3. `PortalsOverlayView` (top): synchronized margin portals with pass-through hit testing.
-final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
+final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGestureRecognizerDelegate {
     weak var delegate: NativePencilHostDelegate?
 
-    private struct TrackedStroke {
+    private struct TrackedStroke: Codable {
         let id: String
         let order: Int
         let ink: ListikInk
@@ -96,6 +97,23 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
         applyDrawingPolicy()
 
+        // Standard iPadOS/Procreate tap gestures: 2-finger tap = Undo, 3-finger tap = Redo.
+        let undoTap = UITapGestureRecognizer(target: self, action: #selector(handleUndoTap(_:)))
+        undoTap.numberOfTouchesRequired = 2
+        undoTap.numberOfTapsRequired = 1
+        undoTap.cancelsTouchesInView = false
+        undoTap.delaysTouchesBegan = false
+        undoTap.delegate = self
+        canvasView.addGestureRecognizer(undoTap)
+
+        let redoTap = UITapGestureRecognizer(target: self, action: #selector(handleRedoTap(_:)))
+        redoTap.numberOfTouchesRequired = 3
+        redoTap.numberOfTapsRequired = 1
+        redoTap.cancelsTouchesInView = false
+        redoTap.delaysTouchesBegan = false
+        redoTap.delegate = self
+        canvasView.addGestureRecognizer(redoTap)
+
         portalsView.onPlacePortal = { [weak self] y in
             guard let self, let sheetId = self.activeSheetId else { return }
             self.delegate?.pencilHost(self, didPlacePortal: sheetId, y: y)
@@ -125,10 +143,49 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         syncVisualLayersFromScrollView()
     }
 
+    // MARK: - UIGestureRecognizerDelegate
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    @objc private func handleUndoTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended,
+              let sheetId = activeSheetId,
+              !readOnly,
+              activeTool != .portal,
+              !canvasView.isDragging,
+              !canvasView.isZooming else { return }
+        if canvasView.undoManager?.canUndo == true {
+            canvasView.undoManager?.undo()
+        } else {
+            delegate?.pencilHost(self, didRequestUndoRedo: sheetId, redo: false)
+        }
+    }
+
+    @objc private func handleRedoTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended,
+              let sheetId = activeSheetId,
+              !readOnly,
+              activeTool != .portal,
+              !canvasView.isDragging,
+              !canvasView.isZooming else { return }
+        if canvasView.undoManager?.canRedo == true {
+            canvasView.undoManager?.redo()
+        } else {
+            delegate?.pencilHost(self, didRequestUndoRedo: sheetId, redo: true)
+        }
+    }
+
     private func applyDrawingPolicy() {
-        canvasView.drawingPolicy = allowFingerDrawing ? .anyInput : .pencilOnly
-        // Two fingers pan & pinch-zoom; single finger / palm does not shift the sheet.
-        canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
+        if allowFingerDrawing {
+            canvasView.drawingPolicy = .anyInput
+            canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
+        } else {
+            canvasView.drawingPolicy = .pencilOnly
+            // Apple Pencil draws; 1 finger scrolls and 2 fingers pinch-zoom natively.
+            canvasView.panGestureRecognizer.minimumNumberOfTouches = 1
+        }
     }
 
     private func applyToolAndPolicy(overrideCanvasTool: Bool) {
@@ -202,32 +259,54 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         isApplyingProgrammaticCamera = false
     }
 
-    // MARK: - Native PKDrawing Local Persistence
+    // MARK: - Native PKDrawing Local Persistence (+ ID sidecar manifest)
 
-    private func drawingFileURL(for sheetId: String) -> URL? {
+    private func drawingsDirectory() -> URL? {
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return nil
         }
         let dir = docs.appendingPathComponent("PencilKitDrawings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safeName = sheetId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "sheet"
-        return dir.appendingPathComponent("\(safeName).pkdrawing")
+        return dir
     }
 
-    private func loadNativeDrawing(for sheetId: String) -> PKDrawing? {
+    private func safeSheetName(_ sheetId: String) -> String {
+        sheetId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "sheet"
+    }
+
+    private func drawingFileURL(for sheetId: String) -> URL? {
+        drawingsDirectory()?.appendingPathComponent("\(safeSheetName(sheetId)).pkdrawing")
+    }
+
+    private func manifestFileURL(for sheetId: String) -> URL? {
+        drawingsDirectory()?.appendingPathComponent("\(safeSheetName(sheetId)).pkmanifest.json")
+    }
+
+    private func loadNativeDrawingWithManifest(for sheetId: String) -> (drawing: PKDrawing, manifest: [TrackedStroke])? {
         guard let url = drawingFileURL(for: sheetId),
               let data = try? Data(contentsOf: url),
               let drawing = try? PKDrawing(data: data) else {
             return nil
         }
-        return drawing
+        if let manifestURL = manifestFileURL(for: sheetId),
+           let manifestData = try? Data(contentsOf: manifestURL),
+           let manifest = try? JSONDecoder().decode([TrackedStroke].self, from: manifestData),
+           manifest.count == drawing.strokes.count {
+            return (drawing, manifest)
+        }
+        return (drawing, [])
     }
 
-    private func persistNativeDrawing(_ drawing: PKDrawing, for sheetId: String) {
-        guard let url = drawingFileURL(for: sheetId) else { return }
-        let data = drawing.dataRepresentation()
+    private func persistNativeDrawing(_ drawing: PKDrawing, tracked: [TrackedStroke], for sheetId: String) {
+        guard let drawingURL = drawingFileURL(for: sheetId),
+              let manifestURL = manifestFileURL(for: sheetId) else { return }
+        let drawingData = drawing.dataRepresentation()
+        let manifestData = try? JSONEncoder().encode(tracked)
         saveQueue.async {
-            try? data.write(to: url, options: .atomic)
+            try? drawingData.write(to: drawingURL, options: .atomic)
+            if let manifestData {
+                try? manifestData.write(to: manifestURL, options: .atomic)
+            }
         }
     }
 
@@ -252,7 +331,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
                 height: max(0, payload.rect.height)
             )
             applyTheme(payload.palette)
-            applyStrokes(payload.strokes, preferLocalNativeFor: payload.sheetId)
+            applyStrokes(payload.strokes, sheetId: payload.sheetId, loadFromDisk: true)
             portalsView.setPortals(payload.portals)
             applyToolAndPolicy(overrideCanvasTool: false)
             let initialCamera = NotebookCamera(panX: payload.panX, panY: payload.panY, zoom: payload.zoom)
@@ -293,8 +372,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
         case .strokes(let payload):
             guard payload.sheetId == activeSheetId else { return }
-            applyStrokes(payload.strokes, preferLocalNativeFor: nil)
-            persistNativeDrawing(canvasView.drawing, for: payload.sheetId)
+            applyStrokes(payload.strokes, sheetId: payload.sheetId, loadFromDisk: false)
 
         case .portals(let payload):
             guard payload.sheetId == activeSheetId else { return }
@@ -332,54 +410,73 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
     private func applyTheme(_ nextPalette: BridgePalette) {
         palette = nextPalette
-        overrideUserInterfaceStyle = nextPalette.dark ? .dark : .light
-        canvasView.overrideUserInterfaceStyle = nextPalette.dark ? .dark : .light
-        toolPicker.colorUserInterfaceStyle = nextPalette.dark ? .dark : .light
+        let style: UIUserInterfaceStyle = nextPalette.dark ? .dark : .light
+        overrideUserInterfaceStyle = style
+        canvasView.overrideUserInterfaceStyle = style
+        toolPicker.colorUserInterfaceStyle = style
+
+        // Automatically adapt monochrome pen tool color to theme (white on dark, black on light).
+        if let inking = toolPicker.selectedTool as? PKInkingTool,
+           StrokeMapper.isMonochromeColor(inking.color, dark: nextPalette.dark) {
+            let adapted = PKInkingTool(inking.inkType, color: .label, width: inking.width)
+            toolPicker.selectedTool = adapted
+            if activeTool != .portal && activeTool != .eraser {
+                canvasView.tool = adapted
+            }
+        } else if let inking = canvasView.tool as? PKInkingTool,
+                  StrokeMapper.isMonochromeColor(inking.color, dark: nextPalette.dark) {
+            canvasView.tool = PKInkingTool(inking.inkType, color: .label, width: inking.width)
+        }
+
         portalsView.updatePalette(nextPalette)
         syncVisualLayersFromScrollView()
     }
 
-    private func applyStrokes(_ strokes: [BridgeStroke], preferLocalNativeFor sheetId: String?) {
+    /// Incrementally merges incoming Listik strokes with local native `PKStroke`s by `id`
+    /// so custom Apple Pencil textures (fountain pen, watercolor, pencil, crayon, colors)
+    /// are preserved across remote sync updates from other platforms.
+    private func applyStrokes(_ strokes: [BridgeStroke], sheetId: String, loadFromDisk: Bool) {
+        var nativeById: [String: PKStroke] = [:]
+
+        if loadFromDisk, let saved = loadNativeDrawingWithManifest(for: sheetId) {
+            if saved.manifest.count == saved.drawing.strokes.count && !saved.manifest.isEmpty {
+                for (meta, pk) in zip(saved.manifest, saved.drawing.strokes) {
+                    nativeById[meta.id] = pk
+                }
+            } else if saved.drawing.strokes.count == strokes.count {
+                // Legacy migration before manifest existed: match by position once.
+                for (stroke, pk) in zip(strokes, saved.drawing.strokes) {
+                    nativeById[stroke.id] = pk
+                }
+            }
+        } else if canvasView.drawing.strokes.count == trackedStrokes.count {
+            for (meta, pk) in zip(trackedStrokes, canvasView.drawing.strokes) {
+                nativeById[meta.id] = pk
+            }
+        }
+
         var maxY = 0.0
+        var mergedStrokes: [PKStroke] = []
+        var nextTracked: [TrackedStroke] = []
+        mergedStrokes.reserveCapacity(strokes.count)
+        nextTracked.reserveCapacity(strokes.count)
+
         for stroke in strokes {
             for pt in stroke.points where pt.count >= 2 {
                 if pt[1] > maxY { maxY = pt[1] }
             }
-        }
-
-        if let sheetId,
-           !strokes.isEmpty,
-           let saved = loadNativeDrawing(for: sheetId),
-           saved.strokes.count == strokes.count {
-            for pk in saved.strokes {
-                maxY = max(maxY, Double(pk.renderBounds.maxY))
-            }
-            updateContentSizeIfNeeded(maxWorldY: maxY)
-            var nextTracked: [TrackedStroke] = []
-            nextTracked.reserveCapacity(strokes.count)
-            for (stroke, pk) in zip(strokes, saved.strokes) {
+            if let existing = nativeById[stroke.id] {
+                maxY = max(maxY, Double(existing.renderBounds.maxY))
+                mergedStrokes.append(existing)
                 nextTracked.append(TrackedStroke(
                     id: stroke.id,
                     order: stroke.order,
                     ink: stroke.ink,
-                    fingerprint: PKStrokeFingerprint(stroke: pk)
+                    fingerprint: PKStrokeFingerprint(stroke: existing)
                 ))
-            }
-            isApplyingRemoteDrawing = true
-            canvasView.drawing = saved
-            trackedStrokes = nextTracked
-            isApplyingRemoteDrawing = false
-            return
-        }
-
-        var pkStrokes: [PKStroke] = []
-        var nextTracked: [TrackedStroke] = []
-        pkStrokes.reserveCapacity(strokes.count)
-        nextTracked.reserveCapacity(strokes.count)
-
-        for stroke in strokes {
-            if let pk = StrokeMapper.pkStroke(from: stroke, palette: palette) {
-                pkStrokes.append(pk)
+            } else if let pk = StrokeMapper.pkStroke(from: stroke, palette: palette) {
+                maxY = max(maxY, Double(pk.renderBounds.maxY))
+                mergedStrokes.append(pk)
                 nextTracked.append(TrackedStroke(
                     id: stroke.id,
                     order: stroke.order,
@@ -391,10 +488,12 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
         updateContentSizeIfNeeded(maxWorldY: maxY)
 
+        let nextDrawing = PKDrawing(strokes: mergedStrokes)
         isApplyingRemoteDrawing = true
-        canvasView.drawing = PKDrawing(strokes: pkStrokes)
+        canvasView.drawing = nextDrawing
         trackedStrokes = nextTracked
         isApplyingRemoteDrawing = false
+        persistNativeDrawing(nextDrawing, tracked: nextTracked, for: sheetId)
     }
 
     private func applyCamera(_ camera: NotebookCamera, animated: Bool) {
@@ -487,14 +586,16 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !isApplyingRemoteDrawing, let sheetId = activeSheetId else { return }
-        persistNativeDrawing(canvasView.drawing, for: sheetId)
 
         let currentStrokes = canvasView.drawing.strokes
         let newFingerprints = currentStrokes.map { PKStrokeFingerprint(stroke: $0) }
         let oldFingerprints = trackedStrokes.map(\.fingerprint)
         let diff = StrokeDiffer.diff(old: oldFingerprints, new: newFingerprints)
 
-        guard !diff.addedIndices.isEmpty || !diff.removedIndices.isEmpty else { return }
+        guard !diff.addedIndices.isEmpty || !diff.removedIndices.isEmpty else {
+            persistNativeDrawing(canvasView.drawing, tracked: trackedStrokes, for: sheetId)
+            return
+        }
 
         let removedIds = diff.removedIndices.map { trackedStrokes[$0].id }
         var matchedByNewIndex: [Int: TrackedStroke] = [:]
@@ -534,6 +635,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         }
 
         trackedStrokes = nextTracked
+        persistNativeDrawing(canvasView.drawing, tracked: nextTracked, for: sheetId)
         if maxY > 0 {
             updateContentSizeIfNeeded(maxWorldY: maxY)
         }

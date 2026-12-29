@@ -10,7 +10,7 @@ interface RecordedMessage {
   panY?: number;
   zoom?: number;
   animated?: boolean;
-  strokes?: Array<{ id: string; ink: string; points: number[][] }>;
+  strokes?: Array<{ id: string; ink: string; color?: string; points: number[][] }>;
   portals?: Array<{ id: string; y: number; title: string }>;
 }
 
@@ -48,14 +48,16 @@ test('native PencilKit bridge mounts, syncs strokes/camera/overlays, and persist
   expect(mountMsg.tool).toBe('pen');
   const sheetId = mountMsg.sheetId!;
 
-  // 1. Native PencilKit toolbar shows Apple PencilKit toggle + Portal tool (no duplicate HTML ink buttons)
-  await expect(notebook.getByRole('button', { name: 'Маркер — важное' })).toHaveCount(0);
-  await notebook.getByRole('button', { name: 'Инструменты Apple Pencil' }).click();
+  // 1. Native PencilKit mode removes .notebook-toolbar and mounts compact controls in .minimal-topbar
+  const topbar = page.locator('.minimal-topbar');
+  await expect(notebook.locator('.notebook-toolbar')).toHaveCount(0);
+  await expect(topbar.getByRole('button', { name: 'Маркер — важное' })).toHaveCount(0);
+  await topbar.getByRole('button', { name: 'Инструменты Apple Pencil' }).click();
   await expect.poll(async () => (await messages()).some((m) => m.type === 'togglePicker' && m.sheetId === sheetId)).toBe(true);
 
-  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await topbar.getByRole('button', { name: 'Поставить портал на полях' }).click();
   await expect.poll(async () => (await messages()).some((m) => m.type === 'tool' && m.tool === 'portal')).toBe(true);
-  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await topbar.getByRole('button', { name: 'Поставить портал на полях' }).click();
   await expect.poll(async () => (await messages()).some((m) => m.type === 'tool' && m.tool === 'pen')).toBe(true);
 
   // 2. Opening document menu obscures the canvas; closing restores it
@@ -64,61 +66,61 @@ test('native PencilKit bridge mounts, syncs strokes/camera/overlays, and persist
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await messages()).at(-1)?.obscured).toBe(false);
 
-  // 3. Swift sends drawn stroke -> PWA commits to NotebookInk & enables Undo
+  // 3. Swift sends drawn stroke with custom color -> PWA commits to NotebookInk
   await page.evaluate((sid) => {
     const bridge = (window as unknown as {
       __listikPencil: {
-        onStrokeChange: (p: { sheetId: string; add: Array<{ id: string; ink: string; points: number[][] }>; remove: string[] }) => void;
+        onStrokeChange: (p: { sheetId: string; add: Array<{ id: string; ink: string; color?: string; points: number[][] }>; remove: string[] }) => void;
       };
     }).__listikPencil;
     bridge.onStrokeChange({
       sheetId: sid,
-      add: [{ id: 'pk-test-1', ink: 'pen', points: [[140, 120, 1.4], [190, 140, 1.5]] }],
+      add: [{ id: 'pk-test-1', ink: 'pen', color: '#2563eb', points: [[140, 120, 4.5], [190, 140, 4.5]] }],
       remove: [],
     });
   }, sheetId);
-  await expect(notebook.getByRole('button', { name: 'Отменить штрих' })).toBeEnabled();
 
-  // 4. Swift reports zoom & pan -> PWA toolbar reflects 50% zoom pill & Home button
+  // 4. Swift reports zoom & pan -> PWA topbar reflects 50% zoom pill & Home button
   await page.evaluate((sid) => {
     const bridge = (window as unknown as {
       __listikPencil: { onCameraChange: (p: { sheetId: string; panX: number; panY: number; zoom: number }) => void };
     }).__listikPencil;
     bridge.onCameraChange({ sheetId: sid, panX: 200, panY: 300, zoom: 0.5 });
   }, sheetId);
-  await expect(notebook.getByRole('button', { name: 'Масштаб 100%' })).toHaveText('50%');
-  await expect(notebook.getByRole('button', { name: 'К полям' })).toBeVisible();
+  await expect(topbar.getByRole('button', { name: 'Масштаб 100%' })).toHaveText('50%');
+  await expect(topbar.getByRole('button', { name: 'К полям' })).toBeVisible();
 
   // Clicking "К полям" sends animated camera reset back to Swift
-  await notebook.getByRole('button', { name: 'К полям' }).click();
+  await topbar.getByRole('button', { name: 'К полям' }).click();
   await expect.poll(async () =>
     (await messages()).some((m) => m.type === 'camera' && m.panX === 0 && m.zoom === 1 && m.animated === true),
   ).toBe(true);
 
-  // 5. Tool change callback from Swift (exiting portal mode via PKToolPicker) updates toolbar pressed state
-  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
-  await expect(notebook.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'true');
+  // 5. Tool change callback from Swift (exiting portal mode via PKToolPicker) updates topbar pressed state
+  await topbar.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await expect(topbar.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate((sid) => {
     const bridge = (window as unknown as {
       __listikPencil: { onToolChange: (p: { sheetId: string; tool: string }) => void };
     }).__listikPencil;
     bridge.onToolChange({ sheetId: sid, tool: 'pen' });
   }, sheetId);
-  await expect(notebook.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(topbar.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'false');
 
-  // 6. Reload verifies stroke persisted in IndexedDB and is re-sent in mount
+  // 6. Reload verifies colored stroke persisted in IndexedDB and is re-sent in mount
   await page.reload();
   await expect(page.getByRole('region', { name: 'Лист недели' })).toBeVisible();
   await expect.poll(async () => {
     const m = (await messages()).find((msg) => msg.type === 'mount');
-    return m?.strokes?.some((s) => s.id === 'pk-test-1') ?? false;
+    return m?.strokes?.some((s) => s.id === 'pk-test-1' && s.color === '#2563eb') ?? false;
   }).toBe(true);
 
-  // 7. Clicking Undo after drawing sends authoritative strokes update to Swift
+  // 7. System tap Undo/Redo callback from Swift sends authoritative strokes update back to Swift
   await page.evaluate((sid) => {
     const bridge = (window as unknown as {
       __listikPencil: {
-        onStrokeChange: (p: { sheetId: string; add: Array<{ id: string; ink: string; points: number[][] }>; remove: string[] }) => void;
+        onStrokeChange: (p: { sheetId: string; add: Array<{ id: string; ink: string; color?: string; points: number[][] }>; remove: string[] }) => void;
+        onUndoRedo: (p: { sheetId: string; redo: boolean }) => void;
       };
     }).__listikPencil;
     bridge.onStrokeChange({
@@ -126,8 +128,8 @@ test('native PencilKit bridge mounts, syncs strokes/camera/overlays, and persist
       add: [{ id: 'pk-test-2', ink: 'yellow', points: [[200, 200, 13], [260, 200, 13]] }],
       remove: [],
     });
+    bridge.onUndoRedo({ sheetId: sid, redo: false });
   }, sheetId);
-  await page.getByRole('button', { name: 'Отменить штрих' }).click();
   await expect.poll(async () =>
     (await messages()).some((m) => m.type === 'strokes' && m.strokes?.every((s) => s.id !== 'pk-test-2')),
   ).toBe(true);

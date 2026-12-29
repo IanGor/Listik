@@ -1,4 +1,5 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import { isDark } from './appearance';
 import { nanoid } from 'nanoid';
 import {
@@ -99,6 +100,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   onCleanup(() => props.onView({ panX: panX(), panY: panY(), zoom: zoom(), tool: tool() }));
   const [spacePan, setSpacePan] = createSignal(false);
   const [tocOpen, setTocOpen] = createSignal(false);
+  const [topBarSlot, setTopBarSlot] = createSignal<HTMLElement | null>(null);
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: isDark() });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
@@ -376,6 +378,7 @@ export function WeeklyNotebook(props: NotebookProps) {
     let unregisterBridge: (() => void) | undefined;
     let overlayObserver: MutationObserver | undefined;
     if (nativePencil) {
+      setTopBarSlot(document.querySelector<HTMLElement>('.minimal-topbar .notebook-topbar-slot'));
       readPalette();
       const rect = readCanvasRect();
       const obscured = isCanvasObscured(scroller);
@@ -401,7 +404,7 @@ export function WeeklyNotebook(props: NotebookProps) {
           const added: Stroke[] = [];
           for (const item of payload.add) {
             if (!item.points.length) continue;
-            added.push(makeStroke(item.id, item.ink, item.points, ink.nextOrder()));
+            added.push(makeStroke(item.id, item.ink, item.points, ink.nextOrder(), item.color));
           }
           const removed: Stroke[] = [];
           for (const id of payload.remove) {
@@ -432,6 +435,10 @@ export function WeeklyNotebook(props: NotebookProps) {
         onToolChange: (payload) => {
           if (payload.sheetId !== sheetId) return;
           setTool(payload.tool);
+        },
+        onUndoRedo: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          history(payload.redo);
         },
         onEngage: (payload) => {
           if (payload.sheetId !== sheetId) return;
@@ -555,7 +562,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         if (ctx) {
           ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
           for (let i = rendered.length; i < list.length; i++) {
-            drawInk(ctx, list[i].points, list[i].ink, colors);
+            drawInk(ctx, list[i].points, list[i].ink, colors, list[i].color);
           }
           rendered = list;
           return;
@@ -568,7 +575,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         ctx.resetTransform();
         ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
         ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
-        for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+        for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors, stroke.color);
       }
       rendered = list;
       renderedScale = scale;
@@ -950,41 +957,49 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   return (
     <section class="weekly-notebook" classList={{ 'native-pencil-active': nativePencil }} aria-label="Лист недели" onKeyDown={onKey}>
-      <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
-        <span class="notebook-title" title={props.title}>{props.title}</span>
-        <Show when={tocItems().length > 0}>
-          <button
-            ref={tocButton}
-            type="button"
-            class="notebook-toc-toggle"
-            aria-label="Оглавление листа"
-            title="Оглавление листа"
-            aria-expanded={tocOpen()}
-            aria-pressed={tocOpen()}
-            onClick={() => setTocOpen((open) => !open)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-            </svg>
-            <span class="notebook-toc-count">{tocItems().length}</span>
-          </button>
-        </Show>
-        <div class="notebook-view-controls">
-          <Show when={isZoomedOut()}>
-            <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
-              {Math.round(zoom() * 100)}%
-            </button>
-          </Show>
-          <Show when={isAwayFromMargin()}>
-            {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
-          </Show>
-        </div>
-        <Show when={!props.readOnly}>
-          <div class="notebook-tools">
-            <Show
-              when={!nativePencil}
-              fallback={
-                <>
+      <Show
+        when={!nativePencil}
+        fallback={
+          <Show when={topBarSlot()}>
+            {(slot) => (
+              <Portal mount={slot()}>
+                <Show when={isZoomedOut()}>
+                  <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+                    {Math.round(zoom() * 100)}%
+                  </button>
+                </Show>
+                <Show when={isAwayFromMargin()}>
+                  {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+                </Show>
+                <Show when={tocItems().length > 0}>
+                  <button
+                    ref={tocButton}
+                    type="button"
+                    class="notebook-toc-toggle"
+                    aria-label="Оглавление листа"
+                    title="Оглавление листа"
+                    aria-expanded={tocOpen()}
+                    aria-pressed={tocOpen()}
+                    onClick={() => setTocOpen((open) => !open)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+                    </svg>
+                    <span class="notebook-toc-count">{tocItems().length}</span>
+                  </button>
+                </Show>
+                <Show when={!props.readOnly}>
+                  <button
+                    type="button"
+                    aria-pressed={tool() === 'portal'}
+                    aria-label="Поставить портал на полях"
+                    title="Поставить портал на полях"
+                    onClick={() => setTool((cur) => (cur === 'portal' ? 'pen' : 'portal'))}
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 16l8-8m-7 0h7v7 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />
+                    </svg>
+                  </button>
                   <button
                     type="button"
                     class="notebook-picker-toggle"
@@ -998,22 +1013,44 @@ export function WeeklyNotebook(props: NotebookProps) {
                     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="m4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3" />
                     </svg>
-                    <span>PencilKit</span>
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={tool() === 'portal'}
-                    aria-label="Поставить портал на полях"
-                    title="Поставить портал на полях"
-                    onClick={() => setTool((cur) => (cur === 'portal' ? 'pen' : 'portal'))}
-                  >
-                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M8 16l8-8m-7 0h7v7 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />
-                    </svg>
-                  </button>
-                </>
-              }
+                </Show>
+              </Portal>
+            )}
+          </Show>
+        }
+      >
+        <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
+          <span class="notebook-title" title={props.title}>{props.title}</span>
+          <Show when={tocItems().length > 0}>
+            <button
+              ref={tocButton}
+              type="button"
+              class="notebook-toc-toggle"
+              aria-label="Оглавление листа"
+              title="Оглавление листа"
+              aria-expanded={tocOpen()}
+              aria-pressed={tocOpen()}
+              onClick={() => setTocOpen((open) => !open)}
             >
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+              </svg>
+              <span class="notebook-toc-count">{tocItems().length}</span>
+            </button>
+          </Show>
+          <div class="notebook-view-controls">
+            <Show when={isZoomedOut()}>
+              <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+                {Math.round(zoom() * 100)}%
+              </button>
+            </Show>
+            <Show when={isAwayFromMargin()}>
+              {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+            </Show>
+          </div>
+          <Show when={!props.readOnly}>
+            <div class="notebook-tools">
               <For each={tools}>{(item) =>
                 <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
                   <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
@@ -1021,12 +1058,12 @@ export function WeeklyNotebook(props: NotebookProps) {
                   </Show>
                 </button>
               }</For>
-            </Show>
-            {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
-            {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
-          </div>
-        </Show>
-      </div>
+              {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
+              {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
+            </div>
+          </Show>
+        </div>
+      </Show>
       <Show when={tocOpen() && tocItems().length > 0}>
         <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>
           <For each={tocItems()}>{(item) => (

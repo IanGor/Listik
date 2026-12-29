@@ -30,9 +30,9 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         view.addSubview(contentContainer)
         NSLayoutConstraint.activate([
             contentContainer.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            contentContainer.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            contentContainer.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            contentContainer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
         webAppDirectory = resolveWebAppDirectory()
@@ -338,6 +338,14 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
             let tool: ListikTool
         }
         callJS("onToolChange", payload: Payload(sheetId: sheetId, tool: tool))
+    }
+
+    func pencilHost(_ host: NativePencilHostView, didRequestUndoRedo sheetId: String, redo: Bool) {
+        struct Payload: Encodable {
+            let sheetId: String
+            let redo: Bool
+        }
+        callJS("onUndoRedo", payload: Payload(sheetId: sheetId, redo: redo))
     }
 
     func pencilHost(_ host: NativePencilHostView, didEngage sheetId: String) {
