@@ -1,0 +1,23 @@
+name: Listik iPad smoke
+on:
+  push:
+    branches: [ipad/native-smoke-032]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash ipad-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-launch
+          path: |
+            launch.png
+            build.log
+            simulator.log
