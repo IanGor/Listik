@@ -50,3 +50,33 @@ jobs:
           name: ListikPencil.swiftpm
           path: ListikPencil.swiftpm.zip
           retention-days: 14
+
+      - name: Generate AppIcon and Xcode project for unsigned IPA
+        run: |
+          sips -z 1024 1024 public/icons/icon-maskable-512.png --out ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build unsigned Listik.ipa (arm64 iphoneos Release)
+        run: |
+          xcodebuild build \
+            -project ios/Listik.xcodeproj \
+            -scheme Listik \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          test -f ios/build/Build/Products/Release-iphoneos/Listik.app/WebApp/index.html
+          rm -rf ios/ipa-stage Listik.ipa
+          mkdir -p ios/ipa-stage/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Listik.app ios/ipa-stage/Payload/
+          (cd ios/ipa-stage && zip -qry ../../Listik.ipa Payload)
+          ls -lh Listik.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Listik-ipa
+          path: Listik.ipa
+          retention-days: 14
