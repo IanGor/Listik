@@ -37,3 +37,11 @@ Reference/
 /desktop/packaging/pkg/
 /desktop/packaging/*.pkg.tar.*
 /desktop/packaging/listik-desktop-*.tar.gz
+
+# Generated iOS Xcode project & sideload artifacts
+/ios/Listik.xcodeproj/
+/ios/build/
+/ios/ipa-stage/
+/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+/Listik.ipa
+/ListikPencil.swiftpm.zip

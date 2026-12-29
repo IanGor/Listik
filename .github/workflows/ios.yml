@@ -1,0 +1,92 @@
+name: iOS
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and verify PWA
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          ./ios/sync-webapp.sh
+
+      - name: Run Swift BridgeCore unit tests
+        working-directory: ios/TestsPackage
+        run: swift test
+
+      - name: Build ListikPencil.swiftpm for iOS/iPadOS Simulator
+        working-directory: ios/ListikPencil.swiftpm
+        run: |
+          xcodebuild -version
+          xcodebuild build \
+            -scheme ListikPencil \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package ListikPencil.swiftpm artifact for iPad Swift Playgrounds
+        working-directory: ios
+        run: zip -r ../ListikPencil.swiftpm.zip ListikPencil.swiftpm -x "*.DS_Store"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ListikPencil.swiftpm
+          path: ListikPencil.swiftpm.zip
+          retention-days: 14
+
+      - name: Generate AppIcon and Xcode project for unsigned IPA
+        run: |
+          sips -z 1024 1024 public/icons/icon-maskable-512.png --out ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-bin
+            XCODEGEN_BIN=/tmp/xcodegen-bin/xcodegen/bin/xcodegen
+          else
+            XCODEGEN_BIN="$(command -v xcodegen)"
+          fi
+          "$XCODEGEN_BIN" --version
+          "$XCODEGEN_BIN" generate --spec ios/project.yml --project ios
+
+      - name: Build unsigned Listik.ipa (arm64 iphoneos Release)
+        run: |
+          xcodebuild build \
+            -project ios/Listik.xcodeproj \
+            -scheme Listik \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          test -f ios/build/Build/Products/Release-iphoneos/Listik.app/WebApp/index.html
+          plutil -p ios/build/Build/Products/Release-iphoneos/Listik.app/Info.plist | grep -q "UILaunchScreen"
+          plutil -p ios/build/Build/Products/Release-iphoneos/Listik.app/Info.plist | grep -q "NSAllowsLocalNetworking"
+          rm -rf ios/ipa-stage Listik.ipa
+          mkdir -p ios/ipa-stage/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Listik.app ios/ipa-stage/Payload/
+          (cd ios/ipa-stage && zip -qry ../../Listik.ipa Payload)
+          ls -lh Listik.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Listik-ipa
+          path: Listik.ipa
+          retention-days: 14

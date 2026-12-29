@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-tFrGJCZHcysI1LEJm7EEl+dLnWlEPB22brDtpnEDOok=' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:*; frame-src 'self' https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#edeeeb" />
+    <!-- resizes-content: the on-screen keyboard shrinks the page instead of covering its bottom (view/Outline.tsx). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Listik</title>
+    <script>
+      try {
+        const theme = localStorage.getItem('listik-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        const scale = localStorage.getItem('listik-text-scale');
+        if (scale) document.documentElement.style.setProperty('--font-scale', scale);
+        const font = localStorage.getItem('listik-font');
+        if (font) document.documentElement.style.setProperty('--font-text', font);
+      } catch {}
+    </script>
+    <script type="module" crossorigin src="/assets/index-B5exp7Up.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D_7FdRow.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

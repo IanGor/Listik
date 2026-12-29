@@ -9,6 +9,7 @@ export type Sample = { x: number; y: number; pressure: number; time: number };
 export interface Stroke {
   id: string;
   ink: Ink;
+  color?: string;
   order: number;
   points: InkPoint[];
   minX?: number;
@@ -214,7 +215,7 @@ export function smoothStrokePoints(points: InkPoint[], ink: Ink): InkPoint[] {
   return result;
 }
 
-export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number): Stroke {
+export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: number, color?: string): Stroke {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -225,7 +226,7 @@ export function makeStroke(id: string, ink: Ink, points: InkPoint[], order: numb
     minY = Math.min(minY, y - radius);
     maxY = Math.max(maxY, y + radius);
   }
-  return { id, ink, points, order, minX, maxX, minY, maxY };
+  return color ? { id, ink, color, points, order, minX, maxX, minY, maxY } : { id, ink, points, order, minX, maxX, minY, maxY };
 }
 
 const distanceToSegment = (p: InkPoint, a: InkPoint, b: InkPoint): number => {
@@ -275,6 +276,14 @@ export class NotebookInk {
 
   has(tx: number, ty: number): boolean {
     return (this.tiles.get(tileKey(tx, ty))?.size ?? 0) > 0;
+  }
+
+  get(id: string): Stroke | undefined {
+    return this.strokes.get(id);
+  }
+
+  allStrokes(): Stroke[] {
+    return [...this.strokes.values()].sort((a, b) => a.order - b.order || compareIds(a, b));
   }
 
   at(tx: number, ty: number): Stroke[] {

@@ -1,4 +1,5 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import { isDark } from './appearance';
 import { nanoid } from 'nanoid';
 import {
@@ -8,6 +9,10 @@ import {
 } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
+import {
+  hasNativePencilKit, isCanvasObscured, postPencilMessage, readBridgePalette, registerPencilCallbacks, serializeStroke,
+  type BridgePortal, type BridgeRect,
+} from './pencilkit-bridge';
 
 type Tool = Ink | 'eraser' | 'portal';
 type Gesture = {
@@ -59,6 +64,7 @@ export interface NotebookView {
 }
 
 interface NotebookProps {
+  sheetId?: string;
   title: string;
   ink: NotebookInk;
   inkRevision: number;
@@ -79,6 +85,11 @@ interface NotebookProps {
 export function WeeklyNotebook(props: NotebookProps) {
   const ink = props.ink;
   const view = props.view;
+  const sheetId = props.sheetId ?? props.title;
+  const nativePencil = hasNativePencilKit();
+  let bridgeMounted = false;
+  let lastFrameKey = '';
+  let lastInkRevision = props.inkRevision;
   const [tool, setTool] = createSignal<Tool>(view?.tool ?? 'pen');
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
@@ -89,6 +100,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   onCleanup(() => props.onView({ panX: panX(), panY: panY(), zoom: zoom(), tool: tool() }));
   const [spacePan, setSpacePan] = createSignal(false);
   const [tocOpen, setTocOpen] = createSignal(false);
+  const [topBarSlot, setTopBarSlot] = createSignal<HTMLElement | null>(null);
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: isDark() });
   let scroller!: HTMLDivElement;
   let overlay!: HTMLCanvasElement;
@@ -117,6 +129,39 @@ export function WeeklyNotebook(props: NotebookProps) {
       setPanY(Math.max(0, y));
       setZoom(clampZoom(z));
     });
+  };
+
+  const setCameraFromUI = (x: number, y: number, z: number, animated = true) => {
+    const nextY = Math.max(0, y);
+    const nextZ = clampZoom(z);
+    setCamera(x, nextY, nextZ);
+    if (nativePencil && bridgeMounted) {
+      postPencilMessage({ type: 'camera', sheetId, panX: x, panY: nextY, zoom: nextZ, animated });
+    }
+  };
+
+  const resolvedPortals = (): BridgePortal[] => {
+    const out: BridgePortal[] = [];
+    for (const portal of props.portals) {
+      const label = props.portalTitle(portal);
+      if (label) out.push({ id: portal.id, y: portal.y, title: label });
+    }
+    return out;
+  };
+
+  const readCanvasRect = (): BridgeRect => {
+    const r = scroller.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  };
+
+  const syncNativeFrame = (force = false) => {
+    if (!nativePencil || !bridgeMounted || !scroller?.isConnected) return;
+    const rect = readCanvasRect();
+    const obscured = isCanvasObscured(scroller);
+    const key = `${Math.round(rect.x * 2)}:${Math.round(rect.y * 2)}:${Math.round(rect.width * 2)}:${Math.round(rect.height * 2)}:${obscured ? 1 : 0}`;
+    if (!force && key === lastFrameKey) return;
+    lastFrameKey = key;
+    postPencilMessage({ type: 'frame', sheetId, rect, obscured });
   };
 
   const end = createMemo(() => {
@@ -213,23 +258,29 @@ export function WeeklyNotebook(props: NotebookProps) {
   const resetZoom = () => {
     stopMomentum();
     const { width, height } = size();
-    zoomAt(width / 2, height / 2, 1 / zoom());
+    const z0 = zoom();
+    const z1 = clampZoom(1);
+    if (z1 === z0) return;
+    const wx = panX() + (width / 2) / z0;
+    const wy = panY() + (height / 2) / z0;
+    setCameraFromUI(wx - (width / 2) / z1, wy - (height / 2) / z1, z1, true);
   };
 
   const goHome = () => {
     stopMomentum();
     setTocOpen(false);
-    setCamera(0, Math.max(0, end() - 52), 1);
+    setCameraFromUI(0, Math.max(0, end() - 52), 1, true);
   };
 
   const jumpToPortal = (portal: NotebookPortal) => {
     stopMomentum();
     setTocOpen(false);
-    setCamera(0, Math.max(0, portal.y - scroller.clientHeight * 0.3), 1);
+    setCameraFromUI(0, Math.max(0, portal.y - scroller.clientHeight * 0.3), 1, true);
   };
 
   const measure = () => {
     setSize({ width: scroller.clientWidth, height: scroller.clientHeight, scale: window.devicePixelRatio || 1 });
+    syncNativeFrame();
   };
   const readPalette = () => {
     const colors = probe.children;
@@ -315,7 +366,109 @@ export function WeeklyNotebook(props: NotebookProps) {
     scroller.addEventListener('gesturechange', preventGesture, { passive: false });
     document.addEventListener('selectstart', stopSelection, true);
     document.addEventListener('selectionchange', discardSelection);
+    let frameRaf = 0;
+    const scheduleNativeFrame = () => {
+      if (!nativePencil || !bridgeMounted) return;
+      if (frameRaf) return;
+      frameRaf = requestAnimationFrame(() => {
+        frameRaf = 0;
+        syncNativeFrame();
+      });
+    };
+    let unregisterBridge: (() => void) | undefined;
+    let overlayObserver: MutationObserver | undefined;
+    if (nativePencil) {
+      setTopBarSlot(document.querySelector<HTMLElement>('.minimal-topbar .notebook-topbar-slot'));
+      readPalette();
+      const rect = readCanvasRect();
+      const obscured = isCanvasObscured(scroller);
+      lastFrameKey = `${Math.round(rect.x * 2)}:${Math.round(rect.y * 2)}:${Math.round(rect.width * 2)}:${Math.round(rect.height * 2)}:${obscured ? 1 : 0}`;
+      bridgeMounted = true;
+      postPencilMessage({
+        type: 'mount',
+        sheetId,
+        rect,
+        obscured,
+        panX: panX(),
+        panY: panY(),
+        zoom: zoom(),
+        tool: tool(),
+        readOnly: props.readOnly,
+        palette: readBridgePalette(scroller, palette()),
+        strokes: ink.allStrokes().map(serializeStroke),
+        portals: resolvedPortals(),
+      });
+      unregisterBridge = registerPencilCallbacks({
+        onStrokeChange: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          const added: Stroke[] = [];
+          for (const item of payload.add) {
+            if (!item.points.length) continue;
+            added.push(makeStroke(item.id, item.ink, item.points, ink.nextOrder(), item.color));
+          }
+          const removed: Stroke[] = [];
+          for (const id of payload.remove) {
+            const existing = ink.get(id);
+            if (existing) removed.push(existing);
+          }
+          save(ink.commit({ add: added, remove: removed }));
+        },
+        onCameraChange: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setCamera(payload.panX, payload.panY, payload.zoom);
+        },
+        onPlacePortal: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          props.onPlacePortal(payload.y);
+          setTool('pen');
+        },
+        onFollowPortal: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          const portal = props.portals.find((p) => p.id === payload.id);
+          if (portal) props.onFollowPortal(portal);
+        },
+        onRemovePortal: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          const portal = props.portals.find((p) => p.id === payload.id);
+          if (portal) props.onRemovePortal(portal);
+        },
+        onToolChange: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setTool(payload.tool);
+        },
+        onUndoRedo: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          history(payload.redo);
+        },
+        onEngage: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setTocOpen(false);
+          blurOutsidePaper();
+          clearSelection();
+        },
+      });
+      overlayObserver = new MutationObserver(scheduleNativeFrame);
+      overlayObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'open', 'style', 'hidden', 'aria-hidden'],
+      });
+      window.addEventListener('scroll', scheduleNativeFrame, true);
+      window.visualViewport?.addEventListener('resize', scheduleNativeFrame);
+      window.visualViewport?.addEventListener('scroll', scheduleNativeFrame);
+    }
     onCleanup(() => {
+      if (frameRaf) cancelAnimationFrame(frameRaf);
+      overlayObserver?.disconnect();
+      unregisterBridge?.();
+      if (nativePencil && bridgeMounted) {
+        bridgeMounted = false;
+        window.removeEventListener('scroll', scheduleNativeFrame, true);
+        window.visualViewport?.removeEventListener('resize', scheduleNativeFrame);
+        window.visualViewport?.removeEventListener('scroll', scheduleNativeFrame);
+        postPencilMessage({ type: 'unmount', sheetId });
+      }
       observer.disconnect();
       window.removeEventListener('resize', measure);
       document.removeEventListener('pointerdown', onContact, true);
@@ -342,9 +495,39 @@ export function WeeklyNotebook(props: NotebookProps) {
       const targetY = position.y === undefined
         ? Math.max(0, end() - 52)
         : Math.max(0, position.y - scroller.clientHeight * 0.3);
-      setCamera(0, targetY, 1);
+      setCameraFromUI(0, targetY, 1, false);
     });
   });
+
+  if (nativePencil) {
+    createEffect(() => {
+      const activeTool = tool();
+      const readOnly = props.readOnly;
+      if (!bridgeMounted) return;
+      postPencilMessage({ type: 'tool', sheetId, tool: activeTool, readOnly });
+    });
+    createEffect(() => {
+      const colors = palette();
+      if (!bridgeMounted || !scroller?.isConnected) return;
+      postPencilMessage({ type: 'theme', sheetId, palette: readBridgePalette(scroller, colors) });
+    });
+    createEffect(() => {
+      const portals = resolvedPortals();
+      if (!bridgeMounted) return;
+      postPencilMessage({ type: 'portals', sheetId, portals });
+    });
+    createEffect(() => {
+      const rev = props.inkRevision;
+      if (!bridgeMounted || rev === lastInkRevision) return;
+      lastInkRevision = rev;
+      postPencilMessage({ type: 'strokes', sheetId, strokes: ink.allStrokes().map(serializeStroke) });
+    });
+    createEffect(() => {
+      tocOpen();
+      if (!bridgeMounted) return;
+      queueMicrotask(() => syncNativeFrame());
+    });
+  }
 
   function Tile(tileProps: { key: string }) {
     const [tx, ty] = tileProps.key.split(':').map(Number);
@@ -379,7 +562,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         if (ctx) {
           ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
           for (let i = rendered.length; i < list.length; i++) {
-            drawInk(ctx, list[i].points, list[i].ink, colors);
+            drawInk(ctx, list[i].points, list[i].ink, colors, list[i].color);
           }
           rendered = list;
           return;
@@ -392,7 +575,7 @@ export function WeeklyNotebook(props: NotebookProps) {
         ctx.resetTransform();
         ctx.clearRect(0, 0, pixelsWide, pixelsHigh);
         ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
-        for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors);
+        for (const stroke of list) drawInk(ctx, stroke.points, stroke.ink, colors, stroke.color);
       }
       rendered = list;
       renderedScale = scale;
@@ -721,7 +904,15 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const history = (redo: boolean) => {
-    if (!props.readOnly && !gesture) save(redo ? ink.redo() : ink.undo());
+    if (!props.readOnly && !gesture) {
+      const change = redo ? ink.redo() : ink.undo();
+      if (change) {
+        save(change);
+        if (nativePencil && bridgeMounted) {
+          postPencilMessage({ type: 'strokes', sheetId, strokes: ink.allStrokes().map(serializeStroke) });
+        }
+      }
+    }
   };
   const onKey = (event: KeyboardEvent) => {
     stopMomentum();
@@ -765,50 +956,114 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   return (
-    <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
-      <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
-        <span class="notebook-title" title={props.title}>{props.title}</span>
-        <Show when={tocItems().length > 0}>
-          <button
-            ref={tocButton}
-            type="button"
-            class="notebook-toc-toggle"
-            aria-label="Оглавление листа"
-            title="Оглавление листа"
-            aria-expanded={tocOpen()}
-            aria-pressed={tocOpen()}
-            onClick={() => setTocOpen((open) => !open)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-            </svg>
-            <span class="notebook-toc-count">{tocItems().length}</span>
-          </button>
-        </Show>
-        <div class="notebook-view-controls">
-          <Show when={isZoomedOut()}>
-            <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
-              {Math.round(zoom() * 100)}%
+    <section class="weekly-notebook" classList={{ 'native-pencil-active': nativePencil }} aria-label="Лист недели" onKeyDown={onKey}>
+      <Show
+        when={!nativePencil}
+        fallback={
+          <Show when={topBarSlot()}>
+            {(slot) => (
+              <Portal mount={slot()}>
+                <Show when={isZoomedOut()}>
+                  <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+                    {Math.round(zoom() * 100)}%
+                  </button>
+                </Show>
+                <Show when={isAwayFromMargin()}>
+                  {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+                </Show>
+                <Show when={tocItems().length > 0}>
+                  <button
+                    ref={tocButton}
+                    type="button"
+                    class="notebook-toc-toggle"
+                    aria-label="Оглавление листа"
+                    title="Оглавление листа"
+                    aria-expanded={tocOpen()}
+                    aria-pressed={tocOpen()}
+                    onClick={() => setTocOpen((open) => !open)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+                    </svg>
+                    <span class="notebook-toc-count">{tocItems().length}</span>
+                  </button>
+                </Show>
+                <Show when={!props.readOnly}>
+                  <button
+                    type="button"
+                    aria-pressed={tool() === 'portal'}
+                    aria-label="Поставить портал на полях"
+                    title="Поставить портал на полях"
+                    onClick={() => setTool((cur) => (cur === 'portal' ? 'pen' : 'portal'))}
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 16l8-8m-7 0h7v7 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="notebook-picker-toggle"
+                    aria-label="Инструменты Apple Pencil"
+                    title="Показать или скрыть палитру Apple PencilKit"
+                    onClick={() => {
+                      if (tool() === 'portal') setTool('pen');
+                      postPencilMessage({ type: 'togglePicker', sheetId });
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3" />
+                    </svg>
+                  </button>
+                </Show>
+              </Portal>
+            )}
+          </Show>
+        }
+      >
+        <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
+          <span class="notebook-title" title={props.title}>{props.title}</span>
+          <Show when={tocItems().length > 0}>
+            <button
+              ref={tocButton}
+              type="button"
+              class="notebook-toc-toggle"
+              aria-label="Оглавление листа"
+              title="Оглавление листа"
+              aria-expanded={tocOpen()}
+              aria-pressed={tocOpen()}
+              onClick={() => setTocOpen((open) => !open)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+              </svg>
+              <span class="notebook-toc-count">{tocItems().length}</span>
             </button>
           </Show>
-          <Show when={isAwayFromMargin()}>
-            {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+          <div class="notebook-view-controls">
+            <Show when={isZoomedOut()}>
+              <button type="button" class="notebook-zoom-pill" aria-label="Масштаб 100%" title="Вернуть масштаб 100%" onClick={resetZoom}>
+                {Math.round(zoom() * 100)}%
+              </button>
+            </Show>
+            <Show when={isAwayFromMargin()}>
+              {action('К полям', 'M4 5v14M9 12h11m-4-4-4 4 4 4', goHome)}
+            </Show>
+          </div>
+          <Show when={!props.readOnly}>
+            <div class="notebook-tools">
+              <For each={tools}>{(item) =>
+                <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
+                  <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={item.path} /></svg>
+                  </Show>
+                </button>
+              }</For>
+              {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
+              {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
+            </div>
           </Show>
         </div>
-        <Show when={!props.readOnly}>
-          <div class="notebook-tools">
-            <For each={tools}>{(item) =>
-              <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
-                <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={item.path} /></svg>
-                </Show>
-              </button>
-            }</For>
-            {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
-            {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
-          </div>
-        </Show>
-      </div>
+      </Show>
       <Show when={tocOpen() && tocItems().length > 0}>
         <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>
           <For each={tocItems()}>{(item) => (

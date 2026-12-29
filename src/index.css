@@ -6011,7 +6011,51 @@ body.is-dragging * {
 .notebook-portal-delete { flex: 0 0 32px; }
 :root.touch-capable .notebook-toolbar button { width: 37px; height: 38px; }
 :root.touch-capable .notebook-toolbar button.notebook-zoom-pill,
-:root.touch-capable .notebook-toolbar button.notebook-toc-toggle { width: auto; }
+:root.touch-capable .notebook-toolbar button.notebook-toc-toggle,
+:root.touch-capable .notebook-toolbar button.notebook-picker-toggle { width: auto; }
+
+.minimal-topbar .notebook-topbar-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.minimal-topbar .notebook-topbar-slot:empty { display: none; }
+.minimal-topbar .notebook-topbar-slot button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.minimal-topbar .notebook-topbar-slot button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.minimal-topbar .notebook-topbar-slot button[aria-pressed='true'] {
+  background: var(--chip);
+  color: var(--link);
+}
+.minimal-topbar .notebook-topbar-slot button.notebook-zoom-pill,
+.minimal-topbar .notebook-topbar-slot button.notebook-toc-toggle {
+  width: auto;
+  padding: 0 7px;
+  font: 500 12px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.weekly-notebook.native-pencil-active .notebook-toc-popover {
+  top: 6px;
+}
 
 /* --- Minimal Tabs (.minimal-tabbar inside .main) --- */
 .minimal-outline .minimal-tabbar {

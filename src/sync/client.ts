@@ -1,4 +1,5 @@
 import type { Keyslot } from './crypto';
+import { hasNativePencilKit } from '../view/pencilkit-bridge';
 
 /** The server's answer to `GET ops`. */
 export interface OpsPage {
@@ -56,11 +57,25 @@ export interface Transport {
 export const normalizeServer = (url: string): string => url.trim().replace(/\/+$/, '');
 
 export function httpTransport(server: string, docId: string, token: string, fetchFn: typeof fetch = fetch): Transport {
+  const effectiveFetch: typeof fetch = (
+    fetchFn === fetch
+    && hasNativePencilKit()
+    && typeof location !== 'undefined'
+    && location.hostname === '127.0.0.1'
+  )
+    ? (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith('https://')) {
+          return fetchFn(`/__sync_proxy?url=${encodeURIComponent(url)}`, init);
+        }
+        return fetchFn(input, init);
+      }
+    : fetchFn;
   const base = `${normalizeServer(server)}/docs/${encodeURIComponent(docId)}`;
   const auth = { Authorization: `Bearer ${token}` };
 
   async function call(path: string, init: RequestInit = {}, okStatuses: number[] = []): Promise<Response> {
-    const res = await fetchFn(base + path, { ...init, headers: { ...auth, ...(init.headers as Record<string, string>) } });
+    const res = await effectiveFetch(base + path, { ...init, headers: { ...auth, ...(init.headers as Record<string, string>) } });
     if (res.ok || okStatuses.includes(res.status)) return res;
     let message = `${res.status}`;
     try {
@@ -70,7 +85,7 @@ export function httpTransport(server: string, docId: string, token: string, fetc
       // No JSON body.
     }
     if (res.status === 410) {
-      const body = (await fetchFn(base + path, { headers: auth }).then((r) => r.json())) as { head: number; snapshot: { seq: number } | null };
+      const body = (await effectiveFetch(base + path, { headers: auth }).then((r) => r.json())) as { head: number; snapshot: { seq: number } | null };
       throw new GoneError(body.head, body.snapshot);
     }
     throw new HttpError(res.status, message);
@@ -89,7 +104,7 @@ export function httpTransport(server: string, docId: string, token: string, fetc
       return { created: res.status === 201 };
     },
     async getOps(after) {
-      const res = await fetchFn(`${base}/ops?after=${after}`, { headers: auth });
+      const res = await effectiveFetch(`${base}/ops?after=${after}`, { headers: auth });
       if (res.status === 410) {
         const body = (await res.json()) as { head: number; snapshot: { seq: number } | null };
         throw new GoneError(body.head, body.snapshot);
@@ -143,7 +158,7 @@ export function httpTransport(server: string, docId: string, token: string, fetc
       return res.status === 412 ? null : res.json() as Promise<NotebookRemote>;
     },
     async events(onHead, signal, onNotebook) {
-      const res = await fetchFn(`${base}/events`, { headers: auth, signal });
+      const res = await effectiveFetch(`${base}/events`, { headers: auth, signal });
       if (!res.ok || !res.body) throw new HttpError(res.status, `events: ${res.status}`);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
