@@ -410,6 +410,9 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
                 syncToolPickerVisibility(focusIfVisible: !pickerUserHidden)
             }
 
+        case .appTheme:
+            break
+
         case .unmount(let payload):
             guard payload.sheetId == activeSheetId else { return }
             activeSheetId = nil

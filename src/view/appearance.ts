@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { postPencilMessage } from './pencilkit-bridge';
 
 export const themes = { auto: 'Авто', light: 'Светлая', dark: 'Тёмная' } as const;
 type Theme = keyof typeof themes;
@@ -12,8 +13,10 @@ export { theme };
 export const isDark = () => theme() === 'auto' ? systemDark() : theme() === 'dark';
 
 function updateChrome() {
+  const topbarColor = getComputedStyle(document.documentElement).getPropertyValue('--topbar-color').trim();
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--topbar-color').trim();
+  if (meta) meta.content = topbarColor;
+  postPencilMessage({ type: 'appTheme', dark: isDark(), topbarColor });
 }
 
 system.addEventListener('change', () => {

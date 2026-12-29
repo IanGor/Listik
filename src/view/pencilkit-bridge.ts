@@ -62,6 +62,7 @@ export type OutgoingPencilMessage =
   | { type: 'strokes'; sheetId: string; strokes: BridgeStroke[] }
   | { type: 'portals'; sheetId: string; portals: BridgePortal[] }
   | { type: 'togglePicker'; sheetId: string }
+  | { type: 'appTheme'; dark: boolean; topbarColor: string }
   | { type: 'unmount'; sheetId: string };
 
 export interface IncomingStrokeAdd {

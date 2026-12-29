@@ -1,3 +1,5 @@
+import { hasNativePencilKit } from './pencilkit-bridge';
+
 /** iPadOS window controls share the header row in windows, but move above it in fullscreen. */
 export const CONTROLS_INSET = 76;
 export const CONTROLS_TOP = 52;
@@ -11,7 +13,9 @@ export function fillsScreen(view: Size, display: Size): boolean {
 }
 
 const standalone = () =>
-  matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  matchMedia('(display-mode: standalone)').matches
+  || (navigator as { standalone?: boolean }).standalone === true
+  || hasNativePencilKit();
 const ipad = () => /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 export function controlsInset(isIPad: boolean, installed: boolean, fullscreen = false): number {

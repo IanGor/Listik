@@ -26,7 +26,11 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor.systemBackground
+        view.backgroundColor = UIColor { traitCollection in
+            traitCollection.userInterfaceStyle == .dark
+                ? UIColor(red: 43.0 / 255.0, green: 46.0 / 255.0, blue: 47.0 / 255.0, alpha: 1.0) // #2b2e2f
+                : UIColor(red: 237.0 / 255.0, green: 238.0 / 255.0, blue: 235.0 / 255.0, alpha: 1.0) // #edeeeb
+        }
 
         contentContainer.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(contentContainer)
@@ -237,6 +241,14 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         guard let jsonString = message.body as? String else { return }
         do {
             let decoded = try IncomingBridgeMessage.decode(from: jsonString)
+            if case .appTheme(let payload) = decoded {
+                let fallback = payload.dark
+                    ? UIColor(red: 43.0 / 255.0, green: 46.0 / 255.0, blue: 47.0 / 255.0, alpha: 1.0)
+                    : UIColor(red: 237.0 / 255.0, green: 238.0 / 255.0, blue: 235.0 / 255.0, alpha: 1.0)
+                view.backgroundColor = UIColor.fromCSS(payload.topbarColor, fallback: fallback)
+                overrideUserInterfaceStyle = payload.dark ? .dark : .light
+                return
+            }
             if case .mount(let payload) = decoded {
                 updateSafeAreaBackdrop(for: payload.palette)
             } else if case .theme(let payload) = decoded {
@@ -289,10 +301,6 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     }
 
     private func updateSafeAreaBackdrop(for palette: BridgePalette) {
-        view.backgroundColor = UIColor.fromCSS(
-            palette.canvas,
-            fallback: palette.dark ? UIColor(red: 0.09, green: 0.10, blue: 0.10, alpha: 1) : UIColor(red: 0.984, green: 0.980, blue: 0.969, alpha: 1)
-        )
         overrideUserInterfaceStyle = palette.dark ? .dark : .light
     }
 
