@@ -4,6 +4,14 @@ xcodebuild -version
 xcrun swiftc -version
 arch=$(uname -m)
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+# Confirm the regression in 0.3.1 against the actual SwiftUI SDK.
+cat > "$RUNNER_TEMP/Frame031.swift" <<'SWIFT'
+import SwiftUI
+@MainActor func originalLayout() -> some View {
+    ScrollView(.horizontal) { Text("Listik") }.frame(maxWidth: 280, height: 34)
+}
+SWIFT
+xcrun swiftc -typecheck -sdk "$sdk" -target "$arch-apple-ios17.0-simulator" "$RUNNER_TEMP/Frame031.swift" 2> "$RUNNER_TEMP/frame-error.txt" || cat "$RUNNER_TEMP/frame-error.txt"
 app="$PWD/Listik.app"
 id=app.listik.ipad.preview
 mkdir -p "$app"
