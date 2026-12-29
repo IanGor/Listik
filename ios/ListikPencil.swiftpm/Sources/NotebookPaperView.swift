@@ -113,13 +113,13 @@ final class NotebookPaperView: UIView {
             ctx.beginPath()
             ctx.move(to: CGPoint(x: marginLeft + 0.5, y: paperTop))
             ctx.addLine(to: CGPoint(x: marginLeft + 0.5, y: rect.maxY))
-            ctx.stroke()
+            ctx.strokePath()
 
             ctx.setStrokeColor(guideColor.cgColor)
             ctx.beginPath()
             ctx.move(to: CGPoint(x: marginRight - 0.5, y: paperTop))
             ctx.addLine(to: CGPoint(x: marginRight - 0.5, y: rect.maxY))
-            ctx.stroke()
+            ctx.strokePath()
         }
 
         // 4. Right writing guide (world X = 812)
@@ -134,7 +134,7 @@ final class NotebookPaperView: UIView {
             ctx.beginPath()
             ctx.move(to: CGPoint(x: rightGuideX + 0.5, y: paperTop))
             ctx.addLine(to: CGPoint(x: rightGuideX + 0.5, y: rect.maxY))
-            ctx.stroke()
+            ctx.strokePath()
         }
     }
 }
