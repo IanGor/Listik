@@ -69,7 +69,7 @@ final class BridgeCoreTests: XCTestCase {
         guard case .togglePicker(let tp) = toggle else { return XCTFail("Expected .togglePicker") }
         XCTAssertEqual(tp.sheetId, "week-52")
 
-        let appTheme = try IncomingBridgeMessage.decode(from: #"{"type":"appTheme","dark":true,"topbarColor":"#2b2e2f"}"#)
+        let appTheme = try IncomingBridgeMessage.decode(from: ##"{"type":"appTheme","dark":true,"topbarColor":"#2b2e2f"}"##)
         guard case .appTheme(let at) = appTheme else { return XCTFail("Expected .appTheme") }
         XCTAssertTrue(at.dark)
         XCTAssertEqual(at.topbarColor, "#2b2e2f")
