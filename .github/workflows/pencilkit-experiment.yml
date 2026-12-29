@@ -12,6 +12,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: macos-26-intel
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -54,8 +55,15 @@ jobs:
       - name: Generate AppIcon and Xcode project for unsigned IPA
         run: |
           sips -z 1024 1024 public/icons/icon-maskable-512.png --out ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
-          command -v xcodegen || brew install xcodegen
-          xcodegen generate --spec ios/project.yml --project ios
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-bin
+            XCODEGEN_BIN=/tmp/xcodegen-bin/xcodegen/bin/xcodegen
+          else
+            XCODEGEN_BIN="$(command -v xcodegen)"
+          fi
+          "$XCODEGEN_BIN" --version
+          "$XCODEGEN_BIN" generate --spec ios/project.yml --project ios
 
       - name: Build unsigned Listik.ipa (arm64 iphoneos Release)
         run: |
