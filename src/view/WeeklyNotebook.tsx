@@ -949,7 +949,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   return (
-    <section class="weekly-notebook" aria-label="Лист недели" onKeyDown={onKey}>
+    <section class="weekly-notebook" classList={{ 'native-pencil-active': nativePencil }} aria-label="Лист недели" onKeyDown={onKey}>
       <div class="notebook-toolbar" role="group" aria-label="Инструменты листа" onPointerDown={stopMomentum}>
         <span class="notebook-title" title={props.title}>{props.title}</span>
         <Show when={tocItems().length > 0}>
@@ -981,13 +981,47 @@ export function WeeklyNotebook(props: NotebookProps) {
         </div>
         <Show when={!props.readOnly}>
           <div class="notebook-tools">
-            <For each={tools}>{(item) =>
-              <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
-                <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={item.path} /></svg>
-                </Show>
-              </button>
-            }</For>
+            <Show
+              when={!nativePencil}
+              fallback={
+                <>
+                  <button
+                    type="button"
+                    class="notebook-picker-toggle"
+                    aria-label="Инструменты Apple Pencil"
+                    title="Показать или скрыть палитру Apple PencilKit"
+                    onClick={() => {
+                      if (tool() === 'portal') setTool('pen');
+                      postPencilMessage({ type: 'togglePicker', sheetId });
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m4 20 4-1 12-12-3-3L5 16l-1 4M14 7l3 3" />
+                    </svg>
+                    <span>PencilKit</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={tool() === 'portal'}
+                    aria-label="Поставить портал на полях"
+                    title="Поставить портал на полях"
+                    onClick={() => setTool((cur) => (cur === 'portal' ? 'pen' : 'portal'))}
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 16l8-8m-7 0h7v7 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />
+                    </svg>
+                  </button>
+                </>
+              }
+            >
+              <For each={tools}>{(item) =>
+                <button type="button" aria-pressed={tool() === item.id} aria-label={item.title} title={item.title} onClick={() => setTool(item.id)}>
+                  <Show when={item.path} fallback={<span class={`notebook-swatch ${item.id}`} aria-hidden="true" />}>
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={item.path} /></svg>
+                  </Show>
+                </button>
+              }</For>
+            </Show>
             {action('Отменить штрих', 'M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10', () => history(false), () => (revision(), !ink.canUndo))}
             {action('Повторить штрих', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10', () => history(true), () => (revision(), !ink.canRedo))}
           </div>

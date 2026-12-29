@@ -174,6 +174,7 @@ public enum IncomingBridgeMessage: Equatable, Sendable {
     case theme(ThemePayload)
     case strokes(StrokesPayload)
     case portals(PortalsPayload)
+    case togglePicker(TogglePickerPayload)
     case unmount(UnmountPayload)
 
     public struct MountPayload: Codable, Equatable, Sendable {
@@ -225,6 +226,10 @@ public enum IncomingBridgeMessage: Equatable, Sendable {
         public var portals: [BridgePortal]
     }
 
+    public struct TogglePickerPayload: Codable, Equatable, Sendable {
+        public var sheetId: String
+    }
+
     public struct UnmountPayload: Codable, Equatable, Sendable {
         public var sheetId: String
     }
@@ -258,6 +263,8 @@ public enum IncomingBridgeMessage: Equatable, Sendable {
             return .strokes(try decoder.decode(StrokesPayload.self, from: data))
         case "portals":
             return .portals(try decoder.decode(PortalsPayload.self, from: data))
+        case "togglePicker":
+            return .togglePicker(try decoder.decode(TogglePickerPayload.self, from: data))
         case "unmount":
             return .unmount(try decoder.decode(UnmountPayload.self, from: data))
         default:

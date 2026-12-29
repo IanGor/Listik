@@ -13,9 +13,10 @@ protocol NativePencilHostDelegate: AnyObject {
 
 /// Three-layer native notebook surface embedded directly over the PWA's `.notebook-scroll` slot:
 /// 1. `NotebookPaperView` (bottom): crisp 120 Hz dot grid, margin band, right column guide.
-/// 2. `PKCanvasView` (middle): native Apple Pencil drawing, 2-finger pan/zoom (20%..100%), vector eraser.
+/// 2. `PKCanvasView` (middle): native Apple Pencil drawing with Apple's floating `PKToolPicker`,
+///    2-finger pan/zoom (20%..100%), vector/bitmap eraser, lasso, ruler.
 /// 3. `PortalsOverlayView` (top): synchronized margin portals with pass-through hit testing.
-final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate {
+final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     weak var delegate: NativePencilHostDelegate?
 
     private struct TrackedStroke {
@@ -28,13 +29,16 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
     private let paperView = NotebookPaperView()
     private let canvasView = PKCanvasView()
     private let portalsView = PortalsOverlayView()
+    private let toolPicker = PKToolPicker()
+    private let saveQueue = DispatchQueue(label: "dev.listik.pkdrawing-save", qos: .utility)
 
     private(set) var activeSheetId: String?
     private var activeTool: ListikTool = .pen
-    private var lastDrawingTool: ListikTool = .pen
     private var readOnly: Bool = false
     private var palette: BridgePalette = .lightFallback
     private var obscured: Bool = false
+    private var pickerUserHidden: Bool = false
+    private var hasInitializedTool: Bool = false
     private var trackedStrokes: [TrackedStroke] = []
     private var unscaledWidth: Double = NotebookConstants.defaultUnscaledWidth
     private var unscaledHeight: Double = NotebookConstants.defaultUnscaledHeight
@@ -86,11 +90,11 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         canvasView.isRulerActive = false
         canvasView.contentSize = CGSize(width: unscaledWidth, height: unscaledHeight)
 
-        applyDrawingPolicy()
+        toolPicker.showsDrawingPolicyControls = true
+        toolPicker.addObserver(canvasView)
+        toolPicker.addObserver(self)
 
-        let pencilInteraction = UIPencilInteraction()
-        pencilInteraction.delegate = self
-        addInteraction(pencilInteraction)
+        applyDrawingPolicy()
 
         portalsView.onPlacePortal = { [weak self] y in
             guard let self, let sheetId = self.activeSheetId else { return }
@@ -106,6 +110,13 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            syncToolPickerVisibility(focusIfVisible: true)
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         paperView.frame = bounds
@@ -115,27 +126,65 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
     }
 
     private func applyDrawingPolicy() {
-        if allowFingerDrawing {
-            canvasView.drawingPolicy = .anyInput
-            canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
-        } else {
-            canvasView.drawingPolicy = .pencilOnly
-            // Single finger / palm never scrolls the sheet; two fingers pan & pinch-zoom.
-            canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
-        }
+        canvasView.drawingPolicy = allowFingerDrawing ? .anyInput : .pencilOnly
+        // Two fingers pan & pinch-zoom; single finger / palm does not shift the sheet.
+        canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
     }
 
-    private func applyToolAndPolicy() {
-        canvasView.tool = StrokeMapper.pkTool(for: activeTool, palette: palette)
+    private func applyToolAndPolicy(overrideCanvasTool: Bool) {
+        if overrideCanvasTool && activeTool != .portal {
+            let pkTool = StrokeMapper.pkTool(for: activeTool, palette: palette)
+            canvasView.tool = pkTool
+            toolPicker.selectedTool = pkTool
+        } else if !hasInitializedTool {
+            hasInitializedTool = true
+            let defaultTool = StrokeMapper.pkTool(for: .pen, palette: palette)
+            canvasView.tool = defaultTool
+            toolPicker.selectedTool = defaultTool
+        }
         let canDraw = !readOnly && activeTool != .portal
         canvasView.drawingGestureRecognizer.isEnabled = canDraw
         portalsView.updateTool(activeTool, readOnly: readOnly)
         syncVisualLayersFromScrollView()
+        syncToolPickerVisibility(focusIfVisible: canDraw)
+    }
+
+    private var shouldDisplayToolPicker: Bool {
+        activeSheetId != nil
+            && !obscured
+            && !readOnly
+            && activeTool != .portal
+            && !pickerUserHidden
+            && !isHidden
+            && window != nil
+    }
+
+    private func syncToolPickerVisibility(focusIfVisible: Bool) {
+        if shouldDisplayToolPicker {
+            toolPicker.colorUserInterfaceStyle = palette.dark ? .dark : .light
+            toolPicker.setVisible(true, forFirstResponder: canvasView)
+            if focusIfVisible {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                    guard let self, self.shouldDisplayToolPicker else { return }
+                    self.toolPicker.setVisible(true, forFirstResponder: self.canvasView)
+                    if !self.canvasView.isFirstResponder {
+                        self.canvasView.becomeFirstResponder()
+                    }
+                }
+            }
+        } else {
+            toolPicker.setVisible(false, forFirstResponder: canvasView)
+            if canvasView.isFirstResponder {
+                canvasView.resignFirstResponder()
+            }
+        }
     }
 
     private func applyVisibility() {
         let shouldShow = activeSheetId != nil && !obscured && frame.width > 1 && frame.height > 1
+        let wasHidden = isHidden
         isHidden = !shouldShow
+        syncToolPickerVisibility(focusIfVisible: shouldShow && wasHidden)
     }
 
     private func updateContentSizeIfNeeded(maxWorldY: Double) {
@@ -153,6 +202,35 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         isApplyingProgrammaticCamera = false
     }
 
+    // MARK: - Native PKDrawing Local Persistence
+
+    private func drawingFileURL(for sheetId: String) -> URL? {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = docs.appendingPathComponent("PencilKitDrawings", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeName = sheetId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "sheet"
+        return dir.appendingPathComponent("\(safeName).pkdrawing")
+    }
+
+    private func loadNativeDrawing(for sheetId: String) -> PKDrawing? {
+        guard let url = drawingFileURL(for: sheetId),
+              let data = try? Data(contentsOf: url),
+              let drawing = try? PKDrawing(data: data) else {
+            return nil
+        }
+        return drawing
+    }
+
+    private func persistNativeDrawing(_ drawing: PKDrawing, for sheetId: String) {
+        guard let url = drawingFileURL(for: sheetId) else { return }
+        let data = drawing.dataRepresentation()
+        saveQueue.async {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
     // MARK: - Bridge Commands
 
     func handle(_ message: IncomingBridgeMessage) {
@@ -161,9 +239,9 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
             activeSheetId = payload.sheetId
             palette = payload.palette
             activeTool = payload.tool
-            if payload.tool.ink != nil { lastDrawingTool = payload.tool }
             readOnly = payload.readOnly
             obscured = payload.obscured
+            pickerUserHidden = false
             unscaledWidth = NotebookConstants.defaultUnscaledWidth
             unscaledHeight = NotebookConstants.defaultUnscaledHeight
 
@@ -174,9 +252,9 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
                 height: max(0, payload.rect.height)
             )
             applyTheme(payload.palette)
-            applyStrokes(payload.strokes)
+            applyStrokes(payload.strokes, preferLocalNativeFor: payload.sheetId)
             portalsView.setPortals(payload.portals)
-            applyToolAndPolicy()
+            applyToolAndPolicy(overrideCanvasTool: false)
             let initialCamera = NotebookCamera(panX: payload.panX, panY: payload.panY, zoom: payload.zoom)
             applyCamera(initialCamera, animated: false)
             applyVisibility()
@@ -197,10 +275,11 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
 
         case .tool(let payload):
             guard payload.sheetId == activeSheetId else { return }
+            let previousTool = activeTool
             activeTool = payload.tool
-            if payload.tool.ink != nil { lastDrawingTool = payload.tool }
             readOnly = payload.readOnly
-            applyToolAndPolicy()
+            let shouldOverride = payload.tool != .portal && previousTool != .portal && payload.tool != .pen
+            applyToolAndPolicy(overrideCanvasTool: shouldOverride)
 
         case .camera(let payload):
             guard payload.sheetId == activeSheetId else { return }
@@ -210,11 +289,12 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         case .theme(let payload):
             guard payload.sheetId == activeSheetId else { return }
             applyTheme(payload.palette)
-            applyToolAndPolicy()
+            syncToolPickerVisibility(focusIfVisible: false)
 
         case .strokes(let payload):
             guard payload.sheetId == activeSheetId else { return }
-            applyStrokes(payload.strokes)
+            applyStrokes(payload.strokes, preferLocalNativeFor: nil)
+            persistNativeDrawing(canvasView.drawing, for: payload.sheetId)
 
         case .portals(let payload):
             guard payload.sheetId == activeSheetId else { return }
@@ -223,10 +303,26 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
             portalsView.setPortals(payload.portals)
             syncVisualLayersFromScrollView()
 
+        case .togglePicker(let payload):
+            guard payload.sheetId == activeSheetId, !readOnly else { return }
+            if activeTool == .portal {
+                activeTool = .pen
+                pickerUserHidden = false
+                applyToolAndPolicy(overrideCanvasTool: false)
+                delegate?.pencilHost(self, didSwitchTool: payload.sheetId, tool: .pen)
+            } else {
+                pickerUserHidden = toolPicker.isVisible
+                syncToolPickerVisibility(focusIfVisible: !pickerUserHidden)
+            }
+
         case .unmount(let payload):
             guard payload.sheetId == activeSheetId else { return }
             activeSheetId = nil
             trackedStrokes = []
+            toolPicker.setVisible(false, forFirstResponder: canvasView)
+            if canvasView.isFirstResponder {
+                canvasView.resignFirstResponder()
+            }
             isApplyingRemoteDrawing = true
             canvasView.drawing = PKDrawing()
             isApplyingRemoteDrawing = false
@@ -238,21 +334,50 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         palette = nextPalette
         overrideUserInterfaceStyle = nextPalette.dark ? .dark : .light
         canvasView.overrideUserInterfaceStyle = nextPalette.dark ? .dark : .light
+        toolPicker.colorUserInterfaceStyle = nextPalette.dark ? .dark : .light
         portalsView.updatePalette(nextPalette)
         syncVisualLayersFromScrollView()
     }
 
-    private func applyStrokes(_ strokes: [BridgeStroke]) {
+    private func applyStrokes(_ strokes: [BridgeStroke], preferLocalNativeFor sheetId: String?) {
         var maxY = 0.0
+        for stroke in strokes {
+            for pt in stroke.points where pt.count >= 2 {
+                if pt[1] > maxY { maxY = pt[1] }
+            }
+        }
+
+        if let sheetId,
+           !strokes.isEmpty,
+           let saved = loadNativeDrawing(for: sheetId),
+           saved.strokes.count == strokes.count {
+            for pk in saved.strokes {
+                maxY = max(maxY, Double(pk.renderBounds.maxY))
+            }
+            updateContentSizeIfNeeded(maxWorldY: maxY)
+            var nextTracked: [TrackedStroke] = []
+            nextTracked.reserveCapacity(strokes.count)
+            for (stroke, pk) in zip(strokes, saved.strokes) {
+                nextTracked.append(TrackedStroke(
+                    id: stroke.id,
+                    order: stroke.order,
+                    ink: stroke.ink,
+                    fingerprint: PKStrokeFingerprint(stroke: pk)
+                ))
+            }
+            isApplyingRemoteDrawing = true
+            canvasView.drawing = saved
+            trackedStrokes = nextTracked
+            isApplyingRemoteDrawing = false
+            return
+        }
+
         var pkStrokes: [PKStroke] = []
         var nextTracked: [TrackedStroke] = []
         pkStrokes.reserveCapacity(strokes.count)
         nextTracked.reserveCapacity(strokes.count)
 
         for stroke in strokes {
-            for pt in stroke.points where pt.count >= 2 {
-                if pt[1] > maxY { maxY = pt[1] }
-            }
             if let pk = StrokeMapper.pkStroke(from: stroke, palette: palette) {
                 pkStrokes.append(pk)
                 nextTracked.append(TrackedStroke(
@@ -335,15 +460,35 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
         delegate?.pencilHost(self, didChangeCamera: sheetId, camera: cam)
     }
 
+    // MARK: - PKToolPickerObserver
+
+    func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) {
+        canvasView.tool = toolPicker.selectedTool
+        if activeTool == .portal, let sheetId = activeSheetId {
+            activeTool = .pen
+            applyToolAndPolicy(overrideCanvasTool: false)
+            delegate?.pencilHost(self, didSwitchTool: sheetId, tool: .pen)
+        }
+    }
+
+    func toolPickerIsRulerActiveDidChange(_ toolPicker: PKToolPicker) {
+        canvasView.isRulerActive = toolPicker.isRulerActive
+    }
+
     // MARK: - PKCanvasViewDelegate
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         guard let sheetId = activeSheetId else { return }
+        if !canvasView.isFirstResponder && shouldDisplayToolPicker {
+            canvasView.becomeFirstResponder()
+        }
         delegate?.pencilHost(self, didEngage: sheetId)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !isApplyingRemoteDrawing, let sheetId = activeSheetId else { return }
+        persistNativeDrawing(canvasView.drawing, for: sheetId)
+
         let currentStrokes = canvasView.drawing.strokes
         let newFingerprints = currentStrokes.map { PKStrokeFingerprint(stroke: $0) }
         let oldFingerprints = trackedStrokes.map(\.fingerprint)
@@ -415,16 +560,5 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, UIPencilInteract
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         syncVisualLayersFromScrollView()
         reportCameraIfNeeded()
-    }
-
-    // MARK: - UIPencilInteractionDelegate
-
-    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
-        guard let sheetId = activeSheetId, !readOnly else { return }
-        let nextTool: ListikTool = activeTool == .eraser ? lastDrawingTool : .eraser
-        activeTool = nextTool
-        if nextTool.ink != nil { lastDrawingTool = nextTool }
-        applyToolAndPolicy()
-        delegate?.pencilHost(self, didSwitchTool: sheetId, tool: nextTool)
     }
 }

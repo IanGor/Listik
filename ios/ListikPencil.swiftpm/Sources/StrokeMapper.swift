@@ -26,7 +26,7 @@ struct PKStrokeFingerprint: Hashable {
     init(stroke: PKStroke) {
         self.creationTimeMs = Int64((stroke.path.creationDate.timeIntervalSinceReferenceDate * 1000.0).rounded())
         self.pointCount = stroke.path.count
-        self.inkKind = stroke.ink.inkType == .marker ? 1 : 0
+        self.inkKind = stroke.ink.inkType.rawValue.hashValue
         if let first = stroke.path.first {
             self.firstX = Int((first.location.x * 10.0).rounded())
             self.firstY = Int((first.location.y * 10.0).rounded())
@@ -148,12 +148,6 @@ enum StrokeMapper {
     }
 
     private static func inferInk(from pkStroke: PKStroke, activeTool: ListikTool, palette: BridgePalette) -> ListikInk {
-        if let activeInk = activeTool.ink {
-            let expectedType: PKInk.InkType = activeInk == .pen ? .pen : .marker
-            if pkStroke.ink.inkType == expectedType {
-                return activeInk
-            }
-        }
         if pkStroke.ink.inkType != .marker {
             return .pen
         }

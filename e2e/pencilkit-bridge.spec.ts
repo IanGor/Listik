@@ -48,9 +48,15 @@ test('native PencilKit bridge mounts, syncs strokes/camera/overlays, and persist
   expect(mountMsg.tool).toBe('pen');
   const sheetId = mountMsg.sheetId!;
 
-  // 1. Toolbar tool change -> Swift receives tool message
-  await notebook.getByRole('button', { name: 'Маркер — важное' }).click();
-  await expect.poll(async () => (await messages()).some((m) => m.type === 'tool' && m.tool === 'yellow')).toBe(true);
+  // 1. Native PencilKit toolbar shows Apple PencilKit toggle + Portal tool (no duplicate HTML ink buttons)
+  await expect(notebook.getByRole('button', { name: 'Маркер — важное' })).toHaveCount(0);
+  await notebook.getByRole('button', { name: 'Инструменты Apple Pencil' }).click();
+  await expect.poll(async () => (await messages()).some((m) => m.type === 'togglePicker' && m.sheetId === sheetId)).toBe(true);
+
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await expect.poll(async () => (await messages()).some((m) => m.type === 'tool' && m.tool === 'portal')).toBe(true);
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await expect.poll(async () => (await messages()).some((m) => m.type === 'tool' && m.tool === 'pen')).toBe(true);
 
   // 2. Opening document menu obscures the canvas; closing restores it
   await page.getByRole('button', { name: 'Меню документа' }).click();
@@ -89,14 +95,16 @@ test('native PencilKit bridge mounts, syncs strokes/camera/overlays, and persist
     (await messages()).some((m) => m.type === 'camera' && m.panX === 0 && m.zoom === 1 && m.animated === true),
   ).toBe(true);
 
-  // 5. Apple Pencil double-tap from Swift updates PWA toolbar pressed state
+  // 5. Tool change callback from Swift (exiting portal mode via PKToolPicker) updates toolbar pressed state
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await expect(notebook.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate((sid) => {
     const bridge = (window as unknown as {
       __listikPencil: { onToolChange: (p: { sheetId: string; tool: string }) => void };
     }).__listikPencil;
-    bridge.onToolChange({ sheetId: sid, tool: 'eraser' });
+    bridge.onToolChange({ sheetId: sid, tool: 'pen' });
   }, sheetId);
-  await expect(notebook.getByRole('button', { name: 'Ластик штрихов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(notebook.getByRole('button', { name: 'Поставить портал на полях' })).toHaveAttribute('aria-pressed', 'false');
 
   // 6. Reload verifies stroke persisted in IndexedDB and is re-sent in mount
   await page.reload();

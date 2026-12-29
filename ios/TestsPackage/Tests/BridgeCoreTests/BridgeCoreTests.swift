@@ -62,6 +62,10 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertTrue(c.animated)
         XCTAssertEqual(c.panY, 300)
 
+        let toggle = try IncomingBridgeMessage.decode(from: #"{"type":"togglePicker","sheetId":"week-52"}"#)
+        guard case .togglePicker(let tp) = toggle else { return XCTFail("Expected .togglePicker") }
+        XCTAssertEqual(tp.sheetId, "week-52")
+
         let unmount = try IncomingBridgeMessage.decode(from: #"{"type":"unmount","sheetId":"week-52"}"#)
         guard case .unmount(let u) = unmount else { return XCTFail("Expected .unmount") }
         XCTAssertEqual(u.sheetId, "week-52")

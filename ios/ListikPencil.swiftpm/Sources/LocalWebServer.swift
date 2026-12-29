@@ -92,9 +92,16 @@ final class LocalWebServer {
                 return
             }
             let response = self.buildResponse(for: raw)
-            connection.send(content: response, isComplete: true, completion: .contentProcessed { _ in
-                connection.cancel()
-            })
+            connection.send(
+                content: response,
+                contentContext: .finalMessage,
+                isComplete: true,
+                completion: .contentProcessed { [weak self] _ in
+                    self?.queue.asyncAfter(deadline: .now() + 0.2) {
+                        connection.cancel()
+                    }
+                }
+            )
         }
     }
 

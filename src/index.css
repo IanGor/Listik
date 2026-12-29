@@ -5857,7 +5857,17 @@ body.is-dragging * {
 .notebook-portal-delete { flex: 0 0 32px; }
 :root.touch-capable .notebook-toolbar button { width: 37px; height: 38px; }
 :root.touch-capable .notebook-toolbar button.notebook-zoom-pill,
-:root.touch-capable .notebook-toolbar button.notebook-toc-toggle { width: auto; }
+:root.touch-capable .notebook-toolbar button.notebook-toc-toggle,
+:root.touch-capable .notebook-toolbar button.notebook-picker-toggle { width: auto; }
+
+.notebook-toolbar button.notebook-picker-toggle {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
+  font: 500 12px var(--font-ui);
+  color: var(--link);
+  background: var(--chip);
+}
 
 /* --- Minimal Tabs (.minimal-tabbar inside .main) --- */
 .minimal-outline .minimal-tabbar {

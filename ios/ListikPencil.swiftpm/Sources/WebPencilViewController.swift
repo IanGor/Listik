@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-/// Hosts the full Listik PWA inside `WKWebView` and embeds `NativePencilHostView` (`PKCanvasView`)
+/// Hosts the full Listik PWA inside `WKWebView` and embeds `NativePencilHostView` (`PKCanvasView` + `PKToolPicker`)
 /// directly over the `.notebook-scroll` area when a weekly notebook sheet is open.
 final class WebPencilViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, NativePencilHostDelegate {
     private static let handlerName = "listikPencil"
@@ -9,8 +9,12 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     private let contentContainer = UIView()
     private var webView: WKWebView?
     private let pencilHost = NativePencilHostView()
+    private let errorLabel = UILabel()
     private var server: LocalWebServer?
+    private var schemeHandler: LocalAssetSchemeHandler?
     private var bundledServerURL: URL?
+    private var webAppDirectory: URL?
+    private var fellBackToSchemeHandler = false
 
     var onOpenSettings: (() -> Void)?
     var onStatusChanged: ((String) -> Void)?
@@ -31,9 +35,16 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
             contentContainer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
 
+        webAppDirectory = resolveWebAppDirectory()
+
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.userContentController.add(self, name: Self.handlerName)
+        if let dir = webAppDirectory {
+            let handler = LocalAssetSchemeHandler(rootDirectory: dir)
+            self.schemeHandler = handler
+            config.setURLSchemeHandler(handler, forURLScheme: LocalAssetSchemeHandler.scheme)
+        }
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.translatesAutoresizingMaskIntoConstraints = false
@@ -58,6 +69,19 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
         pencilHost.delegate = self
         contentContainer.addSubview(pencilHost)
+
+        errorLabel.translatesAutoresizingMaskIntoConstraints = false
+        errorLabel.numberOfLines = 0
+        errorLabel.textAlignment = .center
+        errorLabel.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        errorLabel.textColor = .secondaryLabel
+        errorLabel.isHidden = true
+        contentContainer.addSubview(errorLabel)
+        NSLayoutConstraint.activate([
+            errorLabel.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
+            errorLabel.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor, constant: 24),
+            errorLabel.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor, constant: -24),
+        ])
 
         // Three-finger double tap opens the discreet experiment settings sheet.
         let settingsTap = UITapGestureRecognizer(target: self, action: #selector(handleSettingsGesture))
@@ -95,30 +119,51 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         self.allowFingerDrawing = allowFingerDrawing
         pencilHost.setAllowFingerDrawing(allowFingerDrawing)
         if urlChanged {
+            fellBackToSchemeHandler = false
             loadConfiguredURL()
         }
     }
 
     func reloadPWA() {
+        fellBackToSchemeHandler = false
         loadConfiguredURL()
     }
 
     private func resolveWebAppDirectory() -> URL? {
         let fm = FileManager.default
-        if let direct = Bundle.main.url(forResource: "WebApp", withExtension: nil),
-           fm.fileExists(atPath: direct.appendingPathComponent("index.html").path) {
+        let hasIndex: (URL) -> Bool = { dir in
+            fm.fileExists(atPath: dir.appendingPathComponent("index.html").path)
+        }
+
+        if let direct = Bundle.main.url(forResource: "WebApp", withExtension: nil), hasIndex(direct) {
             return direct
         }
-        if let resourceRoot = Bundle.main.resourceURL {
-            let candidate = resourceRoot.appendingPathComponent("WebApp")
-            if fm.fileExists(atPath: candidate.appendingPathComponent("index.html").path) {
-                return candidate
+        if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "WebApp") {
+            return index.deletingLastPathComponent()
+        }
+        if let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Resources/WebApp") {
+            return index.deletingLastPathComponent()
+        }
+
+        let roots = [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap { $0 }
+        for root in roots {
+            for rel in ["WebApp", "Resources/WebApp"] {
+                let candidate = root.appendingPathComponent(rel)
+                if hasIndex(candidate) {
+                    return candidate
+                }
             }
-            if let items = try? fm.contentsOfDirectory(at: resourceRoot, includingPropertiesForKeys: nil) {
-                for item in items where item.pathExtension == "bundle" {
-                    let nested = item.appendingPathComponent("WebApp")
-                    if fm.fileExists(atPath: nested.appendingPathComponent("index.html").path) {
-                        return nested
+            if let enumerator = fm.enumerator(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for case let url as URL in enumerator {
+                    if url.lastPathComponent == "index.html" {
+                        let parent = url.deletingLastPathComponent()
+                        if fm.fileExists(atPath: parent.appendingPathComponent("assets").path) {
+                            return parent
+                        }
                     }
                 }
             }
@@ -127,9 +172,11 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     }
 
     private func startBundledServerAndLoad() {
-        guard let webAppDir = resolveWebAppDirectory() else {
-            onStatusChanged?("Встроенный бандл WebApp не найден")
-            loadConfiguredURL()
+        guard let webAppDir = webAppDirectory else {
+            let entries = (try? FileManager.default.contentsOfDirectory(atPath: Bundle.main.bundlePath)) ?? []
+            let msg = "Встроенный бандл WebApp не найден в Bundle.main.\nСодержимое: \(entries.prefix(12).joined(separator: ", "))"
+            onStatusChanged?(msg)
+            showDiagnosticError(msg)
             return
         }
         let localServer = LocalWebServer(rootDirectory: webAppDir)
@@ -143,8 +190,8 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
                     self.onStatusChanged?("Локальный PWA: \(url.absoluteString)")
                     self.loadConfiguredURL()
                 case .failure(let error):
-                    self.onStatusChanged?("Ошибка локального сервера: \(error.localizedDescription)")
-                    self.loadConfiguredURL()
+                    self.onStatusChanged?("NWListener недоступен (\(error.localizedDescription)), переключение на listik-app://")
+                    self.loadSchemeHandlerFallback()
                 }
             }
         }
@@ -152,20 +199,35 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
     private func loadConfiguredURL() {
         guard isViewLoaded, let webView else { return }
+        errorLabel.isHidden = true
         if !customURLString.isEmpty, let url = URL(string: customURLString) {
             onStatusChanged?("Загрузка: \(url.absoluteString)")
             webView.load(URLRequest(url: url))
             return
         }
-        if let local = bundledServerURL {
+        if !fellBackToSchemeHandler, let local = bundledServerURL {
             onStatusChanged?("Локальный PWA: \(local.absoluteString)")
             webView.load(URLRequest(url: local))
             return
         }
-        if let fallback = URL(string: "https://iangor.github.io/Listik/") {
-            onStatusChanged?("Fallback: \(fallback.absoluteString)")
-            webView.load(URLRequest(url: fallback))
+        if schemeHandler != nil {
+            loadSchemeHandlerFallback()
+            return
         }
+        showDiagnosticError("Не удалось запустить локальный PWA. Откройте настройки (Cmd+, или двойной тап тремя пальцами).")
+    }
+
+    private func loadSchemeHandlerFallback() {
+        guard isViewLoaded, let webView, schemeHandler != nil else { return }
+        fellBackToSchemeHandler = true
+        errorLabel.isHidden = true
+        onStatusChanged?("Встроенный PWA: \(LocalAssetSchemeHandler.startURL.absoluteString)")
+        webView.load(URLRequest(url: LocalAssetSchemeHandler.startURL))
+    }
+
+    private func showDiagnosticError(_ message: String) {
+        errorLabel.text = message
+        errorLabel.isHidden = false
     }
 
     // MARK: - WKScriptMessageHandler
@@ -195,6 +257,15 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     }
 
     // MARK: - WKUIDelegate & WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if customURLString.isEmpty && !fellBackToSchemeHandler && schemeHandler != nil {
+            onStatusChanged?("127.0.0.1 недоступен (\(error.localizedDescription)), переход на listik-app://")
+            loadSchemeHandlerFallback()
+        } else {
+            onStatusChanged?("Ошибка загрузки: \(error.localizedDescription)")
+        }
+    }
 
     func webView(
         _ webView: WKWebView,
