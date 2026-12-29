@@ -1,0 +1,52 @@
+name: PencilKit Experiment
+
+on:
+  push:
+    branches: [pencilkit-experiment]
+  workflow_dispatch:
+
+concurrency:
+  group: pencilkit-experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and verify PWA
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          ./ios/sync-webapp.sh
+
+      - name: Run Swift BridgeCore unit tests
+        working-directory: ios/TestsPackage
+        run: swift test
+
+      - name: Build ListikPencil.swiftpm for iOS/iPadOS Simulator
+        working-directory: ios/ListikPencil.swiftpm
+        run: |
+          xcodebuild -version
+          xcodebuild build \
+            -scheme ListikPencil \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package ListikPencil.swiftpm artifact for iPad Swift Playgrounds
+        working-directory: ios
+        run: zip -r ../ListikPencil.swiftpm.zip ListikPencil.swiftpm -x "*.DS_Store"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ListikPencil.swiftpm
+          path: ListikPencil.swiftpm.zip
+          retention-days: 14

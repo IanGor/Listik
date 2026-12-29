@@ -8,6 +8,10 @@ import {
 } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
 import { NotebookTouch } from './notebook-touch';
+import {
+  hasNativePencilKit, isCanvasObscured, postPencilMessage, readBridgePalette, registerPencilCallbacks, serializeStroke,
+  type BridgePortal, type BridgeRect,
+} from './pencilkit-bridge';
 
 type Tool = Ink | 'eraser' | 'portal';
 type Gesture = {
@@ -59,6 +63,7 @@ export interface NotebookView {
 }
 
 interface NotebookProps {
+  sheetId?: string;
   title: string;
   ink: NotebookInk;
   inkRevision: number;
@@ -79,6 +84,11 @@ interface NotebookProps {
 export function WeeklyNotebook(props: NotebookProps) {
   const ink = props.ink;
   const view = props.view;
+  const sheetId = props.sheetId ?? props.title;
+  const nativePencil = hasNativePencilKit();
+  let bridgeMounted = false;
+  let lastFrameKey = '';
+  let lastInkRevision = props.inkRevision;
   const [tool, setTool] = createSignal<Tool>(view?.tool ?? 'pen');
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
@@ -117,6 +127,39 @@ export function WeeklyNotebook(props: NotebookProps) {
       setPanY(Math.max(0, y));
       setZoom(clampZoom(z));
     });
+  };
+
+  const setCameraFromUI = (x: number, y: number, z: number, animated = true) => {
+    const nextY = Math.max(0, y);
+    const nextZ = clampZoom(z);
+    setCamera(x, nextY, nextZ);
+    if (nativePencil && bridgeMounted) {
+      postPencilMessage({ type: 'camera', sheetId, panX: x, panY: nextY, zoom: nextZ, animated });
+    }
+  };
+
+  const resolvedPortals = (): BridgePortal[] => {
+    const out: BridgePortal[] = [];
+    for (const portal of props.portals) {
+      const label = props.portalTitle(portal);
+      if (label) out.push({ id: portal.id, y: portal.y, title: label });
+    }
+    return out;
+  };
+
+  const readCanvasRect = (): BridgeRect => {
+    const r = scroller.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  };
+
+  const syncNativeFrame = (force = false) => {
+    if (!nativePencil || !bridgeMounted || !scroller?.isConnected) return;
+    const rect = readCanvasRect();
+    const obscured = isCanvasObscured(scroller);
+    const key = `${Math.round(rect.x * 2)}:${Math.round(rect.y * 2)}:${Math.round(rect.width * 2)}:${Math.round(rect.height * 2)}:${obscured ? 1 : 0}`;
+    if (!force && key === lastFrameKey) return;
+    lastFrameKey = key;
+    postPencilMessage({ type: 'frame', sheetId, rect, obscured });
   };
 
   const end = createMemo(() => {
@@ -213,23 +256,29 @@ export function WeeklyNotebook(props: NotebookProps) {
   const resetZoom = () => {
     stopMomentum();
     const { width, height } = size();
-    zoomAt(width / 2, height / 2, 1 / zoom());
+    const z0 = zoom();
+    const z1 = clampZoom(1);
+    if (z1 === z0) return;
+    const wx = panX() + (width / 2) / z0;
+    const wy = panY() + (height / 2) / z0;
+    setCameraFromUI(wx - (width / 2) / z1, wy - (height / 2) / z1, z1, true);
   };
 
   const goHome = () => {
     stopMomentum();
     setTocOpen(false);
-    setCamera(0, Math.max(0, end() - 52), 1);
+    setCameraFromUI(0, Math.max(0, end() - 52), 1, true);
   };
 
   const jumpToPortal = (portal: NotebookPortal) => {
     stopMomentum();
     setTocOpen(false);
-    setCamera(0, Math.max(0, portal.y - scroller.clientHeight * 0.3), 1);
+    setCameraFromUI(0, Math.max(0, portal.y - scroller.clientHeight * 0.3), 1, true);
   };
 
   const measure = () => {
     setSize({ width: scroller.clientWidth, height: scroller.clientHeight, scale: window.devicePixelRatio || 1 });
+    syncNativeFrame();
   };
   const readPalette = () => {
     const colors = probe.children;
@@ -315,7 +364,104 @@ export function WeeklyNotebook(props: NotebookProps) {
     scroller.addEventListener('gesturechange', preventGesture, { passive: false });
     document.addEventListener('selectstart', stopSelection, true);
     document.addEventListener('selectionchange', discardSelection);
+    let frameRaf = 0;
+    const scheduleNativeFrame = () => {
+      if (!nativePencil || !bridgeMounted) return;
+      if (frameRaf) return;
+      frameRaf = requestAnimationFrame(() => {
+        frameRaf = 0;
+        syncNativeFrame();
+      });
+    };
+    let unregisterBridge: (() => void) | undefined;
+    let overlayObserver: MutationObserver | undefined;
+    if (nativePencil) {
+      readPalette();
+      const rect = readCanvasRect();
+      const obscured = isCanvasObscured(scroller);
+      lastFrameKey = `${Math.round(rect.x * 2)}:${Math.round(rect.y * 2)}:${Math.round(rect.width * 2)}:${Math.round(rect.height * 2)}:${obscured ? 1 : 0}`;
+      bridgeMounted = true;
+      postPencilMessage({
+        type: 'mount',
+        sheetId,
+        rect,
+        obscured,
+        panX: panX(),
+        panY: panY(),
+        zoom: zoom(),
+        tool: tool(),
+        readOnly: props.readOnly,
+        palette: readBridgePalette(scroller, palette()),
+        strokes: ink.allStrokes().map(serializeStroke),
+        portals: resolvedPortals(),
+      });
+      unregisterBridge = registerPencilCallbacks({
+        onStrokeChange: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          const added: Stroke[] = [];
+          for (const item of payload.add) {
+            if (!item.points.length) continue;
+            added.push(makeStroke(item.id, item.ink, item.points, ink.nextOrder()));
+          }
+          const removed: Stroke[] = [];
+          for (const id of payload.remove) {
+            const existing = ink.get(id);
+            if (existing) removed.push(existing);
+          }
+          save(ink.commit({ add: added, remove: removed }));
+        },
+        onCameraChange: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setCamera(payload.panX, payload.panY, payload.zoom);
+        },
+        onPlacePortal: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          props.onPlacePortal(payload.y);
+          setTool('pen');
+        },
+        onFollowPortal: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          const portal = props.portals.find((p) => p.id === payload.id);
+          if (portal) props.onFollowPortal(portal);
+        },
+        onRemovePortal: (payload) => {
+          if (payload.sheetId !== sheetId || props.readOnly) return;
+          const portal = props.portals.find((p) => p.id === payload.id);
+          if (portal) props.onRemovePortal(portal);
+        },
+        onToolChange: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setTool(payload.tool);
+        },
+        onEngage: (payload) => {
+          if (payload.sheetId !== sheetId) return;
+          setTocOpen(false);
+          blurOutsidePaper();
+          clearSelection();
+        },
+      });
+      overlayObserver = new MutationObserver(scheduleNativeFrame);
+      overlayObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'open', 'style', 'hidden', 'aria-hidden'],
+      });
+      window.addEventListener('scroll', scheduleNativeFrame, true);
+      window.visualViewport?.addEventListener('resize', scheduleNativeFrame);
+      window.visualViewport?.addEventListener('scroll', scheduleNativeFrame);
+    }
     onCleanup(() => {
+      if (frameRaf) cancelAnimationFrame(frameRaf);
+      overlayObserver?.disconnect();
+      unregisterBridge?.();
+      if (nativePencil && bridgeMounted) {
+        bridgeMounted = false;
+        window.removeEventListener('scroll', scheduleNativeFrame, true);
+        window.visualViewport?.removeEventListener('resize', scheduleNativeFrame);
+        window.visualViewport?.removeEventListener('scroll', scheduleNativeFrame);
+        postPencilMessage({ type: 'unmount', sheetId });
+      }
       observer.disconnect();
       window.removeEventListener('resize', measure);
       document.removeEventListener('pointerdown', onContact, true);
@@ -342,9 +488,39 @@ export function WeeklyNotebook(props: NotebookProps) {
       const targetY = position.y === undefined
         ? Math.max(0, end() - 52)
         : Math.max(0, position.y - scroller.clientHeight * 0.3);
-      setCamera(0, targetY, 1);
+      setCameraFromUI(0, targetY, 1, false);
     });
   });
+
+  if (nativePencil) {
+    createEffect(() => {
+      const activeTool = tool();
+      const readOnly = props.readOnly;
+      if (!bridgeMounted) return;
+      postPencilMessage({ type: 'tool', sheetId, tool: activeTool, readOnly });
+    });
+    createEffect(() => {
+      const colors = palette();
+      if (!bridgeMounted || !scroller?.isConnected) return;
+      postPencilMessage({ type: 'theme', sheetId, palette: readBridgePalette(scroller, colors) });
+    });
+    createEffect(() => {
+      const portals = resolvedPortals();
+      if (!bridgeMounted) return;
+      postPencilMessage({ type: 'portals', sheetId, portals });
+    });
+    createEffect(() => {
+      const rev = props.inkRevision;
+      if (!bridgeMounted || rev === lastInkRevision) return;
+      lastInkRevision = rev;
+      postPencilMessage({ type: 'strokes', sheetId, strokes: ink.allStrokes().map(serializeStroke) });
+    });
+    createEffect(() => {
+      tocOpen();
+      if (!bridgeMounted) return;
+      queueMicrotask(() => syncNativeFrame());
+    });
+  }
 
   function Tile(tileProps: { key: string }) {
     const [tx, ty] = tileProps.key.split(':').map(Number);
@@ -721,7 +897,15 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const history = (redo: boolean) => {
-    if (!props.readOnly && !gesture) save(redo ? ink.redo() : ink.undo());
+    if (!props.readOnly && !gesture) {
+      const change = redo ? ink.redo() : ink.undo();
+      if (change) {
+        save(change);
+        if (nativePencil && bridgeMounted) {
+          postPencilMessage({ type: 'strokes', sheetId, strokes: ink.allStrokes().map(serializeStroke) });
+        }
+      }
+    }
   };
   const onKey = (event: KeyboardEvent) => {
     stopMomentum();

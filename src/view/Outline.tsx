@@ -825,6 +825,7 @@ export function Outline(props: { o: Outliner }) {
             <Show when={notebook.session()} keyed>
               {(sheet) => (
                 <WeeklyNotebook
+                  sheetId={sheet.week}
                   title={notebook.title(sheet.week)}
                   ink={sheet.ink}
                   inkRevision={notebook.inkRevision()}

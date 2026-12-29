@@ -277,6 +277,14 @@ export class NotebookInk {
     return (this.tiles.get(tileKey(tx, ty))?.size ?? 0) > 0;
   }
 
+  get(id: string): Stroke | undefined {
+    return this.strokes.get(id);
+  }
+
+  allStrokes(): Stroke[] {
+    return [...this.strokes.values()].sort((a, b) => a.order - b.order || compareIds(a, b));
+  }
+
   at(tx: number, ty: number): Stroke[] {
     return [...this.tiles.get(tileKey(tx, ty)) ?? []].sort((a, b) => a.order - b.order || compareIds(a, b));
   }

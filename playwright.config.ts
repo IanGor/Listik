@@ -17,7 +17,7 @@ export default defineConfig({
     launchOptions: chromium ? { executablePath: chromium } : {},
   },
   projects: [
-    { name: 'minimal', testMatch: /(?:minimal(?:-(?:editing|functional|opening|navigation))?|sync)\.spec\.ts$/, use: { baseURL: dev } },
+    { name: 'minimal', testMatch: /(?:minimal(?:-(?:editing|functional|opening|navigation))?|sync|pencilkit-bridge)\.spec\.ts$/, use: { baseURL: dev } },
     { name: 'minimal-pwa', testMatch: /minimal-pwa\.spec\.ts$/, use: { baseURL: built } },
   ],
   webServer: [
