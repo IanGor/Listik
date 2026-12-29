@@ -57,7 +57,37 @@ declare global {
     };
     __listikDriveUpload?: DriveUploader;
     __listikDriveBackups?: DriveBackupAdapter;
+    webkit?: {
+      messageHandlers?: {
+        listikGoogleAuth?: { postMessage(body: unknown): void };
+      };
+    };
+    __listikGoogleAuthResolve?: (resp: { requestId: string; token?: string; expiresIn?: number; error?: string }) => void;
   }
+}
+
+let nativeAuthSeq = 0;
+const nativeAuthPending = new Map<string, { resolve: (r: { token: string; expiresIn: number }) => void; reject: (e: Error) => void }>();
+
+export function requestNativeGoogleToken(scope: string, silent: boolean): Promise<{ token: string; expiresIn: number }> | null {
+  if (typeof window === 'undefined') return null;
+  const handler = window.webkit?.messageHandlers?.listikGoogleAuth;
+  if (!handler) return null;
+  window.__listikGoogleAuthResolve = (resp) => {
+    const entry = nativeAuthPending.get(resp.requestId);
+    if (!entry) return;
+    nativeAuthPending.delete(resp.requestId);
+    if (resp.token) {
+      entry.resolve({ token: resp.token, expiresIn: resp.expiresIn ?? 3500 });
+    } else {
+      entry.reject(new Error(resp.error || 'Вход в Google отменён'));
+    }
+  };
+  const requestId = `ga-${++nativeAuthSeq}`;
+  return new Promise((resolve, reject) => {
+    nativeAuthPending.set(requestId, { resolve, reject });
+    handler.postMessage(JSON.stringify({ requestId, scope, silent }));
+  });
 }
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
@@ -187,6 +217,13 @@ function loadGis(): Promise<void> {
 async function requestAccessToken(clientId: string, silent = false): Promise<string> {
   const existing = readSessionToken();
   if (existing) return existing.value;
+  const nativeToken = requestNativeGoogleToken(SCOPE, silent);
+  if (nativeToken) {
+    const { token, expiresIn } = await nativeToken;
+    const ttl = Math.max(60, Number(expiresIn) || 3500) * 1000;
+    saveSessionToken({ value: token, expiresAt: Date.now() + ttl });
+    return token;
+  }
   if (silent) throw new Error('NO_SILENT_TOKEN');
   await loadGis();
   const oauth2 = window.google?.accounts?.oauth2;

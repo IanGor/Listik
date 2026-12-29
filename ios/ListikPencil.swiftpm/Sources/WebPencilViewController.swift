@@ -5,10 +5,12 @@ import WebKit
 /// directly over the `.notebook-scroll` area when a weekly notebook sheet is open.
 final class WebPencilViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, NativePencilHostDelegate {
     private static let handlerName = "listikPencil"
+    private static let googleAuthHandlerName = "listikGoogleAuth"
 
     private let contentContainer = UIView()
     private var webView: WKWebView?
     private let pencilHost = NativePencilHostView()
+    private let googleAuth = GoogleDriveAuth()
     private let errorLabel = UILabel()
     private var server: LocalWebServer?
     private var schemeHandler: LocalAssetSchemeHandler?
@@ -40,6 +42,7 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.userContentController.add(self, name: Self.handlerName)
+        config.userContentController.add(self, name: Self.googleAuthHandlerName)
         if let dir = webAppDirectory {
             let handler = LocalAssetSchemeHandler(rootDirectory: dir)
             self.schemeHandler = handler
@@ -97,6 +100,7 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
     deinit {
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.googleAuthHandlerName)
         server?.stop()
     }
 
@@ -225,6 +229,10 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     // MARK: - WKScriptMessageHandler
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == Self.googleAuthHandlerName {
+            handleGoogleAuthMessage(message.body)
+            return
+        }
         guard message.name == Self.handlerName else { return }
         guard let jsonString = message.body as? String else { return }
         do {
@@ -237,6 +245,46 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
             pencilHost.handle(decoded)
         } catch {
             NSLog("[ListikPencil] Failed to decode bridge message: \(error)")
+        }
+    }
+
+    private func handleGoogleAuthMessage(_ body: Any) {
+        struct AuthRequest: Decodable {
+            let requestId: String
+            let scope: String
+            let silent: Bool
+        }
+        struct AuthResponse: Encodable {
+            let requestId: String
+            let token: String?
+            let expiresIn: Int?
+            let error: String?
+        }
+
+        guard let jsonString = body as? String,
+              let data = jsonString.data(using: .utf8),
+              let req = try? JSONDecoder().decode(AuthRequest.self, from: data) else {
+            return
+        }
+
+        googleAuth.requestAccessToken(
+            scope: req.scope,
+            silent: req.silent,
+            anchor: view.window
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let webView = self?.webView else { return }
+                let resp: AuthResponse
+                switch result {
+                case .success(let pair):
+                    resp = AuthResponse(requestId: req.requestId, token: pair.token, expiresIn: pair.expiresIn, error: nil)
+                case .failure(let error):
+                    resp = AuthResponse(requestId: req.requestId, token: nil, expiresIn: nil, error: error.localizedDescription)
+                }
+                guard let encoded = try? JSONEncoder().encode(resp),
+                      let json = String(data: encoded, encoding: .utf8) else { return }
+                webView.evaluateJavaScript("window.__listikGoogleAuthResolve && window.__listikGoogleAuthResolve(\(json));", completionHandler: nil)
+            }
         }
     }
 
