@@ -1,3 +1,5 @@
+import { createSignal } from 'solid-js';
+
 /**
  * Browser-only Google Drive uploader for minimal UI (`drive.file` scope).
  * Files are uploaded privately to the user's own `Listik` folder on Google Drive;
@@ -9,10 +11,20 @@ const FOLDER_ID_KEY = 'listik-gdrive-folder-id';
 const BACKUPS_FOLDER_ID_KEY = 'listik-gdrive-backups-folder-id';
 const TOKEN_CACHE_KEY = 'listik-gdrive-token';
 const LAST_BACKUP_KEY = 'listik-gdrive-last-backup';
+const EVER_AUTHORIZED_KEY = 'listik-gdrive-ever-authorized';
 const FOLDER_NAME = 'Listik';
 const BACKUPS_FOLDER_NAME = 'Backups';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
+
+export type AutoBackupIssue = 'auth' | 'error' | null;
+
+const [backupIssue, setBackupIssue] = createSignal<AutoBackupIssue>(null);
+export { backupIssue };
+
+export function resetBackupIssue(): void {
+  setBackupIssue(null);
+}
 
 export interface UploadedFile {
   id: string;
@@ -94,6 +106,35 @@ export function hasCachedDriveToken(): boolean {
   return readSessionToken() !== null;
 }
 
+export function needsDriveAuthForBackup(): boolean {
+  return !window.__listikDriveBackups && !hasCachedDriveToken();
+}
+
+export function preloadGoogleAuth(): void {
+  if (!window.__listikDriveBackups && readDriveClientId()) {
+    void loadGis().catch(() => { /* retry on click */ });
+  }
+}
+
+export async function authorizeGoogleDrive(): Promise<void> {
+  if (window.__listikDriveBackups) return;
+  const clientId = readDriveClientId();
+  if (!clientId) throw new Error('NO_CLIENT_ID');
+  await requestAccessToken(clientId, false);
+}
+
+function hasEverAuthorizedDrive(): boolean {
+  try {
+    return !!(
+      localStorage.getItem(EVER_AUTHORIZED_KEY)
+      || localStorage.getItem(FOLDER_ID_KEY)
+      || localStorage.getItem(LAST_BACKUP_KEY)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function localDateKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -149,11 +190,13 @@ export function readDriveClientId(): string {
 export function writeDriveClientId(clientId: string): void {
   const clean = clientId.trim();
   saveSessionToken(null);
+  setBackupIssue(null);
   try {
     if (clean) localStorage.setItem(CLIENT_ID_KEY, clean);
     else localStorage.removeItem(CLIENT_ID_KEY);
     localStorage.removeItem(FOLDER_ID_KEY);
     localStorage.removeItem(BACKUPS_FOLDER_ID_KEY);
+    localStorage.removeItem(EVER_AUTHORIZED_KEY);
   } catch {
     // Ignore storage errors.
   }
@@ -202,19 +245,21 @@ async function requestAccessToken(clientId: string, silent = false): Promise<str
         }
         const ttl = Math.max(60, Number(resp.expires_in) || 3500) * 1000;
         saveSessionToken({ value: resp.access_token, expiresAt: Date.now() + ttl });
+        try { localStorage.setItem(EVER_AUTHORIZED_KEY, '1'); } catch { /* noop */ }
         resolve(resp.access_token);
       },
       error_callback: (err) => {
         reject(new Error(err.message || err.type || 'Не удалось открыть окно входа Google'));
       },
     });
-    client.requestAccessToken({ prompt: cachedToken ? '' : 'consent' });
+    client.requestAccessToken({ prompt: cachedToken || hasEverAuthorizedDrive() ? '' : 'consent' });
   });
 }
 
 function assertDriveAuth(res: Response): void {
   if (res.status === 401) {
     saveSessionToken(null);
+    setBackupIssue('auth');
     throw new Error('Сессия Google истекла — повторите вход');
   }
 }
@@ -375,6 +420,7 @@ export async function uploadBackupToGoogleDrive(
   if (window.__listikDriveBackups) {
     const file = await window.__listikDriveBackups.uploadBackup(name, json);
     writeLastBackupInfo({ date: localDateKey(now), at: file.modifiedTime || now.toISOString(), name: file.name });
+    setBackupIssue(null);
     return file;
   }
   const clientId = readDriveClientId();
@@ -393,6 +439,7 @@ export async function uploadBackupToGoogleDrive(
   });
   if (res.status === 401) {
     saveSessionToken(null);
+    setBackupIssue('auth');
     throw new Error('Сессия Google истекла — повторите вход');
   }
   if (!res.ok) throw new Error(`Ошибка сохранения бэкапа на Google Диск (${res.status})`);
@@ -404,6 +451,7 @@ export async function uploadBackupToGoogleDrive(
     size: Number(data.size) || json.length,
   };
   writeLastBackupInfo({ date: localDateKey(now), at: file.modifiedTime, name: file.name });
+  setBackupIssue(null);
   return file;
 }
 
@@ -421,6 +469,7 @@ export async function listGoogleDriveBackups(): Promise<DriveBackupFile[]> {
   );
   if (res.status === 401) {
     saveSessionToken(null);
+    setBackupIssue('auth');
     throw new Error('Сессия Google истекла — повторите вход');
   }
   if (!res.ok) throw new Error(`Не удалось получить список бэкапов (${res.status})`);
@@ -444,6 +493,7 @@ export async function downloadGoogleDriveBackup(fileId: string): Promise<string>
   });
   if (res.status === 401) {
     saveSessionToken(null);
+    setBackupIssue('auth');
     throw new Error('Сессия Google истекла — повторите вход');
   }
   if (!res.ok) throw new Error(`Не удалось скачать бэкап (${res.status})`);
@@ -453,10 +503,26 @@ export async function downloadGoogleDriveBackup(fileId: string): Promise<string>
 /** Performs at most one automatic backup per local calendar day when a cached token (or test adapter) is available. */
 export function maybeAutoBackup(getSnapshotJson: () => string): Promise<DriveBackupFile | null> {
   if (autoBackupInFlight) return autoBackupInFlight;
-  if (readLastBackupInfo()?.date === localDateKey()) return Promise.resolve(null);
-  if (!window.__listikDriveBackups && !hasCachedDriveToken()) return Promise.resolve(null);
+  if (readLastBackupInfo()?.date === localDateKey()) {
+    setBackupIssue(null);
+    return Promise.resolve(null);
+  }
+  if (!window.__listikDriveBackups) {
+    if (!readDriveClientId()) {
+      setBackupIssue('error');
+      return Promise.resolve(null);
+    }
+    if (!hasCachedDriveToken()) {
+      setBackupIssue('auth');
+      return Promise.resolve(null);
+    }
+  }
   autoBackupInFlight = uploadBackupToGoogleDrive(getSnapshotJson(), { manual: false, silent: true })
-    .catch(() => null)
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBackupIssue(msg === 'NO_SILENT_TOKEN' || msg.includes('Сессия Google истекла') ? 'auth' : 'error');
+      return null;
+    })
     .finally(() => { autoBackupInFlight = null; });
   return autoBackupInFlight;
 }

@@ -1456,6 +1456,22 @@ mark,
   position: relative;
 }
 
+.menu-button {
+  position: relative;
+}
+
+.menu-button .menu-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--danger);
+  box-shadow: 0 0 0 1.5px var(--bg);
+  pointer-events: none;
+}
+
 .menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -1525,6 +1541,10 @@ mark,
 
 .menu .hint.attention {
   color: var(--link);
+}
+
+.menu button[data-action="minimal.backups"].attention .hint.attention {
+  color: var(--danger);
 }
 
 .menu-files {
@@ -5374,6 +5394,24 @@ body.is-dragging * {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
   font-size: 12.5px;
+}
+
+.minimal-outline .minimal-backup-auth {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--control-border));
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.minimal-outline .minimal-backup-auth p {
+  margin: 0;
+  line-height: 1.4;
 }
 
 .minimal-outline .minimal-backup-confirm {

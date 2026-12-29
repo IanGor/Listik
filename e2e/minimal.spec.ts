@@ -798,6 +798,84 @@ test('daily Google Drive auto-backup runs once per day and supports manual backu
   await expect(firstText).toHaveText('Версия 1');
 });
 
+test('missing Drive auth shows menu badge and uploads daily backup immediately after sign-in', async ({ page }) => {
+  const uploaded: { id: string; name: string; modifiedTime: string; size: number }[] = [];
+
+  await page.addInitScript(() => {
+    (window as unknown as {
+      google: {
+        accounts: {
+          oauth2: {
+            initTokenClient: (cfg: { callback: (r: { access_token: string; expires_in: number }) => void }) => {
+              requestAccessToken: (opts?: { prompt?: string }) => void;
+            };
+          };
+        };
+      };
+    }).google = {
+      accounts: {
+        oauth2: {
+          initTokenClient(cfg) {
+            return {
+              requestAccessToken() {
+                cfg.callback({ access_token: 'mock-access-token', expires_in: 3600 });
+              },
+            };
+          },
+        },
+      },
+    };
+  });
+
+  await page.route('https://www.googleapis.com/**', async (route) => {
+    const req = route.request();
+    const url = req.url();
+    if (url.includes('/upload/drive/v3/files')) {
+      const body = req.postData() ?? '';
+      const nameMatch = body.match(/listik-backup-\d{4}-\d{2}-\d{2}\.json/);
+      const file = {
+        id: `up-${uploaded.length + 1}`,
+        name: nameMatch ? nameMatch[0] : 'listik-backup-today.json',
+        modifiedTime: new Date().toISOString(),
+        size: body.length,
+      };
+      uploaded.unshift(file);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(file) });
+      return;
+    }
+    if (req.method() === 'POST' && url.includes('/drive/v3/files')) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'folder-1' }) });
+      return;
+    }
+    if (url.includes('orderBy=modifiedTime')) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files: uploaded }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ files: [] }) });
+  });
+
+  await page.goto('/?db=gdrive-auth-badge&empty');
+  const menuBtn = page.getByRole('button', { name: menu, exact: true });
+  await expect(menuBtn.locator('.menu-badge[data-backup-issue="auth"]')).toBeVisible();
+
+  await menuBtn.click();
+  const backupsItem = page.getByRole('menuitem', { name: /Резервные копии/ });
+  await expect(backupsItem).toContainText('Нужен вход');
+  await backupsItem.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Резервные копии' });
+  await expect(dialog).toBeVisible();
+  const authBtn = dialog.getByRole('button', { name: 'Войти в Google Диск' });
+  await expect(authBtn).toBeVisible();
+
+  await authBtn.click();
+  await expect.poll(() => uploaded.length).toBe(1);
+  await expect(dialog.locator('.minimal-backup-item')).toHaveCount(1);
+  await expect(dialog.locator('.minimal-backup-name').first()).toContainText(/^listik-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  await expect(authBtn).toBeHidden();
+  await expect(menuBtn.locator('.menu-badge')).toHaveCount(0);
+});
+
 test('calendar days use editable daynote_template #template node created at root', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?db=daynote-template-e2e');

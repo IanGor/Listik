@@ -318,9 +318,17 @@ export function Outline(props: { o: Outliner }) {
 
   onMount(() => {
     if (!o.readOnly) {
-      void maybeAutoBackup(() => serialize(o.doc));
-      const backupTimer = setInterval(() => void maybeAutoBackup(() => serialize(o.doc)), 30 * 60_000);
-      onCleanup(() => clearInterval(backupTimer));
+      const runAutoBackup = () => void maybeAutoBackup(() => serialize(o.doc));
+      runAutoBackup();
+      const backupTimer = setInterval(runAutoBackup, 30 * 60_000);
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') runAutoBackup();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      onCleanup(() => {
+        clearInterval(backupTimer);
+        document.removeEventListener('visibilitychange', onVisibility);
+      });
     }
     updateMetrics();
     let width = scroller.clientWidth;

@@ -1,8 +1,13 @@
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { serialize } from '../persist/serialize';
 import {
+  authorizeGoogleDrive,
   downloadGoogleDriveBackup,
   listGoogleDriveBackups,
+  localDateKey,
+  maybeAutoBackup,
+  needsDriveAuthForBackup,
+  preloadGoogleAuth,
   readLastBackupInfo,
   uploadBackupToGoogleDrive,
   type DriveBackupFile,
@@ -40,6 +45,7 @@ export function BackupDialog(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [needsClientId, setNeedsClientId] = createSignal(false);
+  const [needsAuth, setNeedsAuth] = createSignal(false);
   const [lastBackup, setLastBackup] = createSignal<LastBackupInfo | null>(null);
   const [confirming, setConfirming] = createSignal<DriveBackupFile | null>(null);
 
@@ -47,9 +53,11 @@ export function BackupDialog(props: {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg === 'NO_CLIENT_ID') {
       setNeedsClientId(true);
+      setNeedsAuth(false);
       setError('Укажите Google Client ID в настройках Google Диска.');
     } else {
       setNeedsClientId(false);
+      setNeedsAuth(needsDriveAuthForBackup());
       setError(msg);
     }
   };
@@ -59,13 +67,38 @@ export function BackupDialog(props: {
     setError(null);
     setNeedsClientId(false);
     try {
+      let created: DriveBackupFile | null = null;
+      if (!props.o.readOnly && readLastBackupInfo()?.date !== localDateKey()) {
+        created = await maybeAutoBackup(() => serialize(props.o.doc));
+        if (created) props.o.notify(`Резервная копия «${created.name}» сохранена`);
+      }
       const list = await listGoogleDriveBackups();
-      setBackups(list);
+      setNeedsAuth(false);
+      setBackups(created ? [created, ...list.filter((b) => b.id !== created!.id)] : list);
       setLastBackup(readLastBackupInfo());
     } catch (err) {
       handleErr(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const authorizeAndBackup = async () => {
+    setBusy(true);
+    setError(null);
+    setNeedsClientId(false);
+    try {
+      await authorizeGoogleDrive();
+      setNeedsAuth(false);
+      const created = !props.o.readOnly ? await maybeAutoBackup(() => serialize(props.o.doc)) : null;
+      if (created) props.o.notify(`Резервная копия «${created.name}» сохранена`);
+      setLastBackup(readLastBackupInfo());
+      const list = await listGoogleDriveBackups();
+      setBackups(created ? [created, ...list.filter((b) => b.id !== created.id)] : list);
+    } catch (err) {
+      handleErr(err);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -75,6 +108,7 @@ export function BackupDialog(props: {
     setNeedsClientId(false);
     try {
       const created = await uploadBackupToGoogleDrive(serialize(props.o.doc), { manual: true });
+      setNeedsAuth(false);
       setLastBackup(readLastBackupInfo());
       setBackups((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
       props.o.notify(`Резервная копия «${created.name}» сохранена`);
@@ -105,9 +139,18 @@ export function BackupDialog(props: {
 
   createEffect(() => {
     if (!props.open) return;
+    preloadGoogleAuth();
     setConfirming(null);
+    setError(null);
+    setNeedsClientId(false);
     setLastBackup(readLastBackupInfo());
-    void refresh();
+    if (needsDriveAuthForBackup()) {
+      setNeedsAuth(true);
+      setBackups([]);
+    } else {
+      setNeedsAuth(false);
+      void refresh();
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -158,6 +201,22 @@ export function BackupDialog(props: {
               Обновить
             </button>
           </div>
+          <Show when={needsAuth() && !needsClientId()}>
+            <div class="minimal-backup-auth" role="status">
+              <p>
+                Сессия Google Диска не активна — авторизуйтесь, чтобы сразу создать сегодняшнюю резервную копию и увидеть список.
+              </p>
+              <button
+                type="button"
+                class="minimal-drive-btn primary"
+                data-action="minimal.backups.authorize"
+                disabled={busy() || loading()}
+                onClick={() => void authorizeAndBackup()}
+              >
+                {busy() ? 'Подключаюсь…' : 'Войти в Google Диск'}
+              </button>
+            </div>
+          </Show>
           <Show when={error()}>
             {(msg) => (
               <div class="minimal-backup-error" role="alert">
@@ -201,7 +260,7 @@ export function BackupDialog(props: {
             <Show when={loading()}>
               <p class="minimal-drive-desc">Загружаю список копий…</p>
             </Show>
-            <Show when={!loading() && backups().length === 0 && !error()}>
+            <Show when={!loading() && !needsAuth() && backups().length === 0 && !error()}>
               <p class="minimal-drive-desc">В папке <code>Listik/Backups</code> пока нет копий.</p>
             </Show>
             <For each={backups()}>

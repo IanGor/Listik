@@ -5,6 +5,7 @@ import type { Outliner } from './outliner';
 import { MOD, phone, touchCapable } from './screen';
 import { describeSync } from './SyncDialog';
 import { downloadBranchHtml } from './export-html';
+import { backupIssue } from './gdrive';
 import { TEXT_SCALE_DEFAULT, TEXT_SCALE_MAX, TEXT_SCALE_MIN, resetTextScale, stepTextScale, textScalePercent } from './textsize';
 
 /**
@@ -40,6 +41,16 @@ export function DocumentMenu(props: {
 }) {
   const o = props.o;
   const [open, setOpen] = createSignal(false);
+  const backupAttention = () => !o.readOnly && !!props.onOpenBackups && backupIssue() !== null;
+  const backupIssueTitle = () => (backupIssue() === 'auth'
+    ? 'Требуется вход в Google Диск для резервной копии'
+    : 'Не удалось создать резервную копию');
+  const menuTitle = () => {
+    const parts: string[] = [];
+    if (o.syncing()) parts.push(`Документ. ${describeSync(o.syncStatus())}`);
+    if (backupAttention()) parts.push(backupIssueTitle());
+    return parts.length ? parts.join(' · ') : 'Меню документа';
+  };
   let root!: HTMLDivElement;
   let trigger!: HTMLButtonElement;
   const items = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.menu button:not(:disabled)')).filter((item) => item.getClientRects().length > 0);
@@ -79,7 +90,8 @@ export function DocumentMenu(props: {
       <button ref={trigger} data-action="Menu.1"
         type="button"
         class="icon-button menu-button"
-        title={o.syncing() ? `Документ. ${describeSync(o.syncStatus())}` : 'Меню документа'}
+        classList={{ 'has-attention': backupAttention() }}
+        title={menuTitle()}
         aria-label="Меню документа"
         aria-haspopup="menu"
         aria-expanded={open()}
@@ -91,6 +103,9 @@ export function DocumentMenu(props: {
           <circle cx="12" cy="12" r="1.7" />
           <circle cx="19" cy="12" r="1.7" />
         </svg>
+        <Show when={backupAttention()}>
+          <span class="menu-badge" data-backup-issue={backupIssue() ?? undefined} aria-hidden="true" />
+        </Show>
       </button>
       <Show when={open()}>
         <div class="menu" role="menu">
@@ -141,6 +156,7 @@ export function DocumentMenu(props: {
             <button
               type="button"
               role="menuitem"
+              classList={{ attention: backupAttention() }}
               data-action="minimal.backups"
               onClick={() => {
                 close();
@@ -148,6 +164,11 @@ export function DocumentMenu(props: {
               }}
             >
               Резервные копии…
+              <Show when={backupAttention()}>
+                <span class="hint attention">
+                  {backupIssue() === 'auth' ? 'Нужен вход' : 'Ошибка бэкапа'}
+                </span>
+              </Show>
               <CLOUD />
             </button>
           </Show>

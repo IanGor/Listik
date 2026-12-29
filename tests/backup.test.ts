@@ -5,10 +5,19 @@ import { checkInvariants } from '../src/model/invariants';
 import { serialize } from '../src/persist/serialize';
 import { Outliner } from '../src/view/outliner';
 import * as cmd from '../src/model/commands';
-import { hasCachedDriveToken, listGoogleDriveBackups, uploadBackupToGoogleDrive } from '../src/view/gdrive';
+import {
+  backupIssue,
+  hasCachedDriveToken,
+  listGoogleDriveBackups,
+  localDateKey,
+  maybeAutoBackup,
+  resetBackupIssue,
+  uploadBackupToGoogleDrive,
+} from '../src/view/gdrive';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetBackupIssue();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -114,5 +123,66 @@ describe('Google Drive backup auth handling', () => {
 
     await expect(uploadBackupToGoogleDrive('{}', { manual: true })).rejects.toThrow('Сессия Google истекла');
     expect(hasCachedDriveToken()).toBe(false);
+    expect(backupIssue()).toBe('auth');
+  });
+
+  it('sets backupIssue to auth when auto-backup has no cached token', async () => {
+    localStorage.setItem('listik-gdrive-client-id', 'test-client.apps.googleusercontent.com');
+    const result = await maybeAutoBackup(() => '{}');
+    expect(result).toBeNull();
+    expect(backupIssue()).toBe('auth');
+  });
+
+  it('sets backupIssue to error on non-auth failure and clears it on success', async () => {
+    seedToken();
+    localStorage.setItem('listik-gdrive-backups-folder-id', 'saved-folder');
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('/upload/')) return new Response('{}', { status: 500 });
+      return new Response(JSON.stringify({ id: 'saved-folder', trashed: false }), { status: 200 });
+    }));
+
+    expect(await maybeAutoBackup(() => '{}')).toBeNull();
+    expect(backupIssue()).toBe('error');
+
+    // Now succeed.
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('/upload/')) {
+        return new Response(JSON.stringify({
+          id: 'file-1',
+          name: `listik-backup-${localDateKey()}.json`,
+          modifiedTime: new Date().toISOString(),
+          size: 2,
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ id: 'saved-folder', trashed: false }), { status: 200 });
+    }));
+
+    const uploaded = await maybeAutoBackup(() => '{}');
+    expect(uploaded?.id).toBe('file-1');
+    expect(backupIssue()).toBeNull();
+  });
+
+  it('sets backupIssue to auth on 401 during auto-backup', async () => {
+    seedToken();
+    localStorage.setItem('listik-gdrive-backups-folder-id', 'saved-folder');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
+
+    expect(await maybeAutoBackup(() => '{}')).toBeNull();
+    expect(hasCachedDriveToken()).toBe(false);
+    expect(backupIssue()).toBe('auth');
+  });
+
+  it('clears backupIssue when today backup already exists in localStorage', async () => {
+    localStorage.setItem('listik-gdrive-client-id', 'test-client.apps.googleusercontent.com');
+    expect(await maybeAutoBackup(() => '{}')).toBeNull();
+    expect(backupIssue()).toBe('auth');
+
+    localStorage.setItem('listik-gdrive-last-backup', JSON.stringify({
+      date: localDateKey(),
+      at: new Date().toISOString(),
+      name: `listik-backup-${localDateKey()}.json`,
+    }));
+    expect(await maybeAutoBackup(() => '{}')).toBeNull();
+    expect(backupIssue()).toBeNull();
   });
 });
