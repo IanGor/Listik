@@ -84,20 +84,70 @@ enum StrokeMapper {
         rgba(from: color, dark: dark).isMonochrome
     }
 
-    static func pkTool(for tool: ListikTool, palette: BridgePalette) -> PKTool {
+    static func inkType(from rawValue: String) -> PKInk.InkType? {
+        switch rawValue {
+        case PKInk.InkType.pen.rawValue:
+            return .pen
+        case PKInk.InkType.pencil.rawValue:
+            return .pencil
+        case PKInk.InkType.marker.rawValue:
+            return .marker
+        case PKInk.InkType.monoline.rawValue:
+            return .monoline
+        case PKInk.InkType.fountainPen.rawValue:
+            return .fountainPen
+        case PKInk.InkType.watercolor.rawValue:
+            return .watercolor
+        case PKInk.InkType.crayon.rawValue:
+            return .crayon
+        default:
+            guard !rawValue.isEmpty else { return nil }
+            return PKInk.InkType(rawValue: rawValue)
+        }
+    }
+
+    static func pkTool(for tool: ListikTool, palette: BridgePalette, preferences: PencilToolPreferences? = nil) -> PKTool {
+        let penWidth = preferences?.width(forInkType: PKInk.InkType.pen.rawValue, defaultWidth: NotebookConstants.penRadius * 2.0)
+            ?? (NotebookConstants.penRadius * 2.0)
+        let markerWidth = preferences?.width(forInkType: PKInk.InkType.marker.rawValue, defaultWidth: NotebookConstants.markerRadius * 2.0)
+            ?? (NotebookConstants.markerRadius * 2.0)
         switch tool {
         case .pen:
-            return PKInkingTool(.pen, color: .black, width: NotebookConstants.penRadius * 2.0)
+            return PKInkingTool(.pen, color: .black, width: penWidth)
         case .yellow:
-            return PKInkingTool(.marker, color: color(for: .yellow, palette: palette), width: NotebookConstants.markerRadius * 2.0)
+            return PKInkingTool(.marker, color: color(for: .yellow, palette: palette), width: markerWidth)
         case .red:
-            return PKInkingTool(.marker, color: color(for: .red, palette: palette), width: NotebookConstants.markerRadius * 2.0)
+            return PKInkingTool(.marker, color: color(for: .red, palette: palette), width: markerWidth)
         case .green:
-            return PKInkingTool(.marker, color: color(for: .green, palette: palette), width: NotebookConstants.markerRadius * 2.0)
+            return PKInkingTool(.marker, color: color(for: .green, palette: palette), width: markerWidth)
         case .eraser:
             return PKEraserTool(.vector)
         case .portal:
-            return PKInkingTool(.pen, color: .black, width: NotebookConstants.penRadius * 2.0)
+            return PKInkingTool(.pen, color: .black, width: penWidth)
+        }
+    }
+
+    static func restoredTool(from preferences: PencilToolPreferences, palette: BridgePalette) -> PKTool? {
+        switch preferences.activeKind {
+        case .vectorEraser:
+            return PKEraserTool(.vector)
+        case .bitmapEraser:
+            return PKEraserTool(.bitmap)
+        case .lasso:
+            return PKLassoTool()
+        case .inking:
+            guard let active = preferences.activeInking,
+                  let inkType = inkType(from: active.inkTypeRawValue) else {
+                return nil
+            }
+            let width = preferences.width(forInkType: active.inkTypeRawValue, defaultWidth: active.width)
+            let uiColor: UIColor
+            if let rgba = active.color ?? preferences.color(forInkType: active.inkTypeRawValue) {
+                uiColor = UIColor(red: rgba.r, green: rgba.g, blue: rgba.b, alpha: rgba.a)
+            } else {
+                uiColor = .black
+            }
+            return PKInkingTool(inkType, color: uiColor, width: width)
         }
     }
 

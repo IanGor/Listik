@@ -23,9 +23,11 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     private var consecutiveRecoveryCount = 0
     private var lastRecoveryDate: Date = .distantPast
     private var healthCheckGeneration = 0
+    private var currentInterfaceStyle: UIUserInterfaceStyle = .unspecified
 
     var onOpenSettings: (() -> Void)?
     var onStatusChanged: ((String) -> Void)?
+    var onThemeChanged: ((Bool) -> Void)?
 
     private var customURLString: String = ""
     private var allowFingerDrawing: Bool = false
@@ -122,6 +124,11 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         )
 
         startBundledServerAndLoad()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        applyInterfaceStyleToWindows(currentInterfaceStyle)
     }
 
     deinit {
@@ -368,7 +375,7 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
                     ? UIColor(red: 43.0 / 255.0, green: 46.0 / 255.0, blue: 47.0 / 255.0, alpha: 1.0)
                     : UIColor(red: 237.0 / 255.0, green: 238.0 / 255.0, blue: 235.0 / 255.0, alpha: 1.0)
                 view.backgroundColor = UIColor.fromCSS(payload.topbarColor, fallback: fallback)
-                overrideUserInterfaceStyle = payload.dark ? .dark : .light
+                applyInterfaceStyle(payload.dark ? .dark : .light)
                 return
             }
             if case .mount(let payload) = decoded {
@@ -422,8 +429,28 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         }
     }
 
+    private func applyInterfaceStyle(_ style: UIUserInterfaceStyle) {
+        currentInterfaceStyle = style
+        overrideUserInterfaceStyle = style
+        if style == .dark || style == .light {
+            onThemeChanged?(style == .dark)
+        }
+        applyInterfaceStyleToWindows(style)
+    }
+
+    private func applyInterfaceStyleToWindows(_ style: UIUserInterfaceStyle) {
+        guard style != .unspecified else { return }
+        if let windows = view.window?.windowScene?.windows {
+            for win in windows {
+                win.overrideUserInterfaceStyle = style
+            }
+        } else if let win = view.window {
+            win.overrideUserInterfaceStyle = style
+        }
+    }
+
     private func updateSafeAreaBackdrop(for palette: BridgePalette) {
-        overrideUserInterfaceStyle = palette.dark ? .dark : .light
+        applyInterfaceStyle(palette.dark ? .dark : .light)
     }
 
     // MARK: - WKUIDelegate & WKNavigationDelegate

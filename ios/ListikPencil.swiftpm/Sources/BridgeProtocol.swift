@@ -452,6 +452,79 @@ public struct RGBAColor: Equatable, Sendable {
     }
 }
 
+// MARK: - PencilKit Tool Preferences Persistence (Pure Swift)
+
+public struct PencilToolPreferences: Codable, Equatable, Sendable {
+    public struct SavedInkingTool: Codable, Equatable, Sendable {
+        public var inkTypeRawValue: String
+        public var width: Double
+        /// Light-mode canonical RGBA color. `nil` means monochrome theme-adaptive ink.
+        public var color: RGBAColor?
+
+        public init(inkTypeRawValue: String, width: Double, color: RGBAColor? = nil) {
+            self.inkTypeRawValue = inkTypeRawValue
+            self.width = width
+            self.color = color
+        }
+    }
+
+    public enum ActiveKind: String, Codable, Equatable, Sendable {
+        case inking
+        case vectorEraser
+        case bitmapEraser
+        case lasso
+    }
+
+    public var widthsByInkType: [String: Double]
+    public var colorsByInkType: [String: RGBAColor]
+    public var activeKind: ActiveKind
+    public var activeInking: SavedInkingTool?
+
+    public init(
+        widthsByInkType: [String: Double] = [:],
+        colorsByInkType: [String: RGBAColor] = [:],
+        activeKind: ActiveKind = .inking,
+        activeInking: SavedInkingTool? = nil
+    ) {
+        self.widthsByInkType = widthsByInkType
+        self.colorsByInkType = colorsByInkType
+        self.activeKind = activeKind
+        self.activeInking = activeInking
+    }
+
+    public mutating func recordInking(inkTypeRawValue: String, width: Double, lightCanonicalColor: RGBAColor) {
+        guard width.isFinite, width > 0 else { return }
+        widthsByInkType[inkTypeRawValue] = width
+        let normalizedColor: RGBAColor? = lightCanonicalColor.isMonochrome ? nil : lightCanonicalColor
+        if let normalizedColor {
+            colorsByInkType[inkTypeRawValue] = normalizedColor
+        } else {
+            colorsByInkType.removeValue(forKey: inkTypeRawValue)
+        }
+        activeKind = .inking
+        activeInking = SavedInkingTool(inkTypeRawValue: inkTypeRawValue, width: width, color: normalizedColor)
+    }
+
+    public mutating func recordEraser(isVector: Bool) {
+        activeKind = isVector ? .vectorEraser : .bitmapEraser
+    }
+
+    public mutating func recordLasso() {
+        activeKind = .lasso
+    }
+
+    public func width(forInkType rawValue: String, defaultWidth: Double) -> Double {
+        if let saved = widthsByInkType[rawValue], saved.isFinite, saved > 0 {
+            return saved
+        }
+        return defaultWidth
+    }
+
+    public func color(forInkType rawValue: String) -> RGBAColor? {
+        colorsByInkType[rawValue]
+    }
+}
+
 // MARK: - Stroke Multiset Diffing (Pure Swift)
 
 public struct StrokeDiffResult<Fingerprint: Hashable>: Equatable {

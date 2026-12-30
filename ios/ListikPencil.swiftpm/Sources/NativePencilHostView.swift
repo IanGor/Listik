@@ -27,6 +27,9 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         let fingerprint: PKStrokeFingerprint
     }
 
+    private static let toolPreferencesKey = "dev.listik.pencilkit.toolPreferences.v1"
+    private static let toolPickerAutosaveName = "dev.listik.pencilkit.toolpicker"
+
     private let paperView = NotebookPaperView()
     private let canvasView = PKCanvasView()
     private let portalsView = PortalsOverlayView()
@@ -42,6 +45,8 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     private var isToolPickerAttached: Bool = false
     private var pickerFocusGeneration: Int = 0
     private var hasInitializedTool: Bool = false
+    private var isApplyingProgrammaticTool: Bool = false
+    private var toolPreferences: PencilToolPreferences
     private var trackedStrokes: [TrackedStroke] = []
     private var unscaledWidth: Double = NotebookConstants.defaultUnscaledWidth
     private var unscaledHeight: Double = NotebookConstants.defaultUnscaledHeight
@@ -57,6 +62,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         #else
         self.allowFingerDrawing = UIDevice.current.userInterfaceIdiom != .pad
         #endif
+        self.toolPreferences = Self.loadToolPreferences()
         super.init(frame: frame)
         setupViews()
     }
@@ -96,6 +102,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         canvasView.contentSize = CGSize(width: unscaledWidth, height: unscaledHeight)
 
         toolPicker.showsDrawingPolicyControls = true
+        toolPicker.stateAutosaveName = Self.toolPickerAutosaveName
 
         applyDrawingPolicy()
 
@@ -190,16 +197,64 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         }
     }
 
+    private static func loadToolPreferences() -> PencilToolPreferences {
+        guard let data = UserDefaults.standard.data(forKey: toolPreferencesKey),
+              let prefs = try? JSONDecoder().decode(PencilToolPreferences.self, from: data) else {
+            return PencilToolPreferences()
+        }
+        return prefs
+    }
+
+    private func saveToolPreferences() {
+        guard let data = try? JSONEncoder().encode(toolPreferences) else { return }
+        UserDefaults.standard.set(data, forKey: Self.toolPreferencesKey)
+    }
+
+    private func recordSelectedTool(_ tool: PKTool) {
+        if let inking = tool as? PKInkingTool {
+            let lightColor = StrokeMapper.rgba(from: inking.color, dark: false)
+            toolPreferences.recordInking(
+                inkTypeRawValue: inking.inkType.rawValue,
+                width: Double(inking.width),
+                lightCanonicalColor: lightColor
+            )
+            saveToolPreferences()
+        } else if let eraser = tool as? PKEraserTool {
+            toolPreferences.recordEraser(isVector: eraser.eraserType == .vector)
+            saveToolPreferences()
+        } else if tool is PKLassoTool {
+            toolPreferences.recordLasso()
+            saveToolPreferences()
+        }
+    }
+
+    private func applyInterfaceStyleToWindows(_ style: UIUserInterfaceStyle) {
+        if let windows = window?.windowScene?.windows {
+            for win in windows {
+                win.overrideUserInterfaceStyle = style
+            }
+        } else if let win = window {
+            win.overrideUserInterfaceStyle = style
+        }
+    }
+
     private func applyToolAndPolicy(overrideCanvasTool: Bool) {
         if overrideCanvasTool && activeTool != .portal {
-            let pkTool = StrokeMapper.pkTool(for: activeTool, palette: palette)
+            let pkTool = StrokeMapper.pkTool(for: activeTool, palette: palette, preferences: toolPreferences)
+            let prevProgrammatic = isApplyingProgrammaticTool
+            isApplyingProgrammaticTool = true
             canvasView.tool = pkTool
             toolPicker.selectedTool = pkTool
+            isApplyingProgrammaticTool = prevProgrammatic
         } else if !hasInitializedTool {
             hasInitializedTool = true
-            let defaultTool = StrokeMapper.pkTool(for: .pen, palette: palette)
-            canvasView.tool = defaultTool
-            toolPicker.selectedTool = defaultTool
+            let initialTool = StrokeMapper.restoredTool(from: toolPreferences, palette: palette)
+                ?? StrokeMapper.pkTool(for: .pen, palette: palette, preferences: toolPreferences)
+            let prevProgrammatic = isApplyingProgrammaticTool
+            isApplyingProgrammaticTool = true
+            canvasView.tool = initialTool
+            toolPicker.selectedTool = initialTool
+            isApplyingProgrammaticTool = prevProgrammatic
         }
         let canDraw = !readOnly && activeTool != .portal
         canvasView.drawingGestureRecognizer.isEnabled = canDraw
@@ -228,13 +283,20 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
                 toolPicker.addObserver(self)
                 isToolPickerAttached = true
             }
-            toolPicker.colorUserInterfaceStyle = palette.dark ? .dark : .light
+            let style: UIUserInterfaceStyle = palette.dark ? .dark : .light
+            toolPicker.overrideUserInterfaceStyle = style
+            toolPicker.colorUserInterfaceStyle = style
+            applyInterfaceStyleToWindows(style)
             toolPicker.setVisible(true, forFirstResponder: canvasView)
             if focusIfVisible {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
                     guard let self,
                           self.pickerFocusGeneration == generation,
                           self.shouldDisplayToolPicker else { return }
+                    let currentStyle: UIUserInterfaceStyle = self.palette.dark ? .dark : .light
+                    self.toolPicker.overrideUserInterfaceStyle = currentStyle
+                    self.toolPicker.colorUserInterfaceStyle = currentStyle
+                    self.applyInterfaceStyleToWindows(currentStyle)
                     self.toolPicker.setVisible(true, forFirstResponder: self.canvasView)
                     if !self.canvasView.isFirstResponder {
                         self.canvasView.becomeFirstResponder()
@@ -457,9 +519,13 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         let style: UIUserInterfaceStyle = nextPalette.dark ? .dark : .light
         overrideUserInterfaceStyle = style
         canvasView.overrideUserInterfaceStyle = style
+        toolPicker.overrideUserInterfaceStyle = style
         toolPicker.colorUserInterfaceStyle = style
+        applyInterfaceStyleToWindows(style)
 
         // PencilKit stores colors in light-mode canonical space and auto-inverts .black -> white in dark mode.
+        let prevProgrammatic = isApplyingProgrammaticTool
+        isApplyingProgrammaticTool = true
         if let inking = toolPicker.selectedTool as? PKInkingTool,
            StrokeMapper.isMonochromeColor(inking.color, dark: false) {
             let adapted = PKInkingTool(inking.inkType, color: .black, width: inking.width)
@@ -471,6 +537,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
                   StrokeMapper.isMonochromeColor(inking.color, dark: false) {
             canvasView.tool = PKInkingTool(inking.inkType, color: .black, width: inking.width)
         }
+        isApplyingProgrammaticTool = prevProgrammatic
 
         canvasView.setNeedsDisplay()
         portalsView.updatePalette(nextPalette)
@@ -615,6 +682,9 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
     func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) {
         canvasView.tool = toolPicker.selectedTool
+        if !isApplyingProgrammaticTool {
+            recordSelectedTool(toolPicker.selectedTool)
+        }
         if activeTool == .portal, let sheetId = activeSheetId {
             activeTool = .pen
             applyToolAndPolicy(overrideCanvasTool: false)

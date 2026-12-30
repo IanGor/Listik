@@ -16,6 +16,7 @@ private struct RootContainerView: View {
     @State private var showSettings = false
     @State private var statusText = "Запуск локального PWA…"
     @State private var reloadTrigger = 0
+    @State private var preferredDark: Bool? = nil
 
     var body: some View {
         WebPencilRepresentable(
@@ -23,9 +24,11 @@ private struct RootContainerView: View {
             allowFingerDrawing: allowFingerDrawing,
             reloadTrigger: reloadTrigger,
             onOpenSettings: { showSettings = true },
-            onStatusChanged: { statusText = $0 }
+            onStatusChanged: { statusText = $0 },
+            onThemeChanged: { preferredDark = $0 }
         )
         .ignoresSafeArea(.container, edges: .all)
+        .preferredColorScheme(preferredDark.map { $0 ? .dark : .light })
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 Form {
@@ -64,6 +67,7 @@ private struct RootContainerView: View {
                     }
                 }
             }
+            .preferredColorScheme(preferredDark.map { $0 ? .dark : .light })
         }
     }
 }
@@ -82,6 +86,7 @@ private struct WebPencilRepresentable: UIViewControllerRepresentable {
     let reloadTrigger: Int
     let onOpenSettings: () -> Void
     let onStatusChanged: (String) -> Void
+    let onThemeChanged: (Bool) -> Void
 
     final class Coordinator {
         var lastReloadTrigger: Int = 0
@@ -95,6 +100,7 @@ private struct WebPencilRepresentable: UIViewControllerRepresentable {
         let controller = WebPencilViewController()
         controller.onOpenSettings = onOpenSettings
         controller.onStatusChanged = onStatusChanged
+        controller.onThemeChanged = onThemeChanged
         controller.applySettings(customURL: customURL, allowFingerDrawing: allowFingerDrawing)
         context.coordinator.lastReloadTrigger = reloadTrigger
         return controller
@@ -103,6 +109,7 @@ private struct WebPencilRepresentable: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: WebPencilViewController, context: Context) {
         uiViewController.onOpenSettings = onOpenSettings
         uiViewController.onStatusChanged = onStatusChanged
+        uiViewController.onThemeChanged = onThemeChanged
         uiViewController.applySettings(customURL: customURL, allowFingerDrawing: allowFingerDrawing)
         if context.coordinator.lastReloadTrigger != reloadTrigger {
             context.coordinator.lastReloadTrigger = reloadTrigger

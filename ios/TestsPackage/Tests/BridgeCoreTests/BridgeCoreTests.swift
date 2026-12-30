@@ -206,4 +206,57 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertEqual(Data(raw[start...]), body)
         XCTAssertTrue(head!.headers.contains(where: { $0.0 == "Authorization" && $0.1 == "Bearer tok" }))
     }
+
+    func testPencilToolPreferencesPersistenceAndNormalization() throws {
+        var prefs = PencilToolPreferences()
+
+        // Monochrome ink color normalizes to nil (theme-adaptive), while width persists.
+        prefs.recordInking(
+            inkTypeRawValue: "pen",
+            width: 5.5,
+            lightCanonicalColor: RGBAColor(r: 0.05, g: 0.05, b: 0.05, a: 1.0)
+        )
+        XCTAssertEqual(prefs.width(forInkType: "pen", defaultWidth: 2.9), 5.5, accuracy: 0.0001)
+        XCTAssertNil(prefs.color(forInkType: "pen"))
+        XCTAssertEqual(prefs.activeKind, .inking)
+        XCTAssertEqual(prefs.activeInking?.inkTypeRawValue, "pen")
+        XCTAssertNil(prefs.activeInking?.color)
+
+        // Colored ink preserves light-canonical RGBA and its own per-tool width.
+        let blue = RGBAColor(r: 0.14, g: 0.39, b: 0.92, a: 1.0)
+        prefs.recordInking(inkTypeRawValue: "marker", width: 18.0, lightCanonicalColor: blue)
+        XCTAssertEqual(prefs.width(forInkType: "pen", defaultWidth: 2.9), 5.5, accuracy: 0.0001)
+        XCTAssertEqual(prefs.width(forInkType: "marker", defaultWidth: 26.0), 18.0, accuracy: 0.0001)
+        XCTAssertEqual(prefs.color(forInkType: "marker"), blue)
+        XCTAssertEqual(prefs.activeInking?.color, blue)
+
+        // Invalid widths are ignored.
+        prefs.recordInking(inkTypeRawValue: "pen", width: 0, lightCanonicalColor: blue)
+        prefs.recordInking(inkTypeRawValue: "pen", width: .nan, lightCanonicalColor: blue)
+        XCTAssertEqual(prefs.width(forInkType: "pen", defaultWidth: 2.9), 5.5, accuracy: 0.0001)
+
+        // Switching to a monochrome color clears the stored custom color for that tool.
+        prefs.recordInking(
+            inkTypeRawValue: "marker",
+            width: 14.0,
+            lightCanonicalColor: RGBAColor(r: 1.0, g: 1.0, b: 1.0, a: 1.0)
+        )
+        XCTAssertEqual(prefs.width(forInkType: "marker", defaultWidth: 26.0), 14.0, accuracy: 0.0001)
+        XCTAssertNil(prefs.color(forInkType: "marker"))
+
+        // Switching to eraser or lasso updates activeKind without losing saved brush widths.
+        prefs.recordEraser(isVector: false)
+        XCTAssertEqual(prefs.activeKind, .bitmapEraser)
+        XCTAssertEqual(prefs.width(forInkType: "pen", defaultWidth: 2.9), 5.5, accuracy: 0.0001)
+        XCTAssertEqual(prefs.width(forInkType: "marker", defaultWidth: 26.0), 14.0, accuracy: 0.0001)
+
+        prefs.recordLasso()
+        XCTAssertEqual(prefs.activeKind, .lasso)
+        XCTAssertEqual(prefs.width(forInkType: "pen", defaultWidth: 2.9), 5.5, accuracy: 0.0001)
+
+        // JSON round-trip preserves full state.
+        let encoded = try JSONEncoder().encode(prefs)
+        let decoded = try JSONDecoder().decode(PencilToolPreferences.self, from: encoded)
+        XCTAssertEqual(decoded, prefs)
+    }
 }
