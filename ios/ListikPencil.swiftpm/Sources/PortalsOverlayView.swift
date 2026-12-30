@@ -3,7 +3,7 @@ import UIKit
 /// Floating margin portals overlay synchronized with PKCanvasView scroll & zoom.
 /// Passes all non-button touches straight through to PKCanvasView, except when
 /// `tool == .portal` and the user taps inside the `0..112` world-X margin band.
-final class PortalsOverlayView: UIView {
+final class PortalsOverlayView: UIView, UIGestureRecognizerDelegate {
     var onPlacePortal: ((Double) -> Void)?
     var onFollowPortal: ((String) -> Void)?
     var onRemovePortal: ((String) -> Void)?
@@ -23,7 +23,13 @@ final class PortalsOverlayView: UIView {
         backgroundColor = .clear
         clipsToBounds = true
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleMarginTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
         addGestureRecognizer(tap)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touch.view === self
     }
 
     required init?(coder: NSCoder) {
@@ -180,7 +186,7 @@ private final class PortalPillView: UIView {
     var onTapLink: (() -> Void)?
     var onTapDelete: (() -> Void)?
 
-    private let linkControl = UIControl()
+    private let linkControl = UIButton(type: .custom)
     private let arrowLabel = UILabel()
     private let titleLabel = UILabel()
     private let deleteButton = UIButton(type: .system)
