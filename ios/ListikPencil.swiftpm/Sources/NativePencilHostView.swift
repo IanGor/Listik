@@ -428,24 +428,28 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
 
         case .unmount(let payload):
             guard payload.sheetId == activeSheetId else { return }
-            activeSheetId = nil
-            trackedStrokes = []
-            pickerFocusGeneration += 1
-            toolPicker.setVisible(false, forFirstResponder: canvasView)
-            if canvasView.isFirstResponder {
-                canvasView.resignFirstResponder()
-            }
-            if isToolPickerAttached {
-                toolPicker.removeObserver(canvasView)
-                toolPicker.removeObserver(self)
-                isToolPickerAttached = false
-            }
-            isApplyingRemoteDrawing = true
-            canvasView.drawing = PKDrawing()
-            isApplyingRemoteDrawing = false
-            isHidden = true
-            isUserInteractionEnabled = false
+            reset()
         }
+    }
+
+    func reset() {
+        activeSheetId = nil
+        trackedStrokes = []
+        pickerFocusGeneration += 1
+        toolPicker.setVisible(false, forFirstResponder: canvasView)
+        if canvasView.isFirstResponder {
+            canvasView.resignFirstResponder()
+        }
+        if isToolPickerAttached {
+            toolPicker.removeObserver(canvasView)
+            toolPicker.removeObserver(self)
+            isToolPickerAttached = false
+        }
+        isApplyingRemoteDrawing = true
+        canvasView.drawing = PKDrawing()
+        isApplyingRemoteDrawing = false
+        isHidden = true
+        isUserInteractionEnabled = false
     }
 
     private func applyTheme(_ nextPalette: BridgePalette) {

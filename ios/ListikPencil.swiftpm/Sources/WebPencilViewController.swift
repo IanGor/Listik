@@ -17,6 +17,12 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
     private var bundledServerURL: URL?
     private var webAppDirectory: URL?
     private var fellBackToSchemeHandler = false
+    private var hasLoadedInitialURL = false
+    private var wasInBackground = false
+    private var isRecoveringWebView = false
+    private var consecutiveRecoveryCount = 0
+    private var lastRecoveryDate: Date = .distantPast
+    private var healthCheckGeneration = 0
 
     var onOpenSettings: (() -> Void)?
     var onStatusChanged: ((String) -> Void)?
@@ -60,6 +66,9 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         wv.uiDelegate = self
         wv.scrollView.bounces = false
         wv.scrollView.contentInsetAdjustmentBehavior = .never
+        wv.isOpaque = false
+        wv.backgroundColor = .clear
+        wv.scrollView.backgroundColor = .clear
         #if DEBUG
         if #available(iOS 16.4, *) {
             wv.isInspectable = true
@@ -99,10 +108,24 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         settingsTap.delaysTouchesBegan = false
         view.addGestureRecognizer(settingsTap)
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAppDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAppDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+
         startBundledServerAndLoad()
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.googleAuthHandlerName)
         server?.stop()
@@ -110,6 +133,101 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
     @objc private func handleSettingsGesture() {
         onOpenSettings?()
+    }
+
+    @objc private func handleAppDidEnterBackground() {
+        wasInBackground = true
+        healthCheckGeneration += 1
+    }
+
+    @objc private func handleAppDidBecomeActive() {
+        guard wasInBackground else { return }
+        wasInBackground = false
+        if customURLString.isEmpty && !fellBackToSchemeHandler, let server {
+            server.ensureRunning { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    switch result {
+                    case .success(let url):
+                        if self.bundledServerURL != url {
+                            self.bundledServerURL = url
+                            self.recoverWebViewAfterTermination(reason: "Локальный сервер перезапущен после фона")
+                        } else {
+                            self.checkWebViewHealthAfterResume()
+                        }
+                    case .failure:
+                        self.checkWebViewHealthAfterResume()
+                    }
+                }
+            }
+        } else {
+            checkWebViewHealthAfterResume()
+        }
+    }
+
+    private func checkWebViewHealthAfterResume() {
+        guard isViewLoaded, let webView, hasLoadedInitialURL, !isRecoveringWebView else { return }
+        if webView.url == nil {
+            recoverWebViewAfterTermination(reason: "Восстановление PWA после фона")
+            return
+        }
+        healthCheckGeneration += 1
+        let generation = healthCheckGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self,
+                  self.healthCheckGeneration == generation,
+                  !self.isRecoveringWebView,
+                  UIApplication.shared.applicationState == .active else { return }
+            self.recoverWebViewAfterTermination(reason: "WebView не отвечает после возврата из фона")
+        }
+        let probe = "(function(){ var ok = Boolean(document.body && document.body.childElementCount > 0 && document.readyState !== 'uninitialized'); if (ok) { window.dispatchEvent(new Event('resize')); } return ok; })()"
+        webView.evaluateJavaScript(probe) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, self.healthCheckGeneration == generation else { return }
+                self.healthCheckGeneration += 1
+                if error != nil || (result as? Bool) != true {
+                    self.recoverWebViewAfterTermination(reason: "Восстановление PWA после фона")
+                }
+            }
+        }
+    }
+
+    private func recoverWebViewAfterTermination(reason: String) {
+        guard isViewLoaded, !isRecoveringWebView else { return }
+        if Date().timeIntervalSince(lastRecoveryDate) > 15 {
+            consecutiveRecoveryCount = 0
+        }
+        if consecutiveRecoveryCount >= 3 {
+            showDiagnosticError("WebView несколько раз перезапустился. Откройте настройки (двойной тап тремя пальцами) и нажмите «Перезагрузить PWA».")
+            return
+        }
+        isRecoveringWebView = true
+        consecutiveRecoveryCount += 1
+        lastRecoveryDate = Date()
+        healthCheckGeneration += 1
+        pencilHost.reset()
+        onStatusChanged?(reason)
+        ensureBundledServerAndLoad()
+    }
+
+    private func ensureBundledServerAndLoad() {
+        if !customURLString.isEmpty || fellBackToSchemeHandler || server == nil {
+            loadConfiguredURL()
+            return
+        }
+        server?.ensureRunning { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let url):
+                    self.bundledServerURL = url
+                    self.loadConfiguredURL()
+                case .failure(let error):
+                    self.onStatusChanged?("NWListener недоступен (\(error.localizedDescription)), переключение на listik-app://")
+                    self.loadSchemeHandlerFallback()
+                }
+            }
+        }
     }
 
     func applySettings(customURL: String, allowFingerDrawing: Bool) {
@@ -120,13 +238,17 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
         pencilHost.setAllowFingerDrawing(allowFingerDrawing)
         if urlChanged {
             fellBackToSchemeHandler = false
+            pencilHost.reset()
             loadConfiguredURL()
         }
     }
 
     func reloadPWA() {
+        consecutiveRecoveryCount = 0
+        isRecoveringWebView = false
         fellBackToSchemeHandler = false
-        loadConfiguredURL()
+        pencilHost.reset()
+        ensureBundledServerAndLoad()
     }
 
     private func resolveWebAppDirectory() -> URL? {
@@ -306,13 +428,30 @@ final class WebPencilViewController: UIViewController, WKScriptMessageHandler, W
 
     // MARK: - WKUIDelegate & WKNavigationDelegate
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        hasLoadedInitialURL = true
+        isRecoveringWebView = false
+        consecutiveRecoveryCount = 0
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        isRecoveringWebView = false
         if customURLString.isEmpty && !fellBackToSchemeHandler && schemeHandler != nil {
             onStatusChanged?("127.0.0.1 недоступен (\(error.localizedDescription)), переход на listik-app://")
             loadSchemeHandlerFallback()
         } else {
             onStatusChanged?("Ошибка загрузки: \(error.localizedDescription)")
         }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        isRecoveringWebView = false
+        onStatusChanged?("Ошибка загрузки: \(error.localizedDescription)")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        NSLog("[ListikPencil] WKWebView WebContent process terminated; recovering")
+        recoverWebViewAfterTermination(reason: "WebContent процесс перезапущен системой")
     }
 
     func webView(

@@ -9,6 +9,8 @@ final class LocalWebServer {
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "dev.listik.local-web-server")
     private let rootDirectory: URL
+    private var isReady = false
+    private var preferredPort: UInt16 = NotebookConstants.preferredServerPort
     private(set) var port: UInt16 = 0
 
     init(rootDirectory: URL) {
@@ -20,10 +22,36 @@ final class LocalWebServer {
     }
 
     func start(preferredPort: UInt16 = NotebookConstants.preferredServerPort, completion: @escaping (Result<URL, Error>) -> Void) {
-        startListener(port: NWEndpoint.Port(rawValue: preferredPort), allowFallback: true, completion: completion)
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.preferredPort = preferredPort
+            self.listener?.cancel()
+            self.listener = nil
+            self.isReady = false
+            self.startListener(port: NWEndpoint.Port(rawValue: preferredPort), allowFallback: true, completion: completion)
+        }
+    }
+
+    func ensureRunning(completion: @escaping (Result<URL, Error>) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if self.isReady,
+               self.listener != nil,
+               self.port != 0,
+               let url = URL(string: "http://127.0.0.1:\(self.port)/") {
+                completion(.success(url))
+                return
+            }
+            self.listener?.cancel()
+            self.listener = nil
+            self.isReady = false
+            let targetPort = self.port != 0 ? self.port : self.preferredPort
+            self.startListener(port: NWEndpoint.Port(rawValue: targetPort), allowFallback: true, completion: completion)
+        }
     }
 
     func stop() {
+        isReady = false
         listener?.cancel()
         listener = nil
     }
@@ -53,6 +81,9 @@ final class LocalWebServer {
             guard let self else { return }
             switch state {
             case .ready:
+                if self.listener === listener {
+                    self.isReady = true
+                }
                 guard !didComplete else { return }
                 didComplete = true
                 let actualPort = listener.port?.rawValue ?? 0
@@ -62,8 +93,16 @@ final class LocalWebServer {
                 } else {
                     completion(.failure(NSError(domain: "LocalWebServer", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid server port"])))
                 }
+            case .waiting:
+                if self.listener === listener {
+                    self.isReady = false
+                }
             case .failed(let error):
                 listener.cancel()
+                if self.listener === listener {
+                    self.isReady = false
+                    self.listener = nil
+                }
                 guard !didComplete else { return }
                 if allowFallback && requestedPort != nil {
                     didComplete = true
@@ -71,6 +110,11 @@ final class LocalWebServer {
                 } else {
                     didComplete = true
                     completion(.failure(error))
+                }
+            case .cancelled:
+                if self.listener === listener {
+                    self.isReady = false
+                    self.listener = nil
                 }
             default:
                 break
