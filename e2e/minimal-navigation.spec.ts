@@ -409,7 +409,9 @@ test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 
   await expect(secondPortal).toBeVisible();
   const firstBox = (await portal.boundingBox())!;
   const secondBox = (await secondPortal.boundingBox())!;
-  expect(secondBox.y - firstBox.y).toBeCloseTo(40, 0);
+  // Multi-line wrapped pills stay separated by at least the 4px screen-space gap.
+  expect(secondBox.y).toBeGreaterThanOrEqual(firstBox.y + firstBox.height + 3.5);
+  expect(secondBox.y - firstBox.y).toBeGreaterThanOrEqual(40);
   await page.mouse.move(0, 0);
   const remove = notebook.locator('.notebook-portal').filter({ hasText: 'Ветка звонка' }).getByRole('button', { name: 'Удалить портал' });
   await expect(remove).toBeVisible();
