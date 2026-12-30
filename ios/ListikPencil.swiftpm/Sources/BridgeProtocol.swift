@@ -342,7 +342,7 @@ public enum NotebookCoordinateSpace {
 
 // MARK: - CSS Color Parsing (Pure Swift)
 
-public struct RGBAColor: Equatable, Sendable {
+public struct RGBAColor: Codable, Equatable, Sendable {
     public var r: Double
     public var g: Double
     public var b: Double
