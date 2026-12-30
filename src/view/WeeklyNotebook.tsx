@@ -4,7 +4,7 @@ import { isDark } from './appearance';
 import { nanoid } from 'nanoid';
 import {
   erases, inkPoint, makeStroke, NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, PEN_RADIUS,
-  smoothStrokePoints, TILE_HEIGHT, TILE_WIDTH, tilesFor, tilesForX, tileKey,
+  resolvePortalTops, smoothStrokePoints, TILE_HEIGHT, TILE_WIDTH, tilesFor, tilesForX, tileKey,
   type Ink, type InkPoint, type NotebookPortal, type NotebookTocItem, type Sample, type Stroke, type StrokeChange,
 } from '../model/notebook';
 import { drawInk, type InkPalette } from './notebook-draw';
@@ -247,6 +247,72 @@ export function WeeklyNotebook(props: NotebookProps) {
     const min = Math.max(0, y0 - TILE_HEIGHT);
     const max = y0 + height / z + TILE_HEIGHT;
     return props.portals.filter((portal) => portal.y >= min && portal.y <= max);
+  });
+
+  const measuredHeights = new Map<string, number>();
+  const [portalHeightsTick, setPortalHeightsTick] = createSignal(0);
+  const portalEls = new Map<string, HTMLElement>();
+  const portalIdByEl = new WeakMap<Element, string>();
+
+  const updateMeasuredHeight = (id: string, next: number) => {
+    if (!Number.isFinite(next) || next <= 0) return;
+    const prev = measuredHeights.get(id);
+    if (prev === undefined || Math.abs(prev - next) >= 0.5) {
+      measuredHeights.set(id, next);
+      setPortalHeightsTick((t) => t + 1);
+    }
+  };
+
+  const portalResizeObserver = typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const id = portalIdByEl.get(entry.target);
+          if (!id) continue;
+          const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
+          updateMeasuredHeight(id, height);
+        }
+      });
+
+  onCleanup(() => {
+    portalResizeObserver?.disconnect();
+    portalEls.clear();
+    measuredHeights.clear();
+  });
+
+  const bindPortalEl = (id: string, el: HTMLDivElement) => {
+    portalEls.set(id, el);
+    portalIdByEl.set(el, id);
+    portalResizeObserver?.observe(el);
+    queueMicrotask(() => {
+      if (portalEls.get(id) === el) {
+        updateMeasuredHeight(id, el.getBoundingClientRect().height);
+      }
+    });
+    onCleanup(() => {
+      portalResizeObserver?.unobserve(el);
+      if (portalEls.get(id) === el) {
+        portalEls.delete(id);
+        measuredHeights.delete(id);
+        setPortalHeightsTick((t) => t + 1);
+      }
+    });
+  };
+
+  const portalTops = createMemo(() => {
+    portalHeightsTick();
+    const z = zoom();
+    const y0 = panY();
+    const items: { id: string; anchorY: number; height: number }[] = [];
+    for (const portal of visiblePortals()) {
+      if (!props.portalTitle(portal)) continue;
+      items.push({
+        id: portal.id,
+        anchorY: (portal.y - y0) * z,
+        height: measuredHeights.get(portal.id) ?? 28,
+      });
+    }
+    return resolvePortalTops(items);
   });
 
   const guideBounds = createMemo(() => {
@@ -1205,7 +1271,8 @@ export function WeeklyNotebook(props: NotebookProps) {
               return (
                 <Show when={title()}>
                   {(label) => (
-                    <div class="notebook-portal" style={{ top: `${(portal.y - panY()) * zoom()}px` }}>
+                    <div class="notebook-portal" ref={(el) => bindPortalEl(portal.id, el)}
+                      style={{ top: `${portalTops().get(portal.id) ?? (portal.y - panY()) * zoom() - 14}px` }}>
                       <button class="notebook-portal-link" type="button" title={label()}
                         onClick={() => tool() === 'eraser' && !props.readOnly ? props.onRemovePortal(portal) : props.onFollowPortal(portal)}>
                         <span aria-hidden="true">↗</span><span>{label()}</span>

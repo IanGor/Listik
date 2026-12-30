@@ -259,4 +259,34 @@ final class BridgeCoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(PencilToolPreferences.self, from: encoded)
         XCTAssertEqual(decoded, prefs)
     }
+
+    func testPortalLayoutPreventsOverlap() {
+        let sparse = PortalLayout.resolveTops([
+            PortalVerticalLayoutInput(id: "b", anchorY: 200, height: 28),
+            PortalVerticalLayoutInput(id: "a", anchorY: 50, height: 40),
+        ])
+        XCTAssertEqual(sparse["a"]!, 30, accuracy: 0.0001)
+        XCTAssertEqual(sparse["b"]!, 186, accuracy: 0.0001)
+
+        let tall = PortalLayout.resolveTops([
+            PortalVerticalLayoutInput(id: "a", anchorY: 100, height: 90),
+            PortalVerticalLayoutInput(id: "b", anchorY: 140, height: 28),
+        ])
+        XCTAssertEqual(tall["a"]!, 55, accuracy: 0.0001)
+        XCTAssertEqual(tall["b"]!, 145 + PortalLayout.verticalGap, accuracy: 0.0001)
+
+        let cascade = [
+            PortalVerticalLayoutInput(id: "p3", anchorY: 36, height: 28),
+            PortalVerticalLayoutInput(id: "p1", anchorY: 20, height: 52),
+            PortalVerticalLayoutInput(id: "p2", anchorY: 28, height: 44),
+            PortalVerticalLayoutInput(id: "p4", anchorY: 28, height: 32),
+        ]
+        let resolved = PortalLayout.resolveTops(cascade, gap: 4.0)
+        let ordered = cascade.sorted { $0.anchorY != $1.anchorY ? $0.anchorY < $1.anchorY : $0.id < $1.id }
+        for i in 1..<ordered.count {
+            let prev = ordered[i - 1]
+            let curr = ordered[i]
+            XCTAssertGreaterThanOrEqual(resolved[curr.id]!, resolved[prev.id]! + prev.height + 4.0)
+        }
+    }
 }

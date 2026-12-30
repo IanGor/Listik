@@ -5992,7 +5992,6 @@ body.is-dragging * {
   right: 0;
   display: flex;
   align-items: stretch;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 

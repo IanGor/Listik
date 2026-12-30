@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { isoWeek } from '../src/model/calendar';
 import {
   buildNotebookToc, erases, inkPoint, insertPortal, normalizePortals, makeStroke,
-  NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, smoothStrokePoints, tilesFor, tilesForX,
+  NOTEBOOK_COLUMN_RIGHT, NOTEBOOK_MARGIN, NotebookInk, PORTAL_SCREEN_GAP, resolvePortalTops, smoothStrokePoints, tilesFor, tilesForX,
   type NotebookSheet, type Stroke, type WeekPeriod,
 } from '../src/model/notebook';
 import { openDb, putMeta, getMeta, request } from '../src/persist/db';
@@ -97,6 +97,39 @@ it('lays out older overlapping portals and inserts at the nearest free position 
   expect(insertPortal(layout, portal('new', 80)).map((p) => p.y)).toEqual([100, 140, 180, 220, 300]);
   expect(insertPortal(layout, portal('new', 60))[0].y).toBe(60);
   expect(insertPortal(layout, portal('new', 0))[0].y).toBe(16);
+});
+
+it('resolves screen-space portal tops without overlap for tall wrapped titles and zoomed-out cascades', () => {
+  // Well-separated portals stay centered on their anchorY.
+  const sparse = resolvePortalTops([
+    { id: 'b', anchorY: 200, height: 28 },
+    { id: 'a', anchorY: 50, height: 40 },
+  ]);
+  expect(sparse.get('a')).toBe(30);
+  expect(sparse.get('b')).toBe(186);
+
+  // A tall multi-line portal pushes the neighbor below it down by height + gap.
+  const tall = resolvePortalTops([
+    { id: 'a', anchorY: 100, height: 90 }, // ideal top 55, bottom 145
+    { id: 'b', anchorY: 140, height: 28 }, // ideal top 126 -> pushed to 149
+  ]);
+  expect(tall.get('a')).toBe(55);
+  expect(tall.get('b')).toBe(145 + PORTAL_SCREEN_GAP);
+
+  // Tight zoomed-out cascade of 3+ portals never overlaps.
+  const cascade = [
+    { id: 'p3', anchorY: 36, height: 28 },
+    { id: 'p1', anchorY: 20, height: 52 },
+    { id: 'p2', anchorY: 28, height: 44 },
+    { id: 'p4', anchorY: 28, height: 32 },
+  ];
+  const resolved = resolvePortalTops(cascade, 4);
+  const ordered = [...cascade].sort((a, b) => a.anchorY - b.anchorY || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1];
+    const curr = ordered[i];
+    expect(resolved.get(curr.id)!).toBeGreaterThanOrEqual(resolved.get(prev.id)! + prev.height + 4);
+  }
 });
 
 it('builds a hierarchical book-style TOC from active portals based on node ancestry', () => {

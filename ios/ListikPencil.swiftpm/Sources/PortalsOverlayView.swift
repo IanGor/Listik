@@ -127,19 +127,40 @@ final class PortalsOverlayView: UIView {
         let z = max(CGFloat(NotebookConstants.minZoom), zoom)
         let marginX = (0 - panX) * z
         let pillWidth = CGFloat(NotebookConstants.marginWidth) - 4.0
+        let columnVisible = marginX + pillWidth >= -10 && marginX <= bounds.width + 10
+        guard columnVisible else {
+            for pill in portalViews.values {
+                pill.isHidden = true
+            }
+            return
+        }
+
+        var inputs: [PortalVerticalLayoutInput] = []
+        var heightsById: [String: CGFloat] = [:]
+        inputs.reserveCapacity(portals.count)
+        heightsById.reserveCapacity(portals.count)
 
         for portal in portals {
             guard let pill = portalViews[portal.id] else { continue }
-            let screenY = (CGFloat(portal.y) - panY) * z
-            let visible = screenY >= -160 && screenY <= bounds.height + 160
-                && marginX + pillWidth >= -10 && marginX <= bounds.width + 10
+            let anchorY = Double((CGFloat(portal.y) - panY) * z)
+            let height = pill.requiredHeight(forWidth: pillWidth)
+            heightsById[portal.id] = height
+            inputs.append(PortalVerticalLayoutInput(id: portal.id, anchorY: anchorY, height: Double(height)))
+        }
+
+        let tops = PortalLayout.resolveTops(inputs)
+        for portal in portals {
+            guard let pill = portalViews[portal.id],
+                  let topDouble = tops[portal.id],
+                  let height = heightsById[portal.id] else { continue }
+            let top = CGFloat(topDouble)
+            let visible = top + height >= -20 && top <= bounds.height + 20
             pill.isHidden = !visible
             guard visible else { continue }
 
-            let height = pill.requiredHeight(forWidth: pillWidth)
             pill.frame = CGRect(
                 x: marginX + 2.0,
-                y: screenY - height / 2.0,
+                y: top,
                 width: pillWidth,
                 height: height
             )

@@ -88,6 +88,33 @@ export function buildNotebookToc(
 
 const PORTAL_STEP = 40;
 const PORTAL_TOP = 16;
+export const PORTAL_SCREEN_GAP = 4;
+
+export interface PortalVerticalLayoutInput {
+  id: string;
+  anchorY: number;
+  height: number;
+}
+
+/**
+ * Resolves screen-space `top` coordinates for portal pills so multi-line titles
+ * and zoomed-out layouts never overlap each other.
+ */
+export function resolvePortalTops(
+  items: readonly PortalVerticalLayoutInput[],
+  gap: number = PORTAL_SCREEN_GAP,
+): Map<string, number> {
+  const sorted = [...items].sort((a, b) => a.anchorY - b.anchorY || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const tops = new Map<string, number>();
+  let minTop = -Infinity;
+  for (const item of sorted) {
+    const height = Math.max(0, item.height);
+    const top = Math.max(item.anchorY - height / 2, minTop);
+    tops.set(item.id, top);
+    minTop = top + height + gap;
+  }
+  return tops;
+}
 
 export function normalizePortals(portals: NotebookPortal[]): NotebookPortal[] {
   let next = PORTAL_TOP;

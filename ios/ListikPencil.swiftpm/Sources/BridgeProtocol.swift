@@ -525,6 +525,45 @@ public struct PencilToolPreferences: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Portal Vertical Layout (Pure Swift)
+
+public struct PortalVerticalLayoutInput: Equatable, Sendable {
+    public var id: String
+    public var anchorY: Double
+    public var height: Double
+
+    public init(id: String, anchorY: Double, height: Double) {
+        self.id = id
+        self.anchorY = anchorY
+        self.height = height
+    }
+}
+
+public enum PortalLayout {
+    public static let verticalGap: Double = 4.0
+
+    /// Resolves screen-space `top` coordinates for portal pills so multi-line titles
+    /// and zoomed-out layouts never overlap each other.
+    public static func resolveTops(_ items: [PortalVerticalLayoutInput], gap: Double = verticalGap) -> [String: Double] {
+        let sorted = items.sorted { lhs, rhs in
+            if lhs.anchorY != rhs.anchorY {
+                return lhs.anchorY < rhs.anchorY
+            }
+            return lhs.id < rhs.id
+        }
+        var tops: [String: Double] = [:]
+        tops.reserveCapacity(sorted.count)
+        var minTop = -Double.greatestFiniteMagnitude
+        for item in sorted {
+            let height = max(0.0, item.height)
+            let top = max(item.anchorY - height / 2.0, minTop)
+            tops[item.id] = top
+            minTop = top + height + gap
+        }
+        return tops
+    }
+}
+
 // MARK: - Stroke Multiset Diffing (Pure Swift)
 
 public struct StrokeDiffResult<Fingerprint: Hashable>: Equatable {
