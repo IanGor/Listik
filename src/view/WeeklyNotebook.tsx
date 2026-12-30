@@ -1198,14 +1198,14 @@ export function WeeklyNotebook(props: NotebookProps) {
           aria-hidden="true" on:pointerdown={pointerDown} onMouseDown={(event) => event.preventDefault()} on:pointermove={pointerMove}
           on:pointerup={(e) => finish(e, false)} on:pointercancel={(e) => finish(e, true)}
           on:lostpointercapture={(e) => finish(e, true)} />
-        <div class="notebook-world notebook-portals-layer" style={{ transform: worldTransform() }}>
-          <div class="notebook-portals" style={{ width: `${NOTEBOOK_MARGIN}px` }} aria-label="Порталы листа">
+        <div class="notebook-portals-layer" aria-label="Порталы листа">
+          <div class="notebook-portals" style={{ left: `${(0 - panX()) * zoom() + 2}px`, width: `${NOTEBOOK_MARGIN - 4}px` }}>
             <For each={visiblePortals()}>{(portal) => {
               const title = () => props.portalTitle(portal);
               return (
                 <Show when={title()}>
                   {(label) => (
-                    <div class="notebook-portal" style={{ top: `${portal.y}px` }}>
+                    <div class="notebook-portal" style={{ top: `${(portal.y - panY()) * zoom()}px` }}>
                       <button class="notebook-portal-link" type="button" title={label()}
                         onClick={() => tool() === 'eraser' && !props.readOnly ? props.onRemovePortal(portal) : props.onFollowPortal(portal)}>
                         <span aria-hidden="true">↗</span><span>{label()}</span>

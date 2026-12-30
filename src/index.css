@@ -5972,44 +5972,76 @@ body.is-dragging * {
 .notebook-active.pan-mode { cursor: grab; }
 
 .notebook-portals-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
   z-index: 1;
 }
 
-.notebook-portals { position: absolute; left: 0; top: 0; pointer-events: none; }
+.notebook-portals {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
 .notebook-portal {
   position: absolute;
-  left: 2px;
-  right: 3px;
+  left: 0;
+  right: 0;
   display: flex;
+  align-items: stretch;
   transform: translateY(-50%);
   pointer-events: none;
 }
 
 .notebook-portal button {
   min-width: 0;
-  height: 32px;
+  min-height: 28px;
+  height: auto;
   border: 1px solid var(--hairline);
   border-radius: 7px;
   background: var(--surface);
   color: var(--link);
-  padding: 0 4px;
-  font: 500 11px var(--font-ui);
+  padding: 4px 5px;
+  font: 500 11px/1.25 var(--font-ui);
   pointer-events: auto;
   cursor: pointer;
 }
 
-.notebook-portal-link { display: flex; align-items: center; gap: 3px; }
-.notebook-portal-link span:first-child {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--ring);
-  border-radius: 50%;
+.notebook-portal-link {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
 }
-.notebook-portal-link span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.notebook-portal-delete { flex: 0 0 32px; }
+.notebook-portal-link span:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 12px;
+  height: 14px;
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.78;
+}
+.notebook-portal-link span:last-child {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.notebook-portal-delete {
+  flex: 0 0 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
 :root.touch-capable .notebook-toolbar button { width: 37px; height: 38px; }
 :root.touch-capable .notebook-toolbar button.notebook-zoom-pill,
 :root.touch-capable .notebook-toolbar button.notebook-toc-toggle,

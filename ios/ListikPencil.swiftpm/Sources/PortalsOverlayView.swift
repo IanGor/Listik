@@ -126,34 +126,42 @@ final class PortalsOverlayView: UIView {
     private func layoutPortals() {
         let z = max(CGFloat(NotebookConstants.minZoom), zoom)
         let marginX = (0 - panX) * z
-        let marginW = CGFloat(NotebookConstants.marginWidth) * z
+        let pillWidth = CGFloat(NotebookConstants.marginWidth) - 4.0
 
         for portal in portals {
             guard let pill = portalViews[portal.id] else { continue }
             let screenY = (CGFloat(portal.y) - panY) * z
-            let visible = screenY >= -48 && screenY <= bounds.height + 48
-                && marginX + marginW >= -10 && marginX <= bounds.width + 10
+            let visible = screenY >= -160 && screenY <= bounds.height + 160
+                && marginX + pillWidth >= -10 && marginX <= bounds.width + 10
             pill.isHidden = !visible
             guard visible else { continue }
 
-            let width = max(24, marginW - 5 * z)
-            let height = max(18, 32 * z)
+            let height = pill.requiredHeight(forWidth: pillWidth)
             pill.frame = CGRect(
-                x: marginX + 2 * z,
-                y: screenY - height / 2,
-                width: width,
+                x: marginX + 2.0,
+                y: screenY - height / 2.0,
+                width: pillWidth,
                 height: height
             )
-            pill.setCompactScale(z)
         }
     }
 }
 
 private final class PortalPillView: UIView {
+    private static let deleteWidth: CGFloat = 22.0
+    private static let horizontalPadding: CGFloat = 5.0
+    private static let verticalPadding: CGFloat = 5.0
+    private static let arrowWidth: CGFloat = 11.0
+    private static let arrowGap: CGFloat = 3.0
+    private static let minPillHeight: CGFloat = 28.0
+    private static let pillCornerRadius: CGFloat = 7.0
+
     var onTapLink: (() -> Void)?
     var onTapDelete: (() -> Void)?
 
-    private let linkButton = UIButton(type: .system)
+    private let linkControl = UIControl()
+    private let arrowLabel = UILabel()
+    private let titleLabel = UILabel()
     private let deleteButton = UIButton(type: .system)
     private var readOnly = false
 
@@ -161,23 +169,38 @@ private final class PortalPillView: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
 
-        var linkConfig = UIButton.Configuration.plain()
-        linkConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
-        linkButton.configuration = linkConfig
-        linkButton.contentHorizontalAlignment = .left
-        linkButton.titleLabel?.font = UIFont.systemFont(ofSize: 11, weight: .medium)
-        linkButton.titleLabel?.lineBreakMode = .byTruncatingTail
-        linkButton.layer.cornerRadius = 7
-        linkButton.layer.borderWidth = 1
-        linkButton.addTarget(self, action: #selector(linkTapped), for: .touchUpInside)
+        linkControl.layer.cornerRadius = Self.pillCornerRadius
+        linkControl.layer.borderWidth = 1
+        linkControl.clipsToBounds = true
+        linkControl.isAccessibilityElement = true
+        linkControl.accessibilityTraits = .button
+        linkControl.addTarget(self, action: #selector(linkTouchDown), for: .touchDown)
+        linkControl.addTarget(self, action: #selector(linkTouchCancelled), for: [.touchUpOutside, .touchCancel, .touchDragExit])
+        linkControl.addTarget(self, action: #selector(linkTapped), for: .touchUpInside)
+
+        arrowLabel.text = "↗"
+        arrowLabel.font = UIFont.systemFont(ofSize: 10, weight: .medium)
+        arrowLabel.textAlignment = .center
+        arrowLabel.alpha = 0.78
+        arrowLabel.isUserInteractionEnabled = false
+
+        titleLabel.font = UIFont.systemFont(ofSize: 11, weight: .medium)
+        titleLabel.numberOfLines = 0
+        titleLabel.lineBreakMode = .byWordWrapping
+        titleLabel.textAlignment = .left
+        titleLabel.isUserInteractionEnabled = false
+
+        linkControl.addSubview(arrowLabel)
+        linkControl.addSubview(titleLabel)
 
         deleteButton.setTitle("×", for: .normal)
         deleteButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .medium)
-        deleteButton.layer.cornerRadius = 7
+        deleteButton.layer.cornerRadius = Self.pillCornerRadius
         deleteButton.layer.borderWidth = 1
+        deleteButton.accessibilityLabel = "Удалить портал"
         deleteButton.addTarget(self, action: #selector(deleteTapped), for: .touchUpInside)
 
-        addSubview(linkButton)
+        addSubview(linkControl)
         addSubview(deleteButton)
     }
 
@@ -187,9 +210,11 @@ private final class PortalPillView: UIView {
 
     func configure(title: String, readOnly: Bool, palette: BridgePalette) {
         self.readOnly = readOnly
-        linkButton.setTitle("↗ \(title)", for: .normal)
+        titleLabel.text = title
+        linkControl.accessibilityLabel = title
         deleteButton.isHidden = readOnly
         applyPalette(palette)
+        setNeedsLayout()
     }
 
     func setReadOnly(_ readOnly: Bool) {
@@ -203,37 +228,56 @@ private final class PortalPillView: UIView {
         let hairline = UIColor.fromCSS(palette.hairline, fallback: palette.dark ? UIColor(white: 0.24, alpha: 1) : UIColor(white: 0.88, alpha: 1))
         let link = UIColor.fromCSS(palette.link, fallback: .systemGreen)
 
-        for button in [linkButton, deleteButton] {
-            button.backgroundColor = surface
-            button.layer.borderColor = hairline.cgColor
-            button.setTitleColor(link, for: .normal)
-        }
+        linkControl.backgroundColor = surface
+        linkControl.layer.borderColor = hairline.cgColor
+        arrowLabel.textColor = link
+        titleLabel.textColor = link
+
+        deleteButton.backgroundColor = surface
+        deleteButton.layer.borderColor = hairline.cgColor
+        deleteButton.setTitleColor(link, for: .normal)
     }
 
-    func setCompactScale(_ zoom: CGFloat) {
-        let fontSize = max(8.0, min(11.0, 11.0 * zoom))
-        linkButton.titleLabel?.font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
-        deleteButton.titleLabel?.font = UIFont.systemFont(ofSize: max(10.0, 13.0 * zoom), weight: .medium)
-        let radius = max(4.0, 7.0 * zoom)
-        linkButton.layer.cornerRadius = radius
-        deleteButton.layer.cornerRadius = radius
+    func requiredHeight(forWidth width: CGFloat) -> CGFloat {
+        let delW: CGFloat = readOnly ? 0 : Self.deleteWidth
+        let linkW = max(24, width - delW)
+        let reserved = Self.horizontalPadding * 2 + Self.arrowWidth + Self.arrowGap
+        let textWidth = max(12, linkW - reserved)
+        let textSize = titleLabel.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude))
+        return max(Self.minPillHeight, ceil(textSize.height) + Self.verticalPadding * 2)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height
         let w = bounds.width
-        if readOnly || w < 46 {
+        if readOnly {
             deleteButton.isHidden = true
-            linkButton.frame = bounds
+            linkControl.frame = bounds
         } else {
             deleteButton.isHidden = false
-            let delW = min(28, max(18, h))
-            linkButton.frame = CGRect(x: 0, y: 0, width: max(0, w - delW), height: h)
+            let delW = Self.deleteWidth
+            linkControl.frame = CGRect(x: 0, y: 0, width: max(0, w - delW), height: h)
             deleteButton.frame = CGRect(x: w - delW, y: 0, width: delW, height: h)
         }
+
+        let arrowY: CGFloat = h <= Self.minPillHeight + 1.0 ? (h - 14.0) / 2.0 : Self.verticalPadding
+        arrowLabel.frame = CGRect(x: Self.horizontalPadding, y: arrowY, width: Self.arrowWidth, height: 14.0)
+        let textX = Self.horizontalPadding + Self.arrowWidth + Self.arrowGap
+        let textW = max(0, linkControl.bounds.width - textX - Self.horizontalPadding)
+        titleLabel.frame = CGRect(
+            x: textX,
+            y: Self.verticalPadding,
+            width: textW,
+            height: max(0, linkControl.bounds.height - Self.verticalPadding * 2)
+        )
     }
 
-    @objc private func linkTapped() { onTapLink?() }
+    @objc private func linkTouchDown() { linkControl.alpha = 0.65 }
+    @objc private func linkTouchCancelled() { linkControl.alpha = 1.0 }
+    @objc private func linkTapped() {
+        linkControl.alpha = 1.0
+        onTapLink?()
+    }
     @objc private func deleteTapped() { onTapDelete?() }
 }
