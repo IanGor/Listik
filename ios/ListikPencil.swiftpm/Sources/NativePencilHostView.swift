@@ -47,6 +47,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     private var unscaledHeight: Double = NotebookConstants.defaultUnscaledHeight
     private var isApplyingRemoteDrawing = false
     private var isApplyingProgrammaticCamera = false
+    private var cameraAnimationGeneration = 0
     private var lastReportedCamera: NotebookCamera?
     private var allowFingerDrawing: Bool
 
@@ -270,10 +271,20 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         unscaledHeight = neededHeight
         let z = Double(canvasView.zoomScale)
         let savedOffset = canvasView.contentOffset
+        let prevProgrammatic = isApplyingProgrammaticCamera
         isApplyingProgrammaticCamera = true
         canvasView.contentSize = CGSize(width: unscaledWidth * z, height: unscaledHeight * z)
-        canvasView.contentOffset = savedOffset
-        isApplyingProgrammaticCamera = false
+        if abs(canvasView.contentOffset.x - savedOffset.x) > 0.5 || abs(canvasView.contentOffset.y - savedOffset.y) > 0.5 {
+            canvasView.contentOffset = savedOffset
+        }
+        isApplyingProgrammaticCamera = prevProgrammatic
+    }
+
+    private func expandContentSizeForViewportIfIdle() {
+        guard !canvasView.isDragging, !canvasView.isDecelerating, !canvasView.isZooming else { return }
+        let cam = currentCamera()
+        let viewportWorldHeight = Double(bounds.height) / cam.zoom
+        updateContentSizeIfNeeded(maxWorldY: cam.panY + viewportWorldHeight * 3.0)
     }
 
     // MARK: - Native PKDrawing Local Persistence (+ ID sidecar manifest)
@@ -341,6 +352,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
             unscaledWidth = NotebookConstants.defaultUnscaledWidth
             unscaledHeight = NotebookConstants.defaultUnscaledHeight
 
+            isApplyingProgrammaticCamera = true
             frame = CGRect(
                 x: payload.rect.x,
                 y: payload.rect.y,
@@ -353,6 +365,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
             applyToolAndPolicy(overrideCanvasTool: false)
             let initialCamera = NotebookCamera(panX: payload.panX, panY: payload.panY, zoom: payload.zoom)
             applyCamera(initialCamera, animated: false)
+            isApplyingProgrammaticCamera = false
             applyVisibility()
 
         case .frame(let payload):
@@ -525,11 +538,17 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     }
 
     private func applyCamera(_ camera: NotebookCamera, animated: Bool) {
-        updateContentSizeIfNeeded(maxWorldY: camera.panY + Double(bounds.height) / camera.zoom)
+        if animated && (canvasView.isDragging || canvasView.isZooming) {
+            return
+        }
+        let viewportWorldHeight = Double(bounds.height) / camera.zoom
+        updateContentSizeIfNeeded(maxWorldY: camera.panY + viewportWorldHeight * 3.0)
         let targetZoom = CGFloat(camera.zoom)
         let offset = NotebookCoordinateSpace.contentOffset(for: camera)
         let targetOffset = CGPoint(x: offset.x, y: offset.y)
 
+        cameraAnimationGeneration += 1
+        let generation = cameraAnimationGeneration
         isApplyingProgrammaticCamera = true
         let apply = {
             if abs(self.canvasView.zoomScale - targetZoom) > 0.0005 {
@@ -544,6 +563,7 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
         }
         if animated {
             UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: apply) { _ in
+                guard self.cameraAnimationGeneration == generation else { return }
                 self.isApplyingProgrammaticCamera = false
                 self.lastReportedCamera = camera
             }
@@ -678,17 +698,30 @@ final class NativePencilHostView: UIView, PKCanvasViewDelegate, PKToolPickerObse
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if scrollView.contentOffset.y < 0 {
-            scrollView.contentOffset.y = 0
-        }
         syncVisualLayersFromScrollView()
-        let cam = currentCamera()
-        updateContentSizeIfNeeded(maxWorldY: cam.panY + Double(bounds.height) / cam.zoom)
+        expandContentSizeForViewportIfIdle()
+        reportCameraIfNeeded()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            expandContentSizeForViewportIfIdle()
+            reportCameraIfNeeded()
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        expandContentSizeForViewportIfIdle()
         reportCameraIfNeeded()
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         syncVisualLayersFromScrollView()
+        reportCameraIfNeeded()
+    }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        expandContentSizeForViewportIfIdle()
         reportCameraIfNeeded()
     }
 }

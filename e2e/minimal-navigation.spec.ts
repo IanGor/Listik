@@ -451,7 +451,7 @@ test('weekly notebook opens under the tabs with infinite width, guides, zoom <= 
   const tocBtn = notebook.getByRole('button', { name: 'Оглавление листа' });
   await expect(tocBtn).toBeVisible();
   await tocBtn.click();
-  const tocMenu = notebook.getByRole('menu', { name: 'Оглавление листа' });
+  const tocMenu = page.getByRole('menu', { name: 'Оглавление листа' });
   await expect(tocMenu).toBeVisible();
   const parentItem = tocMenu.getByRole('menuitem', { name: 'Замысел проекта' });
   const childItem = tocMenu.getByRole('menuitem', { name: 'Подзадача замысла' });
@@ -820,7 +820,7 @@ test('weekly notebook scrolls by the midpoint of two fingers and lets Pencil dra
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', timestamp: pTime, touchPoints: [{ id: 1, x: x - 80, y }, { id: 2, x: x + 120, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', timestamp: pTime + 0.02, touchPoints: [{ id: 1, x: x - 30, y }, { id: 2, x: x + 70, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', timestamp: pTime + 0.04, touchPoints: [] });
-    await expect.poll(zoomLevel).toBeCloseTo(0.5, 1);
+    await expect.poll(zoomLevel).toBeCloseTo(2 / 3, 1);
     await notebook.getByRole('button', { name: 'Масштаб 100%' }).click();
     await expect.poll(zoomLevel).toBe(1);
 
@@ -1017,4 +1017,112 @@ test('weekly notebook preserves Pencil strokes across Safari cancel, missing dow
   await expect.poll(() => pixel(95, 100)).toBeGreaterThan(0);
   await expect.poll(() => pixel(95, 140)).toBeGreaterThan(0);
   await expect.poll(() => pixel(95, 180)).toBeGreaterThan(0);
+});
+
+test('middle-click and Ctrl/Cmd+click on a bullet open it in a background tab at the end', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?demo');
+
+  const tabs = page.locator('.minimal-tab-item');
+  await expect(tabs).toHaveCount(1);
+
+  const firstBullet = page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet');
+  await firstBullet.click({ button: 'middle' });
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(0)).toHaveClass(/active/);
+  await expect(tabs.nth(1).locator('.minimal-tab-title')).toHaveText('Том первый');
+
+  const secondBullet = page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet');
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await secondBullet.click({ modifiers: [mod] });
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.nth(0)).toHaveClass(/active/);
+  await expect(tabs.nth(2).locator('.minimal-tab-title')).toHaveText('Часть первая');
+});
+
+test('tab widths stay stable when switching active tab on desktop and narrow viewports', async ({ page }) => {
+  for (const size of [{ width: 1280, height: 800 }, { width: 420, height: 800 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/?demo');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    const tabs = page.locator('.minimal-tab-item');
+    await page.locator('.row', { hasText: 'Том первый' }).first().locator('.bullet').click({ button: 'middle' });
+    await page.locator('.row', { hasText: 'Часть первая' }).first().locator('.bullet').click({ button: 'middle' });
+    await expect(tabs).toHaveCount(3);
+
+    const measure = () => tabs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    const before = await measure();
+    await tabs.nth(1).locator('.minimal-tab-main').click();
+    await expect(tabs.nth(1)).toHaveClass(/active/);
+    const afterFirst = await measure();
+    await tabs.nth(2).locator('.minimal-tab-main').click();
+    await expect(tabs.nth(2)).toHaveClass(/active/);
+    const afterSecond = await measure();
+
+    for (let i = 0; i < before.length; i++) {
+      expect(Math.abs(afterFirst[i] - before[i])).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(afterSecond[i] - before[i])).toBeLessThanOrEqual(0.5);
+    }
+  }
+});
+
+test('weekly notebook TOC opens under its button, passes through bar clicks, swallows canvas click, and preserves camera across tab switches', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?db=notebook-toc-camera&empty');
+
+  await page.locator('.row .text').click();
+  await page.keyboard.type('Alpha note');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Лист текущей недели' }).click();
+  const notebook = page.getByRole('region', { name: 'Лист недели' });
+  await expect(notebook).toBeVisible();
+  const scroller = notebook.locator('.notebook-scroll');
+
+  // Scroll the canvas down and verify camera persists across switching tabs.
+  const box = (await scroller.boundingBox())!;
+  await page.mouse.move(box.x + 320, box.y + 240);
+  await page.mouse.wheel(40, 260);
+  await expect.poll(async () => Number(await scroller.getAttribute('data-pan-y'))).toBeGreaterThan(200);
+  const savedPanX = Number(await scroller.getAttribute('data-pan-x'));
+  const savedPanY = Number(await scroller.getAttribute('data-pan-y'));
+
+  await page.locator('.minimal-tab-item').first().locator('.minimal-tab-main').click();
+  await expect(notebook).toBeHidden();
+  await page.locator('.minimal-tab-item').nth(1).locator('.minimal-tab-main').click();
+  await expect(notebook).toBeVisible();
+  await expect.poll(async () => Number(await scroller.getAttribute('data-pan-y'))).toBe(savedPanY);
+  await expect.poll(async () => Number(await scroller.getAttribute('data-pan-x'))).toBe(savedPanX);
+
+  // Place a portal so the TOC button appears.
+  await notebook.getByRole('button', { name: 'Поставить портал на полях' }).click();
+  await page.mouse.click(box.x + 40, box.y + 120);
+  const pickInput = page.locator('.omnibox-input');
+  await expect(pickInput).toBeVisible();
+  await pickInput.fill('Alpha');
+  await page.locator('.omnibox-item', { hasText: 'Alpha note' }).first().click();
+
+  const tocBtn = notebook.getByRole('button', { name: 'Оглавление листа' });
+  await expect(tocBtn).toBeVisible();
+  await tocBtn.click();
+
+  const popover = page.locator('.notebook-toc-popover');
+  await expect(popover).toBeVisible();
+  const btnRect = (await tocBtn.boundingBox())!;
+  const popRect = (await popover.boundingBox())!;
+  expect(popRect.y).toBeGreaterThanOrEqual(btnRect.y + btnRect.height);
+
+  // Clicking on the canvas closes TOC without drawing a stroke.
+  await page.mouse.click(box.x + 360, box.y + 300);
+  await expect(popover).toBeHidden();
+  await expect(notebook.locator('.notebook-tile')).toHaveCount(0);
+
+  // Reopen TOC and click a toolbar button: TOC closes and the button action fires immediately.
+  await tocBtn.click();
+  await expect(popover).toBeVisible();
+  const portalTool = notebook.getByRole('button', { name: 'Поставить портал на полях' });
+  await portalTool.click();
+  await expect(popover).toBeHidden();
+  await expect(portalTool).toHaveAttribute('aria-pressed', 'true');
 });

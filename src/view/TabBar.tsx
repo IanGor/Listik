@@ -102,7 +102,8 @@ export function TabBar(props: TabBarProps) {
                 const entry = tab();
                 return entry ? labelOf(entry) : { title: '', isHome: false };
               };
-              const expandable = () => narrow() && active() && !info().isHome && !tab()?.sheet;
+              const hasChevron = () => narrow() && !info().isHome && !tab()?.sheet;
+              const expandable = () => hasChevron() && active();
               const filterText = () => tab()?.query.trim() ?? '';
               return (
                 <div
@@ -149,9 +150,19 @@ export function TabBar(props: TabBarProps) {
                         <path d="M5.5 9.5V20h13V9.5" />
                       </svg>
                     </Show>
-                    <span class="minimal-tab-title">{info().title}</span>
-                    <Show when={expandable()}>
-                      <svg class="tab-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <span class="minimal-tab-title" data-title={info().title}>{info().title}</span>
+                    <Show when={hasChevron()}>
+                      <svg
+                        class="tab-chevron"
+                        classList={{ 'is-hidden': !active() }}
+                        width="12"
+                        height="12"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        aria-hidden="true"
+                      >
                         <path d="m2 4 4 4 4-4" />
                       </svg>
                     </Show>

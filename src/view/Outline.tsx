@@ -572,6 +572,13 @@ export function Outline(props: { o: Outliner }) {
     const { nextActive } = tabs.close(id, currentTabScroll());
     if (nextActive) applyTab(nextActive);
   };
+  const openRowInNewTab = (key: RowKey) => {
+    let id = nodeOf(key);
+    if (!o.doc.has(id) || !o.doc.inOutline(id)) return;
+    id = o.doc.origin(id);
+    if (id === o.doc.root || !o.doc.has(id)) return;
+    tabs.openBackground(id);
+  };
   function removeSheetTabs(week: string | null) {
     for (const tab of tabs.tabs()) {
       if (!tab.sheet || (week !== null && tab.sheet.week !== week)) continue;
@@ -786,7 +793,7 @@ export function Outline(props: { o: Outliner }) {
                 <span ref={indentProbe} class="probe indent-probe" aria-hidden="true" />
                 <div ref={windowEl} class="window" style={{ transform: `translateY(${top() + v.offsetOf(range()[0])}px)` }}>
                   <For each={ids()}>
-                    {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} onHighlightContextMenu={setHlMenu} onOpenRefs={setRefPop} notebook={notebook} onAttachFiles={(files, rowId, range) => void attachFiles(files, rowId, range)} />}
+                    {(id, k) => <Row o={o} id={id} depth={o.rows.depths[range()[0] + k()]} observe={observe} grab={drag.start} onHighlightContextMenu={setHlMenu} onOpenRefs={setRefPop} notebook={notebook} onAttachFiles={(files, rowId, range) => void attachFiles(files, rowId, range)} onOpenInNewTab={openRowInNewTab} />}
                   </For>
                 </div>
                 <Show when={!o.readOnly && !o.filter()}>

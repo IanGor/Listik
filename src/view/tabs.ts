@@ -104,6 +104,8 @@ export interface TabsStore {
   openSheet: (sheet: NonNullable<TabEntry['sheet']>, scrollTop?: number) => TabEntry;
   /** Open a new tab on Home and make it active; returns the created tab. */
   openNew: (currentScrollTop?: number) => TabEntry;
+  /** Open a node in a new background tab appended at the end; does not change activeId. */
+  openBackground: (zoom: NodeId) => TabEntry;
   /** Activate an existing tab by id; returns the newly active tab or null if unchanged/missing. */
   activate: (id: string, currentScrollTop?: number) => TabEntry | null;
   /** Activate tab by 1-based index (9 jumps to the last tab). */
@@ -194,6 +196,26 @@ export function createTabsStore(
     setTabs(next);
     setActiveId(created.id);
     persist(next, created.id);
+    return created;
+  };
+
+  const openBackground = (zoom: NodeId): TabEntry => {
+    const base = tabs();
+    const created: TabEntry = {
+      id: nextTabId(),
+      zoom,
+      query: '',
+      scrollTop: 0,
+    };
+    let trimmed = base;
+    if (base.length >= MAX_TABS) {
+      const evictIdx = base.findIndex((t) => t.id !== activeId());
+      if (evictIdx >= 0) trimmed = [...base.slice(0, evictIdx), ...base.slice(evictIdx + 1)];
+      else trimmed = base.slice(1);
+    }
+    const next = [...trimmed, created];
+    setTabs(next);
+    persist(next, activeId());
     return created;
   };
 
@@ -297,6 +319,7 @@ export function createTabsStore(
     activeId,
     activeTab,
     openNew,
+    openBackground,
     lastText,
     openSheet(sheet, scrollTop) {
       const match = tabs().find(t => t.sheet?.week === sheet.week);

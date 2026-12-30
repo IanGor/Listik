@@ -83,7 +83,7 @@ export class NotebookTouch {
     if (x === previous.x && y === previous.y && dist === previous.dist) return null;
     if (!this.pinching && this.baseDist >= MIN_PINCH_DISTANCE && Math.abs(dist - this.baseDist) >= PINCH_SLOP) {
       this.pinching = true;
-      this.pinchDist = this.baseDist;
+      this.pinchDist = dist;
     }
     let scale = 1;
     if (this.pinching && this.pinchDist >= MIN_PINCH_DISTANCE && dist >= MIN_PINCH_DISTANCE) {

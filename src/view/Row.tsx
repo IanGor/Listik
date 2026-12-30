@@ -43,6 +43,8 @@ interface RowProps {
   notebook?: NotebookState;
   /** Pasting a file/screenshot uploads it to Google Drive and inserts `[name](url)`. */
   onAttachFiles?: (files: File[], rowId: RowKey, range: [number, number]) => void;
+  /** Middle-click or Ctrl/Cmd+click on the bullet opens the node in a background tab. */
+  onOpenInNewTab?: (id: RowKey) => void;
 }
 
 /**
@@ -299,11 +301,26 @@ export function Row(props: RowProps) {
         class="bullet"
         classList={{ collapsed: folded(), mirror: mirror() }}
         aria-label="Открыть пункт"
-        onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+        onMouseDown={(e) => { if (e.shiftKey || e.button === 1) e.preventDefault(); }}
         onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => { if (!e.shiftKey && !o.readOnly) props.grab(e, id); }}
+        onAuxClick={(e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onOpenInNewTab?.(id);
+          }
+        }}
+        onPointerDown={(e) => {
+          if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !o.readOnly) props.grab(e, id);
+        }}
         onClick={(e) => {
           if (e.detail === 0) return o.zoomTo(id);
+          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onOpenInNewTab?.(id);
+            return;
+          }
           if (selectThrough(e)) return;
           if (o.readOnly) o.zoomTo(id);
         }}

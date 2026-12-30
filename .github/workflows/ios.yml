@@ -9,6 +9,9 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-and-test:
     runs-on: macos-26-intel
@@ -90,3 +93,21 @@ jobs:
           name: Listik-ipa
           path: Listik.ipa
           retention-days: 14
+
+      - name: Publish rolling ipad-latest release
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="ipad-latest"
+          TITLE="Listik iPad (Latest — v${VERSION})"
+          NOTES="$(printf 'Автоматическая сборка Listik для iPadOS 17+ (unsigned arm64 `.ipa` с нативным Apple Pencil / PencilKit).\n\n- Версия: `v%s`\n- Коммит: `%s`\n- Как установить: скачайте `Listik.ipa` и подпишите через SideStore, AltStore или Sideloadly.\n' "$VERSION" "${GITHUB_SHA::7}")"
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "$TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Listik.ipa --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" Listik.ipa --title "$TITLE" --notes "$NOTES" --latest
+          fi

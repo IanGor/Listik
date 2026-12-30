@@ -40,12 +40,12 @@ describe('weekly notebook touch gestures', () => {
     expect(m2.scale).toBe(1);
   });
 
-  it('computes pinch scale factor and suppresses coasting after a pure pinch', () => {
+  it('computes pinch scale factor without an initial jump past slop and suppresses coasting after a pure pinch', () => {
     const touch = new NotebookTouch();
     touch.start(finger(1, 200, 0, 100), false);
     touch.start(finger(2, 200, 10, 300), false); // dist = 200, mid = (200, 200)
-    const pinch1 = touch.move(finger(1, 200, 25, 150))!; // dist = 150
-    expect(pinch1.scale).toBeCloseTo(0.75, 5);
+    const pinch1 = touch.move(finger(1, 200, 25, 150))!; // dist = 150 (crosses slop; anchors cleanly at 1.0)
+    expect(pinch1.scale).toBe(1);
     const pinch2 = touch.move(finger(2, 200, 35, 250))!; // dist = 100
     expect(pinch2.scale).toBeCloseTo(100 / 150, 5);
     touch.finish(finger(1, 200, 40, 150), false);

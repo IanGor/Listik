@@ -90,16 +90,26 @@ export function WeeklyNotebook(props: NotebookProps) {
   let bridgeMounted = false;
   let lastFrameKey = '';
   let lastInkRevision = props.inkRevision;
+  const initialEnd = props.portals.reduce((max, portal) => Math.max(max, portal.y), ink.end);
+  const initialPos = props.position;
+  let handledPosition = initialPos;
+  const fallbackHeight = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const startPanX = initialPos.y !== undefined ? 0 : (view?.panX ?? 0);
+  const startPanY = initialPos.y !== undefined
+    ? Math.max(0, initialPos.y - fallbackHeight * 0.3)
+    : (view ? Math.max(0, view.panY) : Math.max(0, initialEnd - 52));
+  const startZoom = initialPos.y !== undefined ? 1 : clampZoom(view?.zoom ?? 1);
   const [tool, setTool] = createSignal<Tool>(view?.tool ?? 'pen');
   const [revision, redrawTiles] = createSignal(0);
   const [erased, setErased] = createSignal<ReadonlySet<Stroke>>(new Set());
   const [size, setSize] = createSignal({ width: 0, height: 0, scale: 1 });
-  const [panX, setPanX] = createSignal(view?.panX ?? 0);
-  const [panY, setPanY] = createSignal(view?.panY ?? 0);
-  const [zoom, setZoom] = createSignal(view?.zoom ?? 1);
+  const [panX, setPanX] = createSignal(startPanX);
+  const [panY, setPanY] = createSignal(startPanY);
+  const [zoom, setZoom] = createSignal(startZoom);
   onCleanup(() => props.onView({ panX: panX(), panY: panY(), zoom: zoom(), tool: tool() }));
   const [spacePan, setSpacePan] = createSignal(false);
   const [tocOpen, setTocOpen] = createSignal(false);
+  const [tocStyle, setTocStyle] = createSignal({ top: '0px', left: '0px', 'max-height': '320px' });
   const [topBarSlot, setTopBarSlot] = createSignal<HTMLElement | null>(null);
   const [palette, setPalette] = createSignal<InkPalette>({ pen: '', yellow: '', red: '', green: '', dark: isDark() });
   let scroller!: HTMLDivElement;
@@ -110,6 +120,8 @@ export function WeeklyNotebook(props: NotebookProps) {
   let gesture: Gesture | undefined;
   let panDrag: PanDrag | undefined;
   let penId: number | undefined;
+  let suppressPaperPointerId: number | undefined;
+  let suppressNextTouch = false;
   let ignoreTouchUntil = 0;
   let overlayDirty: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
   let overlayState = { width: 0, height: 0, scale: 0, panX: NaN, panY: NaN, zoom: 0 };
@@ -191,8 +203,40 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   const tocItems = () => props.toc;
 
+  const positionToc = () => {
+    const btn = tocButton;
+    if (!btn) return;
+    const btnRect = btn.getBoundingClientRect();
+    const top = Math.round(btnRect.bottom + 6);
+    const popWidth = tocPopover?.offsetWidth || 220;
+    let left = Math.round(btnRect.left);
+    if (left + popWidth > window.innerWidth - 8) {
+      left = Math.round(btnRect.right - popWidth);
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - popWidth - 8));
+    const maxHeight = Math.max(
+      120,
+      Math.min(320, Math.floor(window.innerHeight * 0.5), window.innerHeight - top - 12),
+    );
+    setTocStyle({ top: `${top}px`, left: `${left}px`, 'max-height': `${maxHeight}px` });
+  };
+
   createEffect(() => {
     if (!tocItems().length && tocOpen()) setTocOpen(false);
+  });
+
+  createEffect(() => {
+    if (!tocOpen()) return;
+    positionToc();
+    const frame = requestAnimationFrame(positionToc);
+    const onRelayout = () => positionToc();
+    window.addEventListener('resize', onRelayout);
+    window.addEventListener('scroll', onRelayout, true);
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', onRelayout);
+      window.removeEventListener('scroll', onRelayout, true);
+    });
   });
 
   const visiblePortals = createMemo(() => {
@@ -292,6 +336,9 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   onMount(() => {
     measure();
+    if (initialPos.y !== undefined && scroller.clientHeight > 0) {
+      setCamera(0, Math.max(0, initialPos.y - scroller.clientHeight * 0.3), 1);
+    }
     createEffect(readPalette);
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
@@ -316,6 +363,13 @@ export function WeeklyNotebook(props: NotebookProps) {
         const target = event.target as Node | null;
         if (target && !tocPopover?.contains(target) && !tocButton?.contains(target)) {
           setTocOpen(false);
+          if (isOnPaper(event)) {
+            suppressPaperPointerId = event.pointerId;
+            if (event.pointerType === 'touch') suppressNextTouch = true;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
         }
       }
       if (event.button !== 0) return;
@@ -327,7 +381,18 @@ export function WeeklyNotebook(props: NotebookProps) {
         unlock();
       }
     };
+    const onPointerDone = (event: PointerEvent) => {
+      if (suppressPaperPointerId === event.pointerId) {
+        suppressPaperPointerId = undefined;
+      }
+    };
     const onTouchStart = (event: TouchEvent) => {
+      if (tocOpen() || suppressNextTouch) {
+        setTocOpen(false);
+        suppressNextTouch = false;
+        event.preventDefault();
+        return;
+      }
       outline.classList.add(lockClass);
       event.preventDefault();
       blurOutsidePaper();
@@ -358,6 +423,8 @@ export function WeeklyNotebook(props: NotebookProps) {
       }
     };
     document.addEventListener('pointerdown', onContact, true);
+    document.addEventListener('pointerup', onPointerDone, true);
+    document.addEventListener('pointercancel', onPointerDone, true);
     document.addEventListener('keydown', onKeyStart, true);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlurWindow);
@@ -472,6 +539,8 @@ export function WeeklyNotebook(props: NotebookProps) {
       observer.disconnect();
       window.removeEventListener('resize', measure);
       document.removeEventListener('pointerdown', onContact, true);
+      document.removeEventListener('pointerup', onPointerDone, true);
+      document.removeEventListener('pointercancel', onPointerDone, true);
       document.removeEventListener('keydown', onKeyStart, true);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlurWindow);
@@ -488,13 +557,13 @@ export function WeeklyNotebook(props: NotebookProps) {
 
   createEffect(() => {
     const position = props.position;
-    if (view && position.y === undefined) return;
+    if (position === handledPosition) return;
+    handledPosition = position;
+    if (position.y === undefined) return;
     queueMicrotask(() => {
       if (!scroller.isConnected || position !== props.position) return;
       stopMomentum();
-      const targetY = position.y === undefined
-        ? Math.max(0, end() - 52)
-        : Math.max(0, position.y - scroller.clientHeight * 0.3);
+      const targetY = Math.max(0, position.y! - scroller.clientHeight * 0.3);
       setCameraFromUI(0, targetY, 1, false);
     });
   });
@@ -654,6 +723,11 @@ export function WeeklyNotebook(props: NotebookProps) {
     panY();
     zoom();
     palette();
+    if (!gesture && !overlayDirty && overlay.width === Math.ceil(size().width * size().scale)
+      && overlay.height === Math.ceil(size().height * size().scale)) {
+      overlayState = { width: size().width, height: size().height, scale: size().scale, panX: panX(), panY: panY(), zoom: zoom() };
+      return;
+    }
     renderActive(true);
   });
 
@@ -718,6 +792,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   });
 
   const surfaceDown = (event: PointerEvent) => {
+    if (suppressPaperPointerId === event.pointerId) return;
     if (event.button === 1) {
       event.preventDefault();
       stopMomentum();
@@ -781,16 +856,19 @@ export function WeeklyNotebook(props: NotebookProps) {
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
     stopMomentum();
+    const modeScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroller.clientHeight : 1;
+    const rawX = event.deltaX * modeScale;
+    const rawY = event.deltaY * modeScale;
     if (event.ctrlKey || event.metaKey) {
       const rect = scroller.getBoundingClientRect();
-      const factor = Math.exp(-event.deltaY * 0.004);
+      const factor = Math.exp(-rawY * 0.004);
       zoomAt(event.clientX - rect.left, event.clientY - rect.top, factor);
       return;
     }
     const z = zoom();
-    const horizontalOnly = event.shiftKey && event.deltaX === 0;
-    const dx = horizontalOnly ? event.deltaY : event.deltaX;
-    const dy = horizontalOnly ? 0 : event.deltaY;
+    const horizontalOnly = event.shiftKey && rawX === 0;
+    const dx = horizontalOnly ? rawY : rawX;
+    const dy = horizontalOnly ? 0 : rawY;
     setCamera(panX() + dx / z, panY() + dy / z, z);
   };
 
@@ -832,6 +910,7 @@ export function WeeklyNotebook(props: NotebookProps) {
   };
 
   const pointerDown = (event: PointerEvent) => {
+    if (suppressPaperPointerId === event.pointerId) return;
     if (event.pointerType === 'touch') return;
     if (event.button === 1 || (event.button === 0 && spacePan())) {
       event.preventDefault();
@@ -1065,23 +1144,32 @@ export function WeeklyNotebook(props: NotebookProps) {
         </div>
       </Show>
       <Show when={tocOpen() && tocItems().length > 0}>
-        <div ref={tocPopover} class="notebook-toc-popover" role="menu" aria-label="Оглавление листа" onPointerDown={(e) => e.stopPropagation()}>
-          <For each={tocItems()}>{(item) => (
-            <button
-              type="button"
-              role="menuitem"
-              class="notebook-toc-item"
-              classList={{ sub: item.depth > 0 }}
-              data-depth={item.depth}
-              style={{ 'padding-left': `${8 + Math.min(item.depth, 5) * 14}px` }}
-              title={item.title}
-              onClick={() => jumpToPortal(item.portal)}
-            >
-              <span class="notebook-toc-dot" aria-hidden="true">↗</span>
-              <span class="notebook-toc-label">{item.title}</span>
-            </button>
-          )}</For>
-        </div>
+        <Portal mount={document.body}>
+          <div
+            ref={tocPopover}
+            class="notebook-toc-popover"
+            role="menu"
+            aria-label="Оглавление листа"
+            style={tocStyle()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <For each={tocItems()}>{(item) => (
+              <button
+                type="button"
+                role="menuitem"
+                class="notebook-toc-item"
+                classList={{ sub: item.depth > 0 }}
+                data-depth={item.depth}
+                style={{ 'padding-left': `${8 + Math.min(item.depth, 5) * 14}px` }}
+                title={item.title}
+                onClick={() => jumpToPortal(item.portal)}
+              >
+                <span class="notebook-toc-dot" aria-hidden="true">↗</span>
+                <span class="notebook-toc-label">{item.title}</span>
+              </button>
+            )}</For>
+          </div>
+        </Portal>
       </Show>
       <div ref={probe} class="notebook-colors" aria-hidden="true"><i /><i /><i /><i /></div>
       <div class="notebook-scroll" ref={scroller} tabindex="0" aria-label="Полотно листа"

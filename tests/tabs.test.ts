@@ -170,6 +170,23 @@ describe('local tabs store', () => {
     expect(recovered.tabs()).toHaveLength(1);
     expect(recovered.activeTab().zoom).toBe('n5');
   });
+
+  it('opens a node in a background tab appended at the end without switching active tab', () => {
+    const store = createTabsStore({ zoom: 'home-a' as NodeId, query: '' });
+    const first = store.activeTab().id;
+    const bg1 = store.openBackground('n1' as NodeId);
+    const bg2 = store.openBackground('n2' as NodeId);
+
+    expect(store.activeId()).toBe(first);
+    expect(store.tabs().map((t) => t.id)).toEqual([first, bg1.id, bg2.id]);
+    expect(bg1.zoom).toBe('n1');
+    expect(bg1.query).toBe('');
+    expect(bg2.zoom).toBe('n2');
+
+    const restored = createTabsStore({ zoom: null, query: '' });
+    expect(restored.activeId()).toBe(first);
+    expect(restored.tabs().map((t) => t.zoom)).toEqual(['home-a', 'n1', 'n2']);
+  });
 });
 
 describe('tab drop position', () => {
