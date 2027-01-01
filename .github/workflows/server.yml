@@ -12,13 +12,19 @@ on:
       - server/index.js
       - server/package.json
       - .github/workflows/server.yml
+  pull_request:
+    branches: [master]
+    paths:
+      - server/index.js
+      - server/package.json
+      - .github/workflows/server.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: server
+  group: server-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,6 +40,7 @@ jobs:
       # Includes three devices syncing through a real server (tests/sync.test.ts).
       - run: npm test
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: test
     runs-on: ubuntu-latest
     steps:

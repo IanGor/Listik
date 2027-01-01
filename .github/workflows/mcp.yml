@@ -1,0 +1,42 @@
+name: MCP
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - mcp/**
+      - src/model/**
+      - src/sync/**
+      - src/persist/serialize.ts
+      - .github/workflows/mcp.yml
+  pull_request:
+    branches: [master]
+    paths:
+      - mcp/**
+      - src/model/**
+      - src/sync/**
+      - src/persist/serialize.ts
+      - .github/workflows/mcp.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm --prefix mcp ci
+      - run: npm --prefix mcp run typecheck
+      - run: npm --prefix mcp run build
+      - run: npm --prefix mcp test

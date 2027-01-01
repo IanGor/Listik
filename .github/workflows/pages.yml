@@ -5,6 +5,8 @@ name: Pages
 on:
   push:
     branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -13,8 +15,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   build:
@@ -26,6 +28,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node scripts/verify.mjs --structural-only --no-version-check
+      - run: node --test desktop/tests/policy.test.cjs
       - run: npm run typecheck
       - run: npm test
       - run: npx playwright install --with-deps chromium
@@ -35,13 +39,16 @@ jobs:
         env:
           BASE: /Listik/
           VITE_GOOGLE_CLIENT_ID: 788257603277-ahcnkaccnjjj3uqapreo0576bhpvji29.apps.googleusercontent.com
-      - uses: actions/configure-pages@v5
+      - if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
         with:
           enablement: true
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:
