@@ -3,6 +3,8 @@ name: iOS
 on:
   push:
     branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 concurrency:
@@ -95,7 +97,7 @@ jobs:
           retention-days: 14
 
       - name: Publish rolling ipad-latest release
-        if: github.ref == 'refs/heads/master'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
