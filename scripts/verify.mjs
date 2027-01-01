@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -145,8 +145,22 @@ function readJsonFromGit(ref, relPath) {
 }
 
 function hasBinary(name) {
-  const res = spawnSync(name, ['--version'], { stdio: 'ignore' });
-  return res.error === undefined;
+  const pathEnv = process.env.PATH ?? '';
+  const exts = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : [''];
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${name}${ext}`);
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        accessSync(candidate, constants.X_OK);
+        return true;
+      } catch {
+        // Ignore missing or non-executable entries.
+      }
+    }
+  }
+  return false;
 }
 
 function stripMarkdownCode(markdown) {
